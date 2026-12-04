@@ -31,6 +31,7 @@ uv run r1 run programs/tree.oct --trace
 `programs/*.oct` are listings transcribed from the scans: an octal address, the word in listing groups, and the source line as a comment.
 Most are the hardware test programs from the *Operating notes*: A-gating, adder, class 0, class 5 and printer, floating point, integer divide, tag, discriminator, addressing, write-read-around, reader, shift and AMPEX tests.
 Each has a `.md` with its pages, how to run it and what a correct machine does.
+
 `tests/programs_test.py` runs them; all but one behave as their notes describe (the 1961 adder test is a known failure, see `docs/isa.md`).
 `uv run nox -s test -- -m slow` runs the two long runs as well.
 
@@ -59,3 +60,7 @@ uv run nox --list
 ```
 
 See `docs/dev/development.rst` for more information.
+
+## LLM use
+
+Claude Code was used to assist with the development of this emulator.
