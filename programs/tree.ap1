@@ -1,0 +1,54 @@
+# AP1 source for tree.oct, from the source lines transcribed there.
+# `r1 asm programs/tree.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# TREE: compute check bits and parity.  Hardware test program, assembled
+# 12/09/66 13.28.  Transcribed from "Operating notes" (CHM 102726208),
+# PDF pages 2-4.  Self-loading, ORG 100.
+#
+# Operating notes (handwritten, page 2):
+#  1. CLEAR and LOAD to self-load the program.
+#  2. At HTR, type the 54 data bits into U; set IL1/IL2/IL3 for tag 1/2/3.
+#  3. CONTINUE.
+#  4. At HTR, parity and check bits are in the last 7 triads of U:
+#     P C1 C2 C3 C4 C5 C6.
+#  5. Go to step 2 for another word.
+
+        ORG     100
+START   T4   HTR         CC,U->T7
+        I    IF(TG1)TRA  TAG,U->B2
+             IF(TG2)TRA  TAG,B2+1
+             IF(TG3)TRA  TAG,B2+1
+             SB2         Z
+TAG     Z    SB1         6,U->T4
+NEXT    T7   AND         WMASK+B1-1,U->R
+        B2   AND         TMASK+B1-1
+             SYD->       R,B1-1
+        Z    BCT         d54
+             IF(ODD)TRA  TEST
+        B1   IMP         @3,U->B3
+        I    LUL         B3
+             ORU->       T4
+TEST    B1   IF(NZE)TRA  NEXT
+        T4   SYD         T7
+             SYD         @B2,U->R
+        Z    BCT         d54
+             IF(EVN)TRA  START
+        I    LUL         d18
+             ORU->       T4
+             TRA         START
+WMASK       OCT     000000001777777777
+            OCT     000177776000017777
+            OCT     037600776007760037
+            OCT     343617036170360741
+            OCT     554663146631463146
+            OCT     665325253252525252
+TMASK       OCT     000000000000000003
+            OCT     000000000000000003
+            OCT     000000000000000003
+            OCT     000000000000000003
+            OCT     000000000000000001
+            OCT     000000000000000002
+(self-loading    OCT     000100004400000100; (self-loading start: Z TRA START,U->T4)
+        END

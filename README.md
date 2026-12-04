@@ -18,6 +18,7 @@ The emulator is built from the documents in the Computer History Museum's
 - The CPU core: instruction classes 0–5, repeat mode, traps, tags and T-flags.
 - Paper tape reader and punch, typewriter, line printer and the console LOAD switch.
 - `r1 disasm FILE` disassembles a transcribed listing; `r1 run FILE` runs it.
+- `r1 asm FILE` assembles AP1, the R1 assembly language of 1966, into a listing. It reproduces 25 transcribed listings word for word.
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
 - SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
@@ -27,6 +28,7 @@ Magnetic tape and the analog orders are not done.
 ```sh
 uv run r1 disasm programs/tree.oct
 uv run r1 run programs/tree.oct --trace
+uv run r1 asm programs/spirel-237-log2.ap1
 ```
 
 `programs/*.oct` are listings transcribed from the scans: an octal address, the word in listing groups, and the source line as a comment.
@@ -38,6 +40,10 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 
 `programs/spirel-NNN-*.oct` are SPIREL library programs, numbered by their library number in octal.
 `tests/library_test.py` loads each one with `r1_emulator.spirel.Spirel`, calls it with `TSR *NNN` and checks the result against Python.
+
+`programs/*.ap1` are AP1 sources: for listings that show their source lines, the source as transcribed, which `tests/asm_test.py` reassembles and compares with the `.oct` word for word.
+`programs/spirel-237-log2.ap1` (log2 x) survives only as source and is assembled when it is tested.
+`programs/spirel-154-stex.ap1` is STEX, SPIREL's dynamic storage allocator, from the coding example in the *Assembly Language* manual; it is tested allocating, freeing and reorganizing storage.
 
 `scripts/fetch_sources.sh` downloads the scans into `sources/`.
 

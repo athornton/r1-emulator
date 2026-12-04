@@ -1,0 +1,137 @@
+# AP1 source for spirel-243-j1-y1.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-243-j1-y1.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *243, J1(X) AND Y1(X) (Bessel functions, order 1).
+# Back-translation dated 9/8/63 (handwritten).  Author not given.
+# Source: sources/102726230.pdf ("Elementary Functions"): PDF page 62 title,
+# pages 63-64 back-translation (labels L1-L163 are relative addresses),
+# pages 65-68 a second back-translation with CC-relative offsets, page 69
+# the octal dump "243 PRINT" (163 words) with a decimal printout.
+# Formulas: pages 16-17.
+# Relocatable: internal references are CC-relative (BM 0001); word 1 is the
+# first word of the block.  Called by TSR *243 with x > 0 in T6; returns
+# Y1(x) in T6 and J1(x) in T4 by TRA through word 23 (set by RPA at entry).
+# Calls *204 ln (x<=4), and *202 sqrt and *230 sin/cos (x>4).
+# Word 50 (L50) is an internal entry for J1 alone: J1(x) -> T5, return
+# via PF (|x|<=4) or via word 113 (x>4).
+# Every word agrees with the back-translations and the octal dump.
+
+243 ORG
+L1      PF   RPA         L23            ; (return address into L23)
+        T6   STO         @L46           ; (x)
+        Z    TSR         @L50           ; (J1 into T5)
+        T5   STO         @L47           ; (J1)
+        Z    CLA         L46,U->T5
+             FSB+10         L45            ; (4.0)
+             IF(PNZ)TRA  @L24           ; (x>4)
+        Z    SB5         @77765         ; (-10)
+        Z    CLA         L31,U->T4
+L12     T7   FMP+10         T4,B5+1
+             FAD+10         L43+B5,U->T4
+        B5   IF(NZE)TRA  @L12
+        T4   12710       T5,U->T4       ; (poly/x; FDV with OP1=2)
+        T5   TSR         @*204,U->T6    ; (ln x)
+        T6   FMP+10         L47            ; (J1)
+             FMP+10         L44            ; (2/pi)
+             FAD+10         T4,U->T6
+L22     Z    CLA         L47,U->T4      ; (J1)
+L23          TRA         @Z             ; (return; address set by RPA)
+L24     T6   FMP+10         L157,U->T6     ; (sin*P)
+        T7   FMP+10         L160           ; (cos*Q)
+             FAD+10         T6
+             FDV+10         T4,U->T6       ; (/sqrt x)
+        Z    TRA         @L22
+L31         OCT     700513114105050330
+            OCT     716742036440333315
+            OCT     730002247321771437
+            OCT     737017173370260401
+            OCT     740462712374642221
+            OCT     757572607763106162
+            OCT     760045437337701350
+            OCT     777771745106417232
+            OCT     770157234565616172
+            OCT     777156363172741644
+L43         OCT     775350147622154344
+L44         OCT     772427630155623442
+L45         OCT     010040000000000000
+L46         OCT     000000000000000000
+L47         OCT     000000000000000000
+L50     |T6| FSB+10         L114           ; (J1 entry)
+             IF(PNZ)TRA  @L62
+        T6   FMP+10         T6,U->T7       ; (x^2)
+        Z    SB5         @77766         ; (-9)
+        Z    CLA         L117,U->R
+L55     T7   FMP+10         R,B5+1
+             FAD+10         L130+B5,U->R
+        B5   IF(NZE)TRA  @L55
+        R    FMP+10         T6,U->T5       ; (J1 = x*poly)
+             TRA         @PF            ; (return J1 in T5)
+L62     T6   IF(NNZ)TRA  @PF+76+CC      ; (x<-4: error exit, see notes)
+        PF   RPA         L113
+        |T6| VDF+10         L115,U->T5     ; (1/x)
+        T5   FMP+10         T5,U->T7       ; (1/x^2)
+        Z    SB5         @77765         ; (-10)
+        Z    CLA         L131,U->R
+L70     T7   FMP+10         R,B5+1
+             FAD+10         L143+B5,U->R
+        B5   IF(NZE)TRA  @L70
+        R    STO         @L157          ; (P1)
+        Z    SB5         @77765
+        Z    CLA         L144,U->R
+L76     T7   FMP+10         R,B5+1
+             FAD+10         L156+B5,U->R
+        B5   IF(NZE)TRA  @L76
+        R    FMP+10         T5             ; (x 1/x)
+             STO         @L160          ; (Q1)
+        Z    TSR         @*202          ; (sqrt x; x->T7)
+        T6   20001         T4             ; (20001, no @)
+        T7   FAD+10         -L116,U->T6    ; (x-3pi/4)
+             TSR         @*230          ; (sin->T6, cos->T7)
+        T7   FMP+10         L157,U->T5     ; (cos*P)
+        -T6  FMP+10         L160           ; (-sin*Q)
+             FAD+10         T5
+             FDV+10         T4,U->T5       ; (J1)
+L113         TRA         @Z             ; (return; address set by RPA)
+L114        OCT     010040000000000000
+L115        OCT     010010000000000000
+L116        OCT     010022662761771462
+L117        OCT     707515711241625175
+            OCT     710447775466046564
+            OCT     737776534253665522
+            OCT     730447702352416653
+            OCT     747475643524754445
+            OCT     750133013277527357
+            OCT     767743434343445024
+            OCT     770005252525252477
+            OCT     777600000000000012
+L130        OCT     771777777777777777
+L131        OCT     037333372113251436
+            OCT     030156470613354566
+            OCT     037755054742554606
+            OCT     030001764436224007
+            OCT     027732010343673777
+            OCT     011151554431263116
+            OCT     017725527064570514
+            OCT     772116730477336414
+            OCT     777424304523306604
+            OCT     770277374030454605
+L143        OCT     773142042463650663
+L144        OCT     040006165476254107
+            OCT     036651540117627171
+            OCT     030144733375366546
+            OCT     037765544633324113
+            OCT     020275075713006557
+            OCT     027765000005620752
+            OCT     010243440201605343
+            OCT     017763257254324652
+            OCT     770705410400751066
+            OCT     777530343400350412
+L156        OCT     771144614763332551
+L157        OCT     000000000000000000
+L160        OCT     000000000000000000
+            OCT     472160100000100001
+            OCT     004000040017705052
+            OCT     010000640000000004
+        END

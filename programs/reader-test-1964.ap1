@@ -1,0 +1,108 @@
+# AP1 source for reader-test-1964.oct, from the source lines transcribed there.
+# `r1 asm programs/reader-test-1964.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# READER TEST (title pencilled on the listing): paper tape punch/reader test
+# with back-translation of a misread hexad on the printer.  Assembled
+# 2/18/64 10.59 (source) / 11.00 (symbol table and back-translation).
+# Transcribed from "Operating notes" (CHM 102726208), PDF pages 50-53
+# (source on 50-51, symbol table and octal back-translation on 52-53).
+# Self-loading, ORG 101.  Author not given.  No operating notes.
+#
+# Two pencil corrections on the source listing are applied here (the printed
+# back-translation still has the original words):
+#   137  "20001 *110" corrected to "20001 @1110"
+#   231  "OCT 0" corrected to "TRA @101" (the transfer-on-load word)
+
+        ORG     101
+L1           CLA         L2,CC+1
+L2          OCT     270000000000000000
+L3           TRA         @L50
+L4           40021       @100
+        T7   PH7         7,B1-1
+        -|Z| SB1         @Z
+L7      B1   IF(NEG)SKP  @77
+             TRA         @L14
+L11     B1   CRR         @6
+        T7   PHX         2,B1+1
+             TRA         @L7
+L14     T7   PH7         7
+        B2   IF(PNZ)SKP  @1,B2+1
+             TRA         @L4
+L17     Z    BEU         @Z,U->B1
+L20         OCT     076010100400000006  ; L20 T7 RHX*  @6
+             SYD         7
+             IF(NUL)TRA  @L32,R->Z
+        T6   IF(NUL)SKP  @B1+Z
+             TRA         @L33
+L25     B1   IF(NNZ)SKP  @77,B1+1
+             TRA         @L17
+L27          40023       @*77770,B3+1
+        B3   20000       @Z,B3-1
+             TRA         @L20
+L32          HTR         @L17
+L33          40026       @200
+        Z    20003       @777,B6-1
+             CLA         L36,CC+1
+L36         OCT     404040404040404040
+L37          20001       @1110          ; (pencil correction of "*110"; listing word 01 20001 00 0400 00110)
+             CLA         L41,CC+1
+L41         OCT     323232323232323232
+L42          STO         @1142
+             CLA         L44,CC+1
+L44         OCT     040404040404040404
+L45          STO         @1134,CC+1
+            OCT     016121000400001000
+L47     B1   TRA         @L56,R->Z
+L50          STO         @7
+             CLA         L52,CC+1
+L52         OCT     010000000000000000
+L53          STO         @6
+             SB2         @Z
+             TRA         @L4
+L56     B1   CRR         @3
+             AND         @7
+             ADD         1,U->B4
+             CLA         L62,CC+1
+L62         OCT     020000000000000000
+L63          ORU->       B4+1001
+        Z    CRL         @4,U->B4
+             CLA         L66,CC+1
+L66         OCT     010000000000000000
+L67          ORU->       B4+1001,R->Z
+        T6   CRR         @3
+             AND         @7
+             ADD         1,U->B4
+             CLA         L74,CC+1
+L74         OCT     000200000000000000
+L75          ORU->       B4+1001
+        Z    CRL         @4,U->B4
+             CLA         L100,CC+1
+L100        OCT     000100000000000000
+L101         ORU->       B4+1001,R->Z
+        B1   CRR         @3
+             AND         @7
+             LUL         @1
+             CRL         @3,U->R
+             LUL         @33
+             ORU->       1003
+        R    CPL         @Z
+             AND         @167
+             CRL         @33
+             ORU->       1001
+        B1   SYD         6,R->Z
+             CRR         @3
+             AND         @7
+             LUL         @1
+             CRL         @3,U->R
+             LUL         @22
+             ORU->       1157
+        R    CPL         @Z
+             AND         @167
+             CRL         @22
+             ORU->       1001
+        Z    PRA         @1000
+             TRA         @L25
+             TRA         @101           ; (pencil correction of "OCT 0"; listing word is 0; this is the transfer-on-load word)
+        END

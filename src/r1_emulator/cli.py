@@ -1,14 +1,51 @@
-"""Command line: ``r1 disasm FILE`` and ``r1 run FILE``."""
+"""Command line: ``r1 asm``, ``r1 disasm`` and ``r1 run``."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from . import isa, octfile
+from . import asm, isa, octfile
 from .cpu import Machine
 from .devices import self_loading_tape
 from .word import to_octal
+
+
+def assemble(path: str, output: str | None, *, symbols: bool) -> int:
+    """Assemble an AP1 source file into a listing (``.oct``).
+
+    Parameters
+    ----------
+    path
+        Path of the source file.
+    output
+        File to write the listing to; `None` means standard output.
+    symbols
+        Whether to print the symbol table after the listing.
+
+    Returns
+    -------
+    int
+        Exit status: 1 if the source has an error.
+    """
+    try:
+        prog = asm.assemble_file(path)
+    except asm.AssemblyError as exc:
+        print(f"{path}: {exc}", file=sys.stderr)
+        return 1
+    text = prog.listing()
+    if output is None:
+        print(text, end="")
+    else:
+        Path(output).write_text(text)
+    if symbols:
+        for sym in sorted(prog.symbols.values(), key=lambda s: s.name):
+            if sym.name[0] in "%=":
+                continue
+            kind = "relative" if sym.relocatable else "absolute"
+            print(f"{sym.name:<8} {sym.value & 0o77777:05o}  {kind}")
+    return 0
 
 
 def disasm(path: str) -> int:
@@ -89,6 +126,12 @@ def main(argv: list[str] | None = None) -> int:
     """
     p = argparse.ArgumentParser(prog="r1", description="Rice R1 emulator")
     sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("asm", help="assemble AP1 source into a listing")
+    a.add_argument("file")
+    a.add_argument("-o", "--output", help="write the listing here")
+    a.add_argument(
+        "--symbols", action="store_true", help="print the symbol table"
+    )
     d = sub.add_parser(
         "disasm", help="disassemble a transcribed listing (.oct)"
     )
@@ -103,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--steps", type=int, default=1_000_000)
     r.add_argument("--trace", action="store_true")
     args = p.parse_args(argv)
+    if args.cmd == "asm":
+        return assemble(args.file, args.output, symbols=args.symbols)
     if args.cmd == "disasm":
         return disasm(args.file)
     return run(args.file, args.start, args.steps, trace=args.trace)

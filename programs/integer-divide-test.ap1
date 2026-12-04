@@ -1,0 +1,41 @@
+# AP1 source for integer-divide-test.oct, from the source lines transcribed there.
+# `r1 asm programs/integer-divide-test.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# Integer divide test, with alternating signs in numerator.  Typed source
+# coding sheet only, PDF page 72 of "Operating notes" (CHM 102726208); no
+# date, no author, NO ASSEMBLER LISTING.  The octal below is HAND-ASSEMBLED
+# from the source using encodings confirmed in the other listings
+# (class0-test, float-range-test, tree); opcodes IDV 13300, MPY 10200,
+# ADD 10000, SUB 10100 and IF(POS) 01110 come from the AL68 code table
+# in src/r1_emulator/isa.py.  Every word is therefore a reconstruction, not a reading.
+#
+# Notes on the sheet: "Test count in B1, and error count in B2.  HTR to
+# repeat test with same operands if an error is detected."
+#   T4/T5 = T6 + T7/T5.
+#   Initially (T5) = 12345.  After the nth test, (T4) = (-1)^n (123 + n*456),
+#   where n = 0 on the first test.
+#
+# ? ORIGIN: the sheet says "ORG 11,30"; this transcription assumes the
+#   program starts at 30 (octal).  If it belongs at 11, add -17 to every
+#   address and to the M of words 37, 40 and 44.
+# ? @12345 and @456 are taken as octal (the assembler's default radix, as in
+#   "ORG 201", "SB4 22" of class0-test); if decimal they would be 30071, 710.
+# ? T4 is never loaded: the operator must enter 123 into T4 before starting.
+
+        ORG     30
+START   Z    SB1         Z,U->B2
+             CLA         @12345,U->T5
+TEST    T4   IDV         T5,R->T7
+             AB1         1,U->T6
+             MPY         T5
+        R    ADD         T7
+             SUB         T4
+             IF(ZER)TRA  NEXT
+             HTR         TEST,B2+1
+NEXT    T4   IF(POS)TRA  CC+1           ; (a second operand, crossed out, is illegible: "B1+1"?)
+             SUB         @456,CC+1
+             ADD         @456
+        -U   TRA         TEST,U->T4
+        END

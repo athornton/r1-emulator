@@ -1,0 +1,43 @@
+# AP1 source for adder-test-1961.oct, from the source lines transcribed there.
+# `r1 asm programs/adder-test-1961.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# ADDER TEST 11-27-61, second tape.  Transcribed from "Operating notes"
+# (CHM 102726208), PDF page 63, lower half: a typed octal tape image.
+#
+# Pencil note: "Program doubles number by shifting; then adding to itself.
+# Test on SYD; if not NUL ERROR is printed.  After Print, HTR to beginning
+# with result of SYD in U."  Initial number is +1 (word 11) and -1
+# (word 22).  The ERROR print matrix (100-277) is set up by the first tape,
+# adder-test-1961-matrix.oct.
+#
+# Tape as typed: loader order 00 60001 00 4001 00007 (load from 10 up),
+# 20 words for 10-33, then (after the untyped stop code) the start word
+# TRA @10.  The start word is given address 34 here so that the emulator's
+# self-loading tape builder can use it; it is not stored there on the
+# real tape.
+
+        ORG     10
+        Z    LDR         @Z,U->T6
+        Z    CLA         @1,U->T4       ; ("initial no. is +1")
+        T4   DML         @1,U->T5       ; (double by shifting)
+        T4   ADD         T4             ; (double by adding)
+             SYD         T5
+             IF(NUL)TRA  @17
+             TRA         @32            ; (print ERROR)
+        T6   IF(MOV)TRA  @21,U->R       ; (overflow: go on to the -1 half)
+        T5   TRA         @12,U->T4
+        -Z   LDR         -@Z,U->T6
+        Z    CLA         -@1,U->T4      ; ("initial no. is -1")
+        T4   DML         @1,U->T5
+        T4   ADD         T4
+             SYD         T5
+             IF(NUL)TRA  @30
+             TRA         @32            ; (print ERROR)
+        T6   IF(MOV)TRA  @10            ; (overflow: back to the +1 half)
+        T5   TRA         @23,U->T4
+             PRA         @100           ; (print ERROR from the matrix at 100-277)
+             HTR         @10            ; (with the SYD result in U)
+             TRA         @10            ; (transfer-on-load word, typed after the stop code)
+        END

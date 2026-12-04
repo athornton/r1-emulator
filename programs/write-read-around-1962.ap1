@@ -1,0 +1,131 @@
+# AP1 source for write-read-around-1962.oct, from the source lines transcribed there.
+# `r1 asm programs/write-read-around-1962.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# WRITE/READ AROUND TEST, REVISED 3-5-62.  Listing dated 6/11/62 in pencil.
+# Transcribed from "Operating notes" (CHM 102726208), PDF pages 56-60
+# (source on 56-57; symbol table and octal by source line on 58-60).
+# Self-loading, ORG 20; the last word (200) is the transfer on load.
+# PM EQU 300 (print matrix 300-377, not part of the program).
+#
+# Handwritten note at source line 25 (37 here): "for second run: AB1 @4"
+# (i.e. replace AB1 @B1 by AB1 @4).  Not applied: the word below is the
+# one printed.
+
+        ORG     20
+PM           EQU         300            ; print matrix
+START        MLN         21000,I->B1
+        Z    WTG         Z,B1-1
+        Z    SPF         20,U->B1
+             SB2,ERM     100,B1+1
+        Z    STO         PM-1+B1,B2-1
+             CLA         PRINT
+             STO         PM+2
+             61070       @10,I->B1
+        B1   61110       PM,U->B5
+        Z    STO         PM+2
+             STX         3700
+             SB2         d1024
+LOOP1        SB4,ERM     PF             ; (TEST FOR ZEROES FAILING ON WRITE-AROUND)
+             61000       Z,B4-1
+             SB3         4000
+             AB1         @B1            ; (handwritten: for second run, AB1 @4)
+TEST1   B3   STO         77777          ; (TEST 16 TO 1024 TIMES)
+        Z    STO         B3+2000
+             50004       Z
+             SB6,ERM     B1
+             STO         *77777,B6-1
+             CLA         B3+2000,U->T7
+             AND         T6,U->T5
+        T7   ORU->       T6
+        T5   ORU->       PM+2
+        Z    50005       B3+2000,B3+1
+        B3   AND         @77
+             IF(NZE)TRA  TEST1
+        B3   IF(ZER)SKP  @14100
+             TRA         TEST1,B3+X
+        Z    61110       PM,U->T6
+        Z    STO         PM+2
+        B1   IF(ZER)SKP  @B2
+             TRA         LOOP1
+             CLA         PRINT
+             STO         PM+4
+             61040       @10,I->B1
+             61110       PM
+        Z    STO         PM+4
+LOOP2        SB4,ERM     PF             ; (TEST FOR ONES FAILING ON WRITE-AROUND)
+             61000       Z,B4-1
+             SB3         4000
+             AB1         @B1
+TEST2   B3   STO         77777          ; (TEST 16 TO 1024 TIMES)
+        Z    50005       B3+2000
+        Z    SB6,ERM     B1
+             STO         *77777,B6-1
+        Z    FST         B3+2000,B3+1
+        S    50100       Z,U->T7
+             AND         T6,U->T5
+        T7   ORU->       T6
+        T5   ORU->       PM+4
+        B3   AND         @77
+             IF(NZE)TRA  TEST2
+        B3   IF(ZER)SKP  @14100
+             TRA         TEST2,B3+X
+        Z    61110       PM,U->T6
+        Z    STO         PM+4
+        B1   IF(ZER)SKP  @B2
+             TRA         LOOP2
+             CLA         PRINT
+             STO         PM+6
+             61060       @100,I->B1
+             61110       PM
+        Z    STO         PM+6
+             SB2         d2048
+LOOP3        SB4,ERM     PF             ; (TEST FOR ZEROES FAILING ON READ-AROUND)
+             61000       Z,B4-1
+             SB3         4000
+             AB1         @B1
+TEST3   B3   STO         77777          ; (TEST 128 TO 2048 TIMES)
+        Z    STO         B3+2000
+             CPL->       @B3
+             SB6,ERM     B1
+             WTG         *77777,B6-1
+             CLA         B3+2000
+             ORU->       PM+6
+        Z    50005       B3+2000,B3+1
+        B3   AND         @77
+             IF(NZE)TRA  TEST3
+        B3   IF(ZER)SKP  @14100
+             TRA         TEST3,B3+X
+             61110       PM
+        Z    STO         PM+6
+        B1   IF(ZER)SKP  @B2
+             TRA         LOOP3
+             CLA         PRINT
+             STO         PM+10
+             61040       @100,I->B1
+             61110       PM
+        Z    STO         PM+10
+LOOP4        SB4,ERM     PF             ; (TEST FOR ONES FAILING ON READ-AROUND)
+             61000       Z,B4-1
+             SB3         4000
+             AB1         @B1
+TEST4   B3   STO         77777          ; (TEST 128 TO 2048 TIMES)
+        Z    50005       B3+2000
+        Z    STO         B3
+             SB6,ERM     B1
+             WTG         *77777,B6-1
+        Z    FST         B3+2000,B3+1
+        S    50111       PM+10
+        B3   AND         @77
+             IF(NZE)TRA  TEST4
+        B3   IF(ZER)SKP  @14100
+             TRA         TEST4,B3+X
+             61110       PM
+        Z    STO         PM+10
+        B1   IF(ZER)SKP  @B2
+             TRA         LOOP4
+             HTR         START+2
+PRINT       OCT     757367573675736757
+        Z    TRA         START,U->B1
+        END

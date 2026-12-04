@@ -1,0 +1,124 @@
+# AP1 source for ampex-worst-pattern.oct, from the source lines transcribed there.
+# `r1 asm programs/ampex-worst-pattern.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# AMPEX: worst pattern test for the Ampex core memory.  Assembled
+# 6/16/65 17.56 (program listing 17.57).  Transcribed from "Operating notes"
+# (CHM 102726208), PDF pages 8 (handwritten notes), 9-10 (source),
+# 11-12 (symbol table and octal).  Self-loading, ORG 50000.
+#
+# Operating notes (handwritten, page 8):
+#  1. Load the program (self-loading to 50000).  An HTR occurs immediately
+#     after the tape is read.
+#  2. Type the pattern into T4, B4 and T5, B5.  B4 and B5 are 0-3 and give
+#     the tag to be used with (T4) and (T5) respectively.  Turn on SL5 for
+#     writing.  Select the core banks to be checked: SL1 1st 4K, SL2 2nd 4K,
+#     SL3 3rd 4K, SL4 4th 4K.
+#  3. CONTINUE.  If SL5 is on, the T4/T5 pattern is written in addresses
+#     10-37777.  After writing, SL5 is turned off and the portions of memory
+#     selected by SL1-4 are checked.  On an error SL5 is turned on and the
+#     printer gives: the bad word (binary, bits 1-54), its tag (T1 T2 T3),
+#     4 or 5 (which pattern register), and the address in binary.
+#     After checking, the program returns to the halt of step 1.
+
+        ORG     50000
+FWRD         EQU         10             ; first word written
+LWRD         EQU         37777          ; last word written
+QLW1         EQU         7777           ; last word of each 4K bank
+QLW2         EQU         17777
+QLW3         EQU         27777
+PM           EQU         51000          ; print matrix
+AMPEX        HTR         @BCYCLE
+BCYCLE       IF(SLN)SKP  @02000,R->Z
+             TRA         @CHECK
+WRITE   B4   LRS         @22
+        R    ORU         STORE4,R->Z
+             STO         @S4
+        B5   LRS         @22
+        R    ORU         STORE5
+             STO         @S5
+             SB1         @FWRD
+WLOOP   B1   AND         @00302,U->R
+        Z    BCT         @10
+             IF(ODD)TRA  @CC+1
+S4      T4   STO         @B1,CC+1
+S5      T5   STO         @B1
+        B1   IF(ZER)SKP  @LWRD
+             TRA         @WLOOP,B1+1
+CHECK        STX         @00005
+             SLF         @02000
+             IF(SLF)SKP  @02000
+             TRA         @WRITE
+             ILF         @77777
+        I    LUR         @B4+77760,U->B2
+        I    LUR         @B5+77760,U->B3
+Q1           IF(SLN)SKP  @40000
+             TRA         @Q2
+             SB1         @FWRD
+             SB6         @QLW1
+             TSR         @CHECKS
+Q2           IF(SLN)SKP  @20000
+             TRA         @Q3
+             SB1         @QLW1+1
+             SB6         @QLW2
+             TSR         @CHECKS
+Q3           IF(SLN)SKP  @10000
+             TRA         @Q4
+             SB1         @QLW2+1
+             SB6         @QLW3
+             TSR         @CHECKS
+Q4           IF(SLN)SKP  @04000
+             TRA         @AMPEX
+             SB1         @QLW3+1
+             SB6         @LWRD
+             TSR         @CHECKS
+             TRA         @AMPEX
+CHECKS       LT6         B1
+        B1   AND         @00302,U->R
+        Z    BCT         @10
+             IF(ODD)TRA  @MTB5,R->Z
+        T4   IF(NUL)SKP  T6
+             TRA         @EPRN
+        B2   IF(NUL)JMP  IL
+             TRA         @EPRN
+MTB5    T5   IF(NUL)SKP  T6
+             TRA         @EPRN
+        B3   IF(NUL)SKP  IL
+             TRA         @EPRN
+ECHECK       ILF         @77777
+        B1   IF(ZER)SKP  @B6
+             TRA         @CHECKS,B1+1
+             TRA         @PF
+EPRN    B1   STO         @SVB1
+        B2   STO         @SVB2
+             SLN         @02000
+        I    SB2,ERM     @20,U->B1
+        Z    STO         @B1+PM-1,B2-1
+        T6   STO         @PM+2
+             CPL->       @PM,R->Z
+        Z    BAU         SVB1,U->B1
+             STO         @PM+3
+        -U   RPA         PM+1,R->Z
+             CLA         IL
+             LRS         @d21
+        R    BEU         Z,U->R
+             ORU->       PM+3
+        R    SYD         MASK
+             ORU->       PM+1,R->Z
+        I    LRS         @33,R->T6
+        B1   AND         @00302,U->R
+        Z    BCT         @10
+             IF(ODD)TRA  @CC+1
+        T6   STO         @PM+11,CC+1
+        T6   STO         PM+13          ; (source has no @, but the word has the immediate bit, like every other STO)
+             CLA         SVB2,U->B2
+             PRO         @PM
+             TRA         @ECHECK
+STORE4  T4   STO         @B1,CC+1
+STORE5  T5   STO         @B1
+MASK        OCT     007000000000000000
+SVB1        OCT     000000000000000000
+SVB2        OCT     000000000000000000
+             TRA         @AMPEX         ; (self-loading start)
+        END

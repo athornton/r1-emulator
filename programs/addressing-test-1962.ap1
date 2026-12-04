@@ -1,0 +1,39 @@
+# AP1 source for addressing-test-1962.oct, from the source lines transcribed there.
+# `r1 asm programs/addressing-test-1962.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# TEST ADDRESSING / JANE: memory store/compare test over 100-20000.
+# Dated 4/20/62 in pencil.  Transcribed from "Operating notes"
+# (CHM 102726208), PDF pages 54-55 (source on 54; symbol table, octal by
+# source line and a relative octal dump on 55).  Self-loading, ORG 10.
+#
+# Handwritten note on page 54:
+#   ERROR TYPE OUT:  A 00000000 B  (A and B 5 triads each), where A is the
+#   address of the improper store and B = (A).  Stores to range [100,20000].
+
+        ORG     10
+START        SB1         100            ; (STORE UPWARDS)
+        B1   STO         B1
+        B1   IF(ZER)SKP  @20000,B1+1
+             TRA         CC-3
+             SB1         100            ; (CHECK UPWARD STORAGE)
+        B1   IF(ZER)SKP  B1
+             TSR         TYPE
+        B1   IF(ZER)SKP  @20000,B1+1
+             TRA         CC-4
+             SB1         20000          ; (STORE DOWNWARDS)
+        B1   STO         B1
+        B1   IF(ZER)SKP  @100,B1-1
+             TRA         CC-3
+             SB1         20000          ; (CHECK DOWNWARDS STORAGE)
+        B1   IF(ZER)SKP  B1
+             TSR         TYPE
+        B1   IF(ZER)SKP  @100,B1-1
+             TRA         CC-4
+             HTR         START
+TYPE    B1   LUL         d39            ; (TYPE ERROR ADDRESS / CONTENTS)
+             BAU         B1,U->S
+        PF   TYP         S,U->CC
+             TRA         10             ; (TRANSFER ON LOAD)
+        END

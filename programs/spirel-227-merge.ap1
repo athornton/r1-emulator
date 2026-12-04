@@ -1,0 +1,56 @@
+# AP1 source for spirel-227-merge.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-227-merge.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *227 MERGE.  Listing dated 9/10/64 9.48.
+# Source: sources/102726235.pdf, PDF page 158 (description, Gary Sitton,
+# March 1964), page 159 (assembler source), page 160 (octal "PROGRAM 227",
+# relative addresses 1-45, with symbol table).
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# Called by TSR *227 with B1, B2 = codeword addresses of two ascending
+# vectors and B3 = codeword address for the output; the merged vector is
+# created through *126 XCWD (control word N 0220 0000 F, a zero-filled
+# standard vector of N = n1+n2 words labelled at F = (B3)).
+# Source line n (octal) assembles to word n-5.  No literal pool.
+
+227 ORG
+        Z    BAU+2       SL,B6+1
+             BAU+2       X,B6+1
+        -Z   TRA         *136,U->R
+             LDR         *B6-5,R->B2
+             LLS         @d15,U->B4
+             LLS         @d15,U->PF
+        PF   LUR         @3,U->PF
+        B3   AB2         @PF-1,U->B1
+             LDR         *B6-6,R->B3
+             LLS         @d15,U->B5
+             LLS         @d15,U->PF
+        PF   LUR         @3,U->PF
+             AB3         @PF-1
+        B4   ADD         @B5,U->T4
+             LDR         CODEWD
+             LRS         @d15
+        R    BAU         @B1,U->T7
+        B6   SLN         @2,U->T5
+             TSR         *126
+        T4   ADD         B1,U->B6
+             STX         @5
+MERGE        CLA         B2+B4
+             IF(POS)JMP  B3+B5
+             CLA+42      B3+B5,B5-1
+        B5   IF(PNZ)TRA  @MERGE,B6-1
+LOOP1        CLA+42      B2+B4,B4-1
+        B4   IF(PNZ)TRA  @LOOP1,B6-1
+             TSR         @SAVE
+             CLA+42      B2+B4,B4-1
+        B4   IF(PNZ)TRA  @MERGE,B6-1
+LOOP2        CLA+42      B3+B5,B5-1
+        B5   IF(PNZ)TRA  @LOOP2,B6-1
+SAVE    T5   TRA         *137,U->B6
+             STX         @*B6-1,B6-1
+             SLF         @2,B6-1
+        PF   SLN         @*B6,U->CC
+CODEWD      OCT     022000000000000000
+        END

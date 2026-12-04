@@ -1,0 +1,89 @@
+# AP1 source for discriminator-test-1964.oct, from the source lines transcribed there.
+# `r1 asm programs/discriminator-test-1964.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# DISCRIMINATOR TEST (title pencilled on the listing; a second pencilled
+# word after the slash, possibly "BASKE..", is unreadable).  Assembled
+# 2/15/64 12.14 (the OCR's "11/15/64" is wrong).  Transcribed from
+# "Operating notes" (CHM 102726208), PDF pages 44-47 (source on 44-45,
+# symbol table and octal on 46-47); pages 48-49 are line-printer output
+# from it (see discriminator-test-1964.expected.txt).  ORG 10.
+# Author not given.  No operating notes accompany the listing.
+#
+# The octal on page 46 is printed as one 18-digit string per word with
+# leading zeros suppressed; it is regrouped here.
+#
+# Self-loading (inferred): the last word, at 112, is TRA BEGIN, which no
+# order refers to; it is in the same position as the start transfer at the
+# end of the TREE listing.  Start address BEGIN = 45.
+
+        ORG     10
+FAIL    |Z|  STX         @Z-2,U->B1
+        B1   ERM,SB6     @30,U->T4
+        Z    STO         @147+B1,B6-1
+             SB1         @10
+LOOP         LDR         T5
+        Z    CRR         @1,R->T5
+             IF(NUL)TRA  CC+1
+        T4   ORU->       150+B1
+        T4   LUL         @1,U->T4
+        T5   IF(NUL)TRA  PRINT,B1+X
+        B1   IF(POS)TRA  LOOP           ; (POS assembles as op2=1, op3=1: PSN+ZER)
+             SB1         @22
+             TRA         LOOP
+PRINT   Z    BAU         @-B2
+             ORU->       151
+        Z    BAU         @B2
+             ORU->       153
+        Z    BAU         @-B3
+             LUL         @30
+             ORU->       151
+        Z    BAU         @B3
+             LUL         @30
+             ORU->       153,R->Z
+        |Z|  LRS         @10
+        B5   IF(NUL)TRA  CC+1
+        R    ORU->       153,CC+1
+        R    ORU->       151
+             PRO+4       @150
+        Z    TRA         PF,U->B3
+BEGIN   Z    CPL->       T5,U->T6
+        Z    61072       @Z,U->B3       ; pencilled correction: source "SB2" and octal 40002 crossed out, "61072" written beside both
+             TSR         FAIL,U->B5
+        Z    MLN         @5000,U->T5
+        |Z|  SPA         @Z,U->B4
+CYCLE   Z    ERM,SB6     @17600,B2+1    ; (store 0s)
+             STO         @177+B4,B6-1
+LOOPA   Z    ERM,SB6     @17600,B3+1    ; (test 0s)
+             ORU         177+B4,B6-1
+             ORU->       T5
+        B3   IF(POS)SKP  77770
+             TRA         LOOPA
+        Z    TSR         FAIL,U->B5
+        T6   ERM,SB6     @17600,B2+1    ; (store 1s)
+             STO         @177+B4,B6-1
+LOOPD   Z    ERM,SB6     @17600,B3+1    ; (test 1s)
+             ORU+200     177+B4,B6-1
+             ORU->       T5
+        B3   IF(POS)SKP  77770
+             TRA         LOOPD
+        |Z|  TSR         FAIL,U->B5
+        Z    IF(NUL,NTG)TRA CC
+             IF(TG1)TRA  CHANGE
+             CLA         ORDERA
+             STO         LOOPA+1
+             CLA         ORDERD
+             STO         LOOPD+1
+             TRA         CYCLE
+CHANGE       CLA         ORDERB
+             STO         LOOPA+1
+             CLA         ORDERE
+             STO         LOOPD+1
+             TRA         CYCLE
+ORDERA       ORU         177+B4,B6-1
+ORDERD       ORU+200     177+B4,B6-1
+ORDERB       ADD+20      177+B4,B6-1
+ORDERE       SUB+20      177+B4,B6-1
+             TRA         BEGIN          ; (last word: self-loading start)
+        END

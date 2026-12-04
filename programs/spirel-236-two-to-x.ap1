@@ -1,0 +1,53 @@
+# AP1 source for spirel-236-two-to-x.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-236-two-to-x.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *236, 2 TO THE X.  Listing dated 7/14/65 12.57.
+# Source: sources/102726230.pdf ("Elementary Functions"), PDF page 37
+# (assembler source) and page 38 (octal, relative addresses 1-47).
+# Relocatable: every internal reference is CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# Called by TSR *236 with x in T6; returns 2^x in T6 by TRA @PF.
+# Source line n (octal) assembles to word n-3.  Words 45-47 are the
+# literal pool (0.5, 0.25, 1.0) that the assembler put after END.
+
+236 ORG
+             REM         2 TO THE X
+        T6   IF(NNZ)SKP  @Z,I->B5
+             ILF         @4000,CC+1
+        -U   ILN         @4000,U->T6
+             FAD+60      EXP06
+             DML         @1,U->T5
+             IF(ZER)TRA  @CC+1
+F       R    BEU         EXP77,U->T6    ; SETU printed F; the octal has 02 (R)
+        T6   IF(NNZ)SKP  d0.5
+             STO         T6,B5-1
+        T6   FSB         d0.25,U->T6
+             VDF         C8,U->T7
+             FAD         T6
+             VDF         C7
+             FAD         T7
+             FSB         C6,U->T7
+        T6   FMP         C5
+             FAD         T7
+             VDF         C3+B5
+             FAD         C1+B5,U->T7
+        T5   IDV+20      @10,U->B5
+        Z    CRR         @6
+             ADD+20      d1.0
+             DML         @B5
+             FMP         T7
+             IF(NMO)TRA  @PF,U->T6
+             VDF         d1.0,U->T6
+EXP77   77   TRA         @PF            ; (a constant: SETU 77)
+EXP06       OCT     060000000000000000
+C8          OCT     011273256043057346  ; C8 OCT; digit 5 read as 2 (3 gives errors of 3e-5)
+C7          OCT     013261304042615661
+C6          OCT     010362276666462216
+C5          OCT     010010314631463146
+C4          OCT     011457173534270212
+C3          OCT     011100354762076734  ; C3 OCT; digit 5 read as 3: C4 = C3 x sqrt 2 only with 3
+C2          OCT     010015350477145327
+C1          OCT     010011406774050616
+        END

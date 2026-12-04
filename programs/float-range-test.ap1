@@ -1,0 +1,47 @@
+# AP1 source for float-range-test.oct, from the source lines transcribed there.
+# `r1 asm programs/float-range-test.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# FLOATING POINT TEST THROUGH FULL RANGE.  Assembler listing (no date).
+# Transcribed from "Operating notes" (CHM 102726208): PDF page 66 (typed
+# source coding sheet with pencil notes) and page 71 (assembler listing,
+# symbol table and self-loading tape image).  Author not given ("Marty"
+# wrote a variation on page 71).  Self-loading, ORG 14.
+#
+# What it does: T4 starts at 10.0, T5 = 100.0.  Each test forms
+# Q = T4/T5 (FDV, remainder R->T7), then T5*Q + (R + T7)*2^-47 - T4 and
+# requires zero; B1 counts tests.  NEXT multiplies T4 by -1.05 and repeats
+# with B3+1, so T4 grows through the whole floating-point range with
+# alternating sign.  ML3 (traps) and TL13 (EOV) are set, so the exponent
+# overflow at the top of the range traps to 14, an HTR.
+# Pencil note p66: "Paper tape for TYPE order (60700) in loc 42 should be
+# changed for easier use".  See float-range-test.md for Marty's variation.
+#
+# Corrections: 33 is the pencilled value (listing has HTR TEST).
+
+        ORG     14
+             HTR         15             ; (also the EOV trap location)
+             SB3         0              ; (illegible pencil over this source line, see .md)
+        Z    SB1         0,U->B2
+             MLN         10000
+             TLN         4
+             CLA         DNEOM,U->T5
+             CLA         DNUM,U->T4
+TEST    T4   10700       T5,R->T7       ; (pencil: FDV)
+             AB1         1,U->T6
+        T5   10600       T6,U->T6       ; (pencil: FMP)
+        R    10400       T7             ; (pencil: FAD)
+             10600       TM47
+             10400       T6
+             10500       T4             ; (pencil: FSB)
+             IF(ZER)TRA  NEXT
+             TRA         TEST           ; (corrected: source "HTR" changed to "TRA" in pencil, and "01-01000-00-4000-00023" pencilled beside the listing; listing has 01 00000 00 4000 00023, HTR TEST)
+NEXT    T4   10600       -FACTOR,U->T4
+             TRA         TEST,B3+1
+FACTOR      OCT     010010314631463146  ; (pencil: 01/0010314631463146)
+DNEOM       OCT     011440000000000000  ; (source spells the label DNEUOM)
+DNUM        OCT     010120000000000000
+TM47        OCT     720020000000000000
+             HTR         15             ; (self-loading start word; end of floating point test)
+        END

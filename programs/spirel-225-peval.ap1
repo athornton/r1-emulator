@@ -1,0 +1,32 @@
+# AP1 source for spirel-225-peval.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-225-peval.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *225, PEVAL (polynomial evaluation).  No date on
+# the listing.  Source: sources/102726230.pdf ("Elementary Functions"),
+# PDF page 150 (flow chart), page 151 (assembler source), page 152 (octal,
+# relative addresses 1-15); package description pages 126-128.
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# The octal page prints each word without its leading zero.
+# Called by TSR *225 with (B1) = codeword address of the polynomial and
+# x in T7; returns P(x) in T7 by TRA PF,U->T4.  B1, T4 and P unchanged.
+# Word 2 (RPA OPND) plants B1 in the address of word 11 (OPND).
+# Source line n (octal) assembles to word n-2.
+
+225 ORG
+PEVAL   T4   STO         B6,B6+1
+        B1   RPA         OPND
+             CLA         B1
+             CRL         d15,R->B1
+        T7   STO         T4,B1-1
+             CLA         *OPND,U->T7
+        B1   IF(NEG)TRA  CC+3,B1-1
+        T7   FMP         T4
+OPND         FAD         *(Z),U->T7     ; (address set by word 2)
+             TRA         CC-4
+             CLA         OPND,U->B1
+             CLA         B6-1,B6-1
+             TRA         PF,U->T4
+        END

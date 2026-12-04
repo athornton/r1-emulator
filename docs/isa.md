@@ -184,6 +184,18 @@ need (codewords, the B6-list, TAKE, SAVE, UNSAVE, the vector-creating
 XCWD control word) and Python stand-ins for the square root, logarithm and
 sine/cosine programs, whose code is not in the scans.
 `tests/library_test.py` checks each one against values computed in Python.
+*237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
+is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
+exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example
+in the *Assembly Language* manual; its test sets up a STEX domain and checks
+allocation, freeing and reorganization.
+
+Programs whose listings show their source lines also have an AP1 source,
+`programs/<name>.ap1`, that `r1 asm` reassembles to the transcribed octal
+word for word (`tests/asm_test.py`). This pins down the assembler's
+encoding rules: store orders and the "@" orders of the AL68 summary set
+the immediate bit, a raw octal operation code does not, and a relocatable
+program addresses its own words as `CC+n`.
 
 - `programs/tree.oct`: the TREE check-bit/parity program (12/09/66). It boots
   from a generated self-loading tape and matches an independent model for all

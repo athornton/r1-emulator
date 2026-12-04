@@ -1,0 +1,34 @@
+# AP1 source for adder-test-1961-matrix.oct, from the source lines transcribed there.
+# `r1 asm programs/adder-test-1961-matrix.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# ADDER TEST 11-27-61, first tape: sets up the print matrix to print
+# "ERROR" (pencil note), then obeys the LOAD order to read the second tape
+# (adder-test-1961.oct).  Transcribed from "Operating notes"
+# (CHM 102726208), PDF page 63, top half: a typed octal tape image.
+#
+# Tape as typed: loader order 00 60001 00 4001 00003 (load from 4 up),
+# 14 words for 4-21, then (after the untyped stop code) the start word
+# TRA @4.  Words 4-7 land in T4-T7 and the program starts in T4.
+# The start word is given address 22 here so that the emulator's
+# self-loading tape builder can use it; it is not stored there on the
+# real tape.
+
+        ORG     4
+             SB6,ERM     @200           ; (word lands in T4)
+        Z    20003       @77,B6-1       ; (clear 100-277, the print matrix)
+        Z    CLA         21,U->T4
+             STO         @210
+        T4   LUR         @1,U->T4
+             STO         @242
+        T4   LUR         @1,U->T4
+             ORU->       @242
+        T4   LUR         @1,U->T4
+             STO         @234
+        T4   LUR         @1,U->T4
+             ORU->       @242
+        Z    60020       Z              ; LOAD order: reads the next tape, adder-test-1961.oct)
+            OCT     400000000000000000  ; data: the bit shifted to build the ERROR letters
+             TRA         @4             ; (transfer-on-load word, typed after the stop code)
+        END

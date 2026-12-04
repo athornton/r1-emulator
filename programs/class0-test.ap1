@@ -1,0 +1,100 @@
+# AP1 source for class0-test.oct, from the source lines transcribed there.
+# `r1 asm programs/class0-test.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# TEST FOR CLASS ZERO ORDERS.  Assembler listing (no date printed).
+# Transcribed from "Operating notes" (CHM 102726208): PDF pages 64-65
+# (typed source coding sheets), 68-70 (assembler listing, symbol table and
+# self-loading tape image), 67 (machine-printed memory dump of 200-253, made
+# after the handwritten corrections were applied).  Author not given.
+# Self-loading, ORG 201.
+#
+# Program notes (REM lines of the source):
+#  The test is in two parts, A and B.  In the first part, 22 (octal) tests
+#  are made which are expected to be satisfied.  If they are not, the test
+#  order is typed out and the test repeated.  Part B makes 22 tests that
+#  should not be satisfied; a satisfied one is typed out and repeated.
+#  To force execution of cycle B, lock SL 1 off.
+#  To force execution of cycle A, lock SL 1 on.
+#
+# Corrections: 220, 221 and 232 are the hand-corrected values (pencil on the
+# source sheet and the listing, confirmed by the p67 memory dump); 253 is
+# the value in the p67 memory dump; 262-263 follow the pencil note "erase
+# 'a'" on p65; 275 is an inferred patch (see its line).
+
+        ORG     201
+             CLA         @-1,U->T4
+             CLA         L,U->T5
+             CLA         L+1,U->T6
+             CLA         L+2,U->T7
+             SLF         77777
+             SB1         1
+        Z    STO,ST2     40
+        Z    STO,ST3     41
+        Z    STO         42
+        Z    STO,ST1     100
+             SLN         40             ; (end of initialisation)
+             SB4         22             ; (start first cycle of tests; source "20" overwritten to 22)
+             SLN         1
+             IF(SLN)SKP  1
+             TRA         CYCLEB
+CYCLEA       CLA         A+B4-1         ; (corrected; tape image p70 has 00220, i.e. A+B4-22; dump p67 has 00241)
+             STO         TESTA,B4-1     ; (corrected; tape image has AUX 24 = B4+1; dump p67 has 64)
+TESTA       OCT     000000000000000000  ; TESTA Z  Z  Z
+AERR         TYP         TESTA,CC+1
+AOK     B4   IF(NZE)TRA  CYCLEA-1,CC+1
+             TRA         TESTA
+CYCLEB       SB4         22
+             SLF         1
+             IF(SLF)SKP  1
+             TRA         CYCLEA
+             CLA         B+B4-1         ; (start of second cycle; corrected; tape image p70 has 00242, i.e. B+B4-22; dump p67 has 00263)
+             STO         TESTB,B4-1
+TESTB       OCT     000000000000000000  ; TESTB Z  Z  Z
+BOK          ACC         2
+BERR         TYP         TESTB
+             TRA         TESTB
+        B4   IF(NZE)TRA  CYCLEB+4
+             TRA         CYCLEA-4
+A       T4   IF(ZER)SKP  -@1            ; (list of test A words)
+        -T4  IF(NZE)SKP  -@Z
+        T4   IF(ODD)SKP  @1
+        T4   IF(EVN)SKP  @Z
+        T4   IF(NMO)SKP  @-1
+        T4   IF(MOV)SKP  -T5
+        -T6  IF(EOV)SKP  T6
+        T6   IF(NEO)SKP  T6
+        T6   02100       @0
+        0    02500       -T5            ; (word from dump p67; listing and tape image have 0000 00005, the assembler dropped the minus)
+             IF(SLN)SKP  @B1+37
+             IF(SLF)SKP  @B1+77
+        Z    IF(PNZ)SKP  T4
+        -T6  IF(NNZ)SKP  T7
+        -T4  IF(PNZxTG3)SKP 41
+        T4   IF(NNZxNTG)SKP 42
+        Z    06032       B1+37       ; (corrected: pencil note "erase 'a'" beside 262-263 on p65; listing and tape image have 4002, immediate)
+        Z    06071       B1+77       ; (corrected as 262; listing has 4002)
+B       T4   IF(NZE)SKP  -@1            ; (list of test B words)
+        -T4  IF(ZER)SKP  -@Z
+        T4   IF(EVN)SKP  @1
+        T4   IF(ODD)SKP  @Z
+        T4   IF(MOV)SKP  @-1
+        T4   IF(NMO)SKP  -T5
+        -T6  IF(NEO)SKP  T6
+        T6   IF(EOV)SKP  T6
+        T6   02500       0
+        0    02100       -T5            ; ? INFERRED: listing and tape image have 0000 00005 (no minus); patched like its twin 253, which the p67 dump shows corrected
+        Z    IF(SLF)SKP  @B1+37
+        Z    IF(SLN)SKP  @B1+77
+        Z    IF(NNZ)SKP  T4
+        -T6  IF(PNZ)SKP  T7
+        -T4  IF(PNZxTG3)SKP 42
+        T4   IF(NNZxNTG)SKP 41
+        Z    IF(SLNxTG1)SKP B1+37
+        Z    IF(SLFxTG2)SKP B1+77
+L           OCT     004000000000000000
+            OCT     373000000000000000
+            OCT     011000000000000000
+             TRA         201            ; (self-loading start word)
+        END

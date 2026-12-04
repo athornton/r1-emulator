@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from r1_emulator import isa
-from r1_emulator.cpu import Halt, Machine
+from r1_emulator.asm import assemble_file
+from r1_emulator.cpu import SL, Halt, Machine
 from r1_emulator.spirel import B6_LIST, Spirel, codeword
 from r1_emulator.word import (
     float_value,
@@ -93,6 +94,39 @@ def test_two_to_the_x(x: float) -> None:
     s.machine.a[6] = float_word(x)
     assert s.call(0o236) is Halt.HTR
     assert float_value(s.machine.a[6]) == pytest.approx(2**x, rel=1e-11)
+
+
+# --- *237 LOG BASE 2 (assembled from its source) ----------------------------
+
+LOG2_ARGS = [1.0, 2.0, 0.5, 3.0, 10.0, 0.1, 1.4142, 0.70710678, 255.9]
+
+
+@pytest.mark.parametrize(
+    "x",
+    LOG2_ARGS + [10 ** random.Random(237).uniform(-35, 35) for _ in range(40)],
+)
+def test_log2(x: float) -> None:
+    """*237 survives only as source; ``r1 asm`` assembles it."""
+    s = Spirel()
+    s.load_words(
+        0o237, assemble_file(PROGRAMS / "spirel-237-log2.ap1").block()
+    )
+    s.machine.a[6] = float_word(x)
+    assert s.call(0o237) is Halt.HTR
+    assert float_value(s.machine.a[6]) == pytest.approx(
+        math.log2(x), abs=5e-12
+    )
+
+
+@pytest.mark.parametrize("x", [0.0, -1.0, -1e10])
+def test_log2_of_nonpositive_returns_x(x: float) -> None:
+    s = Spirel()
+    s.load_words(
+        0o237, assemble_file(PROGRAMS / "spirel-237-log2.ap1").block()
+    )
+    s.machine.a[6] = float_word(x)
+    assert s.call(0o237) is Halt.HTR
+    assert s.machine.a[6] == float_word(x)
 
 
 # --- *213 ROOT FINDER and *214 SIMULTANEOUS ROOT FINDER ----------------------
@@ -513,3 +547,142 @@ def test_j1_y1(x: float, j1: float, y1: float) -> None:
     assert float_value(s.machine.a[4]) == pytest.approx(j1, abs=1e-11)
     got = float_value(s.machine.a[6])
     assert got == pytest.approx(y1, rel=1e-11, abs=1e-11)
+
+
+# --- *154 STEX ---------------------------------------------------------------
+
+STORAG, FIRSTEX, LASTEX, BASE_VECTOR = 0o100, 0o101, 0o102, 0o125
+
+
+class Stex(Spirel):
+    """A `Spirel` with its own calling sequence for ``TSR *154``."""
+
+    stub = 0
+
+
+def stex(first: int, last: int = B6_LIST) -> Stex:
+    """Load STEX at *154 and make one inactive block [first, last).
+
+    (100) holds the inactive word count and the address of the first
+    inactive block; each inactive block begins with its length and the
+    address of the next one.  FIRSTEX (101) and LASTEX (102) bound the
+    domain, LASTEX being the address after its last word.  *125, the base
+    address vector, is empty: its first word, which points after the last
+    entry, points at the second.  Sense light 2 keeps the REORGANIZATION
+    note from being printed through XCWD.  `Spirel.call` would take its
+    calling sequence from (100), so `call_stex` uses one made here.
+    """
+    s = Stex()
+    m = s.machine
+    s.load_words(
+        0o154, assemble_file(PROGRAMS / "spirel-154-stex.ap1").block()
+    )
+    stub = s.take(2)
+    tsr = isa.encode(setu=0, op=0o40000, aux=0, im=0, ia=1, bm=0, m=0o154)
+    htr = isa.encode(setu=0, op=0, aux=0, im=0, ia=0, bm=0, m=stub + 1)
+    m.load_words(stub, [tsr, htr])
+    s.stub = stub
+    vector = s.take(6)
+    m.mem[BASE_VECTOR] = codeword(6, vector)
+    m.mem[vector] = vector + 1
+    assert first >= m.mem[STORAG]
+    n = last - first
+    m.mem[STORAG] = n << 39 | first
+    m.mem[first] = n << 39
+    m.mem[FIRSTEX] = first
+    m.mem[LASTEX] = last
+    m.turn_on(SL, 0o2)
+    return s
+
+
+def call_stex(s: Stex, cw: int, length: int) -> int:
+    """``TSR *154`` with B1 = codeword address and B2 = length; return B1."""
+    m = s.machine
+    m.b[1], m.b[2] = cw, length
+    m.start(s.stub)
+    assert m.run(100_000) is Halt.HTR
+    assert m.cc == s.stub + 2
+    return m.b[1]
+
+
+def inactive(s: Spirel) -> tuple[int, int]:
+    """Return the inactive word count and first inactive block from (100)."""
+    word = s.machine.mem[STORAG]
+    return word >> 39, word & 0o77777
+
+
+def test_stex_allocates_from_the_first_inactive_block() -> None:
+    s = stex(0o1000)
+    m = s.machine
+    n = B6_LIST - 0o1000
+    m.a[4:8] = [11, 22, 33, 44]
+    m.b[3:6] = [3, 4, 5]
+    assert call_stex(s, 0o210, 10) == 0o1001
+    assert m.mem[0o1000] == 0o210  # back-reference to the codeword
+    assert m.mem[0o210] == 0  # the codeword is left for the caller
+    assert inactive(s) == (n - 11, 0o1013)
+    assert m.mem[0o1013] == (n - 11) << 39
+    assert m.a[4:8] == [11, 22, 33, 44]
+    assert m.b[3:6] == [3, 4, 5]
+    assert m.b[6] == B6_LIST
+    assert call_stex(s, 0o211, 5) == 0o1014
+    assert inactive(s) == (n - 17, 0o1021)
+
+
+def test_stex_frees_the_block_of_a_codeword() -> None:
+    s = stex(0o1000)
+    m = s.machine
+    n = B6_LIST - 0o1000
+    first = call_stex(s, 0o210, 10)
+    m.mem[0o210] = codeword(10, first)
+    call_stex(s, 0o210, 0)
+    assert m.mem[0o210] == 0
+    assert m.mem[0o1000] == 11 << 39  # inactive, not chained
+    assert inactive(s) == (n, 0o1013)
+    # The freed block is reused only after a reorganization.
+    assert call_stex(s, 0o210, 4) == 0o1014
+
+
+def test_stex_returns_zero_when_there_is_no_room() -> None:
+    s = stex(0o17000)
+    assert call_stex(s, 0o210, 0o600) == 0
+    assert inactive(s) == (0o600, 0o17000)
+
+
+def test_stex_reorganizes() -> None:
+    """Free the lower of two blocks and ask for more than the tail holds."""
+    s = stex(0o17500)
+    m = s.machine
+    a = call_stex(s, 0o210, 20)
+    m.mem[0o210] = codeword(20, a)
+    b = call_stex(s, 0o211, 40)
+    m.mem[0o211] = codeword(40, b)
+    data = list(range(1000, 1040))
+    m.load_words(b, data)
+    assert inactive(s) == (2, 0o17576)
+    call_stex(s, 0o210, 0)
+    assert inactive(s) == (23, 0o17576)
+    c = call_stex(s, 0o212, 15)
+    # B moved down to the start of the domain, its codeword with it.
+    assert m.mem[0o211] == codeword(40, 0o17501)
+    assert m.mem[0o17500] == 0o211
+    assert [m.mem[0o17501 + i] for i in range(40)] == data
+    assert c == 0o17552
+    assert m.mem[0o17551] == 0o212
+    assert inactive(s) == (7, 0o17571)
+    assert m.b[6] == B6_LIST
+
+
+def test_stex_reorganizes_on_request() -> None:
+    """B1 = 0 on entry reorganizes without taking space."""
+    s = stex(0o17500)
+    m = s.machine
+    a = call_stex(s, 0o210, 20)
+    m.mem[0o210] = codeword(20, a)
+    b = call_stex(s, 0o211, 40)
+    m.mem[0o211] = codeword(40, b)
+    call_stex(s, 0o210, 0)
+    call_stex(s, 0, 0)
+    assert m.mem[0o211] == codeword(40, 0o17501)
+    assert inactive(s) == (23, 0o17551)
+    assert m.mem[0o17551] == 23 << 39

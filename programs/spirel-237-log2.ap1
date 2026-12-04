@@ -1,0 +1,45 @@
+# SPIREL library program *237, LOG BASE 2.  Listing dated 7/14/65 12.59.
+# Source: sources/102726230.pdf ("Elementary Functions"), PDF pages 40 and
+# 41: two printings of the same assembler source, read together.  No octal
+# listing survives; `r1 asm` assembles this file (tests/library_test.py).
+# Source line n (octal) assembles to word n-3.
+#
+# Called by TSR *237 with x in T6; returns log2 x in T6 by TRA @PF.
+# For x <= 0 it returns at once with T6 unchanged.
+
+237 ORG
+             REM         LOG BASE 2
+        T6   IF(NEG)TRA  @PF            ; x <= 0: return
+             CRL         @d15,R->B5     ; B5 = exponent, sign, 8 mantissa bits
+        B5   DMR         @d9,U->R       ; U = R = exponent e
+             DML         @3,U->B5       ; B5 = 8e
+             ILF         @4000          ; mantissa overflow light off
+        T6   BEU         @Z,CC+1        ; U = mantissa of x; skip the next
+             IF(MOV)SKP  -U,B5-1        ; repeated: double U, count in B5
+             ACC,ERM     @X             ; CC-2 and repeat mode: X is 77775
+        -S   BEU         C7,U->T6       ; T6 = m, the mantissa in [1/2, 1)
+             FAD         S,U->T7        ; m + sqrt(1/2)
+        T6   FSB         C7,B5+1        ; m - sqrt(1/2); undo the last count
+             FDV         T7,U->T7       ; z
+             FMP         U,U->T6        ; z^2
+             FMP         C6
+             FAD         C5
+             FMP         T6
+             FAD         C4
+             FMP         T6
+             FAD         C3
+             FMP         T6
+             FAD         C2
+             FMP         T7             ; log2 (m / sqrt(1/2))
+             FSB         d0.5,U->T7     ; log2 m
+        B5   BEU         C2,U->R        ; the power of 2, n, as a float ...
+             DML         @47            ; ... scaled up by 2^39
+             FAD         T7             ; n + log2 m
+             TRA         @PF,U->T6
+C7           OCT         772650117146376357  ; sqrt(1/2)
+C6           OCT         771276042023345572
+C5           OCT         771512645706501504
+C4           OCT         772235677135762423
+C3           OCT         773661604703647613
+C2           OCT         010027052435451335  ; 2/ln 2
+             END

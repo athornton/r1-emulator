@@ -1,0 +1,97 @@
+# AP1 source for spirel-242-j1.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-242-j1.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *242, J1(X) (Bessel function of order 1).
+# Source: sources/102726230.pdf ("Elementary Functions"): PDF pages 56-57
+# (back-translation dated 9/8/63, symbolic orders with labels Ln = word n),
+# pages 58-60 (later back-translation "PROGRAM 242", words 1-114), and
+# page 61 ("242 PRINT": octal dump of the 114 words plus a decimal
+# printout of each word).  Formulas: pages 16-17.
+# Relocatable: internal references are CC-relative (BM 0001); word 1 is
+# the first word of the block.  Source line n (octal) on p56 = word n-3.
+# Called by TSR *242 with x in T6; J1(x) returned in T6 by TRA @PF
+# (|x| <= 4) or by the patched TRA at word 44 (x > 4).  Uses T4-T7, R,
+# B5, PF; calls *202 SQRT and *230 SIN,COS for |x| > 4.  x < -4 is meant
+# to go through words 112-114 (J1(-x) = -J1(x)) but, as printed, word 13
+# transfers to PF+112 and word 113 to word 104: x < -4 does not work.
+
+242 ORG
+L1      |T6| FSB+10         L45(4.0)       ; (10510: FSB, OP3=1)
+             IF(PNZ)TRA  @L13           ; |x|>4: asymptotic branch
+        T6   FMP+10         T6,U->T7       ; x^2
+        Z    SB5         @Z-11           ; (77766)
+        Z    CLA         L50,U->R
+L6      T7   FMP+10         R,B5+1
+             FAD+10         L61+B5,U->R
+        B5   IF(NZE)TRA  @L6
+        R    FMP+10         T6,U->T6       ; x * poly(x^2)
+             TRA         @PF            ; return J1 (|x| <= 4)
+L13     T6   IF(NNZ)TRA  @PF+L112       ; ? PF bit (0201) in all three sources; see .md
+L14     PF   RPA         L44            ; plant return address
+        |T6| VDF+10         L46(1.0),U->T5 ; 1/|x|
+        T5   FMP+10         T5,U->T7       ; 1/x^2
+        Z    SB5         @Z-12           ; (77765)
+        Z    CLA         L62,U->R       ; P1 coefficients 62-74
+L21     T7   FMP+10         R,B5+1
+             FAD+10         L74+B5,U->R
+        B5   IF(NZE)TRA  @L21
+        R    STO         L110           ; P1
+        Z    SB5         @Z-12
+        Z    CLA         L75,U->R       ; Q1 coefficients 75-107
+L27     T7   FMP+10         R,B5+1
+             FAD+10         L107+B5,U->R
+        B5   IF(NZE)TRA  @L27
+        R    FMP+10         T5             ; Q1/x
+             STO         L111
+        Z    TSR         @*202          ; sqrt(x) -> T6, x -> T7
+        T6   20001       4              ; (STO T4, no @: raw octal order in the source)
+        T7   FAD+10         -L47,U->T6     ; x - 3pi/4
+             TSR         @*230          ; sin -> T6, cos -> T7
+        T7   FMP+10         L110,U->T5     ; P1 cos
+        -T6  FMP+10         L111           ; -Q1 sin
+             FAD+10         T5
+             FDV+10         T4,U->T6       ; / sqrt(x)
+L44          TRA         @Z             ; (address set by word 14)
+L45         OCT     010040000000000000
+L46         OCT     010010000000000000
+L47         OCT     010022662761771462
+L50         OCT     707515711241625175
+            OCT     710447775466046564  ; x^16
+            OCT     737776534253665522  ; x^14
+            OCT     730447702352416653  ; x^12
+            OCT     747475643524754445  ; x^10
+            OCT     750133013277527357  ; x^8
+            OCT     767743434343445024  ; x^6
+            OCT     770005252525252477  ; x^4
+            OCT     777600000000000012  ; x^2   -0.0624999999999218
+L61         OCT     771777777777777777  ; L61  x^0   0.49999999999999
+L62         OCT     037333372113251436
+            OCT     030156470613354566  ; (1/x)^18
+            OCT     037755054742554606  ; (1/x)^16
+            OCT     030001764436224007  ; (1/x)^14
+            OCT     027732010343673777  ; (1/x)^12
+            OCT     011151554431263116  ; (1/x)^10
+            OCT     017725527064570514  ; (1/x)^8
+            OCT     772116730477336414  ; (1/x)^6
+            OCT     777424304523306604  ; (1/x)^4
+            OCT     770277374030454605  ; (1/x)^2
+L74         OCT     773142042463650663  ; L74  (1/x)^0  0.79788456080441
+L75         OCT     040006165476254107
+            OCT     036651540117627171  ; (1/x)^18
+            OCT     030144733375366546  ; (1/x)^16
+            OCT     037765544633324113  ; (1/x)^14
+            OCT     020275075713006557  ; (1/x)^12
+            OCT     027765000005620752  ; (1/x)^10
+            OCT     010243440201605343  ; (1/x)^8
+L104        OCT     017763257254324652  ; (1/x)^6  (back-translation p57 labels this L104: see word 113)
+            OCT     770705410400751066  ; (1/x)^4
+            OCT     777530343400350412  ; (1/x)^2
+L107        OCT     771144614763332551  ; L107 (1/x)^0  0.29920671028487
+L110        OCT     000000000000000000  ; L110 P1 (working)
+L111        OCT     000000000000000000  ; L111 Q1/x (working)
+L112    PF   RPA         L114           ; negative x: plant return address
+        Z    TSR         @L104          ; ? target is the constant at word 104; see .md
+L114    -T6  TRA         @Z,U->T6       ; return -result (address set by word 112)
+        END

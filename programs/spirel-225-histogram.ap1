@@ -1,0 +1,59 @@
+# AP1 source for spirel-225-histogram.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-225-histogram.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *225 HISTO.  Listing dated 9/16/64 9.33.
+# Source: sources/102726235.pdf, PDF page 150 (description, Gary Sitton,
+# March 1964), page 151 (assembler source), page 152 (octal "PROGRAM 225",
+# relative addresses 1-51, with symbol table).
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# Called by TSR *225 with B1 = codeword address of a floating point vector,
+# B2 = number of bins, B3 = codeword address for the histogram; the output
+# vector (B2 floating counts) is created through *126 XCWD (control word
+# N 0220 0000 F, N = (B2), F = (B3)).
+# Source line n (octal) assembles to word n-6.  Words 50-51 are the literal
+# pool the assembler put after END (1.9999999999 and 1.0).
+
+225 ORG
+        Z    BAU+2       SL,B6+1
+        -Z   TRA         *136,U->R
+             LDR         B1,R->B1
+             LLS         @d15,U->B4
+             SLN         @2,U->B5
+             LLS         @d15,U->PF
+        PF   LUR         @3,U->PF
+             AB1         @PF-1
+        B2   LDR         CODEWD
+             LRS         @d15
+        R    BAU         @B3,U->T7
+             TSR         *126
+             LT4         B1+B4
+             LT5         B1+B4,B4-1
+SCAN         LT6         B1+B4,B4-1
+        T4   IF(POS)SKP  T6
+             LT4         T6
+        T5   IF(NEG)SKP  T6
+             LT5         T6
+        B4   IF(PNZ)TRA  @SCAN
+        T4   FSB         T5,U->T7
+        -B2  CPL         @Z
+             FMP         TWO47
+             FDV         T7
+             FMP         @d1.9999999999,U->T7
+             CLA         B3,U->B3
+             LT6         EXP06,B3+1
+             LT4         @d1.0
+HISTO   -T5  FAD         B1+B5
+             FMP         T7
+             FAD+40      T6,U->B2
+        T4   FAD->       B3+B2,B5-1
+        B5   IF(PNZ)TRA  @HISTO
+             TRA         *137
+             SLF         @2,B6-1
+        PF   SLN         @*B6,U->CC
+CODEWD      OCT     022000000000000000
+TWO47       OCT     062000000000000000
+EXP06       OCT     060000000000000000
+        END

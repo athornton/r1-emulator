@@ -1,0 +1,91 @@
+# AP1 source for spirel-240-j0.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-240-j0.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *240, J0(X) (Bessel function of order 0).
+# Source: sources/102726230.pdf ("Elementary Functions"): PDF pages 43-44
+# (back-translation dated 9/8/63, symbolic orders with labels Ln = word n),
+# pages 45-46 (later back-translation "PROGRAM 240", words 1-107), and
+# page 47 ("240 PRINT 4273 107 12734": octal dump of the 107 words plus a
+# decimal printout of each word).  Formulas: pages 14-15.
+# Relocatable: internal references are CC-relative (BM 0001); word 1 is
+# the first word of the block.  Source line n (octal) on p43 = word n-3.
+# Called by TSR *240 with x in T6; J0(x) returned in T6 by TRA @PF
+# (x <= 4) or by the patched TRA at word 42 (x > 4).  Uses T4-T7, R, B5,
+# PF; calls *202 SQRT and *230 SIN,COS for |x| > 4.  For x < -4 it takes
+# the square root of a negative number: only x >= -4 is usable.
+
+240 ORG
+L1      |T6| FSB+10         L43(4.0)       ; (10510: FSB, OP3=1)
+             IF(PNZ)TRA  @L12           ; |x|>4: asymptotic branch
+        T6   FMP+10         T6,U->T7       ; x^2
+        Z    SB5         @Z-11           ; (77766)
+        Z    CLA         L50,U->R       ; highest coefficient
+L6      T7   FMP+10         R,B5+1
+             FAD+10         L61+B5,U->R
+        B5   IF(NZE)TRA  @L6
+        R    TRA         @PF,U->T6      ; return J0 (|x| <= 4)
+L12     PF   RPA         L42            ; plant return address
+        |T6| VDF+10         L44(1.0),U->T5 ; 1/|x|
+        T5   FMP+10         T5,U->T7       ; 1/x^2
+        Z    SB5         @Z-12           ; (77765)
+        Z    CLA         L62,U->R       ; P0 coefficients 62-74
+L17     T7   FMP+10         R,B5+1
+             FAD+10         L74+B5,U->R
+        B5   IF(NZE)TRA  @L17
+        R    STO         L46            ; P0
+        Z    SB5         @Z-12
+        Z    CLA         L75,U->R       ; Q0 coefficients 75-107
+L25     T7   FMP+10         R,B5+1
+             FAD+10         L107+B5,U->R
+        B5   IF(NZE)TRA  @L25
+        R    FMP+10         T5             ; Q0/x
+             STO         L47
+        Z    TSR         @*202          ; sqrt(x) -> T6, x -> T7
+        T6   20001       4              ; (STO T4, no @: raw octal order in the source)
+        T7   FAD+10         -L45,U->T6     ; x - pi/4
+             TSR         @*230          ; sin -> T6, cos -> T7
+        T7   FMP+10         L46,U->T5      ; P0 cos
+        -T6  FMP+10         L47            ; -Q0 sin
+             FAD+10         T5
+             FDV+10         T4,U->T6       ; / sqrt(x)
+L42          TRA         @Z             ; (address set by word 12)
+L43         OCT     010040000000000000
+L44         OCT     010010000000000000
+L45         OCT     773110375524210264
+L46         OCT     000000000000000000  ; L46  P0 (working)
+L47         OCT     000000000000000000  ; L47  Q0/x (working)
+L50         OCT     717762256113625110
+            OCT     720024575140516110  ; x^16
+            OCT     737752711141765660  ; x^14
+            OCT     740020134320731471  ; x^12
+            OCT     757766713533756742  ; x^10
+            OCT     751616161550160000  ; x^8
+            OCT     767434343434635776  ; x^6
+            OCT     770037777777777057  ; x^4
+            OCT     777000000000000340  ; x^2   -0.24999999999984
+L61         OCT     773777777777777755  ; L61  x^0   0.99999999999990
+L62         OCT     030414203577327430
+            OCT     037632521013361704  ; (1/x)^18
+            OCT     030021232060357372  ; (1/x)^16
+            OCT     037776144103743543  ; (1/x)^14
+            OCT     020042370702225354  ; (1/x)^12
+            OCT     016724567473255656  ; (1/x)^10
+            OCT     010045217220635624  ; (1/x)^8
+            OCT     776132757273647722  ; (1/x)^6
+            OCT     770267202620140120  ; (1/x)^4
+            OCT     777615065445446306  ; (1/x)^2
+L74         OCT     773142042463650017  ; L74  (1/x)^0  0.79788456080143
+L75         OCT     047772206750526650
+            OCT     031046365552074630  ; (1/x)^18
+            OCT     037643204204564733  ; (1/x)^16
+            OCT     030011344774633713  ; (1/x)^14
+            OCT     027523204621322046  ; (1/x)^12
+            OCT     020011761045526060  ; (1/x)^10
+            OCT     017556005646554255  ; (1/x)^8
+            OCT     010012756351573250  ; (1/x)^6
+            OCT     777214745176013734  ; (1/x)^4
+            OCT     770167535372260157  ; (1/x)^2
+L107        OCT     777463573531417050  ; L107 (1/x)^0  -0.09973557008532
+        END

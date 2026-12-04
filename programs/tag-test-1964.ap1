@@ -1,0 +1,113 @@
+# AP1 source for tag-test-1964.oct, from the source lines transcribed there.
+# `r1 asm programs/tag-test-1964.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# TAG TEST (title pencilled on the listing).  Assembled 11/15/64 13.40.
+# Transcribed from "Operating notes" (CHM 102726208), PDF pages 40-43
+# (source on 40-41, symbol table and octal on 42-43).  ORG 20.
+# Author not given.  No operating notes accompany the listing.
+#
+# Self-loading (inferred): the last word, at 160, is HTR 20, in the same
+# position as the start transfer at the end of the TREE listing.  After
+# LOAD the machine halts; CONTINUE starts the program at 20.
+
+        ORG     20
+        I    SB1,ERM     @17600,U->B2
+        T6   STO         B2+200,B1-1
+             TLN         70000
+             MLF         10000
+             CLA         @L1
+             STO         15
+             CLA         @L2
+             STO         16
+             CLA         @L3
+             STO         17
+             DLY         Z
+             SB1         4
+OUT     B1   IF(ZER)TRA  CC-2,B1-1
+             CLA         INA+B1
+             RPL         ORA
+             CLA         INB+B1
+             RPL         ORB
+             RPL         ORC
+             SB2         1000
+IN      B2   IF(ZER)TRA  OUT
+             21701       B2+7777
+             ILF         70000
+             DLY         Z
+             DLY         Z
+ORA          CLA,ST3->   B2+7777
+             CLA,WTG     @10000
+             STO,WTG     ML
+             MLF         10000
+             TRA         LZ
+BACK         DLY         Z
+             20000       Z
+             ILF         70000
+             LDR         B2+7777,B2-1
+ORB          IF(TG3)TRA  IN
+             LDR         B2+1000
+ORC          IF(TG3)TRA  FTCHER
+        Z    BAU         IL,R->Z
+             LRS         d15
+        B1   LRS         d15
+        R    BAU         @B2+1000
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         IN
+FTCHER       CLA         @777,R->Z
+             LRS         d9
+        Z    BAU         IL
+             LRS         d15
+        B1   LRS         d15
+        R    BAU         @B2+1000
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         IN
+LZ      B1   IF(NZE)SKP  @Z,R->Z
+             TRA         BACK
+        |B1| LRS         d15
+        R    ORU         MZ
+             BAU         @B2+7777
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         BACK
+MZ          OCT     000001077770000000
+L1      B1   IF(NZE)SKP  @1,R->Z
+             TRA         BACK
+        B1   LRS         d15
+        R    ORU         M1
+             BAU         @B2+7777
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         BACK
+M1          OCT     000001011110000000
+L2      B1   IF(NZE)SKP  @2,R->Z
+             TRA         BACK
+        B1   LRS         d15
+        R    ORU         M2
+             BAU         @B2+7777
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         BACK
+M2          OCT     000001022220000000
+L3      B1   IF(NZE)SKP  @3,R->Z
+             TRA         BACK
+        B1   LRS         d15
+        R    ORU         M3
+             BAU         @B2+7777
+             IF(SLN)SKP  40000
+             TYP         U
+             TRA         BACK
+M3          OCT     000001033330000000
+INA          CLA->       B2+7777
+             CLA,ST1->   B2+7777
+             CLA,ST2->   B2+7777
+             CLA,ST3->   B2+7777
+INB          IF(NTG)TRA  IN
+             IF(TG1)TRA  IN
+             IF(TG2)TRA  IN
+             IF(TG3)TRA  IN
+             HTR         20             ; (last word: self-loading start)
+        END

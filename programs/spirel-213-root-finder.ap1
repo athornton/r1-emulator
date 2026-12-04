@@ -1,0 +1,47 @@
+# AP1 source for spirel-213-root-finder.oct, from the source lines transcribed there.
+# `r1 asm programs/spirel-213-root-finder.ap1` reassembles it to that listing word for word
+# (tests/asm_test.py).  Where the listing shows no source, the lines are
+# a back-translation, with labels Ln for (relative) address n.
+#
+# SPIREL library program *213, ROOT FINDER.  Listing dated 9/8/63.
+# Source: sources/102726230.pdf ("Elementary Functions"), PDF pages 23
+# (back-translation, labels L<n> = relative address), 24 (back-translation
+# "PROGRAM 213", CC-relative addresses) and 25 ("213 PRINT" octal dump,
+# 35 words, and the same words as decimals).  Author not given.
+# Relocatable (CC-relative); word 1 is the first word of the block.
+# Secant method for f(x) = 0.  Called by TSR *213 with the first guess in
+# T7.  The calling sequence goes on with inline code that takes x in T7,
+# leaves f(x) in T6 and ends with TSR @PF; *213 exits to the word after
+# that TSR with the root in T7 (and the last correction in T5).
+
+213 ORG
+L1      T7   STO         @L30           ; x0 -> X
+        PF   RPA         L12            ; function address -> L12
+             CLA         L26            ; first step 0.01
+             STO         @L31           ; -> H
+             TSR         @PF+Z          ; f(x0)
+        PF   RPA         L24            ; exit address -> L24
+        T6   STO         @L32           ; f(x0) -> F
+             CLA         L31
+             FAD->       L30,U->T7      ; X := X+H
+L12          TSR         @Z             ; f(X) (address set by word 2)
+        T6   FSB         L32,U->T7      ; f1-f0
+             IF(ZER)TRA  @L33
+        -T6  FMP         L31
+             FDV         7              ; H := -f1*H/(f1-f0)
+             STO         @L31,U->T5
+        T6   STO         @L32           ; F := f1
+        T5   FAD->       L30,U->T7      ; X := X+H
+        |T5| FDV         |7|            ; |H/X|
+             FSB         L27            ; - 2^-33
+L24          IF(NNZ)TRA  @Z             ; EXIT (address set by word 6)
+             TRA         @L12
+L26         OCT     770024365605075341
+L27         OCT     740004000000000000
+L30         OCT     000000000000000000  ; L30 X
+L31         OCT     000000000000000000  ; L31 H
+L32         OCT     000000000000000000  ; L32 F
+L33          CLA         L31,U->T5      ; f1 = f0: exit with X, H
+             CLA         L30,U->T7
+             TRA         @*L24          ; to the exit
+        END
