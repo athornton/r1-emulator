@@ -1,0 +1,16 @@
+/*
+ * Rice University colours (https://brand.rice.edu/colors) in place of the
+ * Rubin palette that documenteer ships.  Loaded after rubin-pydata-theme.css.
+ */
+html[data-theme='light'] {
+  --pst-color-primary: #00205b; /* Rice Blue */
+  --pst-color-secondary: #0a509e; /* Rich Blue */
+  --pst-color-link: #00205b;
+  --pst-color-link-hover: #0a509e;
+}
+html[data-theme='dark'] {
+  --pst-color-primary: #4d9ad4; /* Medium Blue: Rice Blue is too dark here */
+  --pst-color-secondary: #9fddf9; /* Bright Blue */
+  --pst-color-link: #4d9ad4;
+  --pst-color-link-hover: #9fddf9;
+}
