@@ -301,21 +301,48 @@ def test_write_read_around() -> None:
     assert len(m.printer.lines) == 31
 
 
-# --- known disagreements -----------------------------------------------------
+# --- the 1961 adder test -----------------------------------------------------
+
+# Word 30 of the second tape as typed, and with the U->R store that word 17
+# (its twin in the +1 half) has.  See programs/adder-test-1961.md.
+ADDER_WORD_30 = 0o060120000400000010
+ADDER_WORD_30_FIXED = 0o060120002400000010
 
 
-@pytest.mark.xfail(
-    reason="DML takes R's top bit; see programs/adder-test-1961.md",
-    strict=True,
-)
-def test_adder_chain() -> None:
+def adder_chain(word_30: int = ADDER_WORD_30) -> Machine:
+    """Both adder test tapes on one reader tape, booted."""
     frames = []
     for name in ["adder-test-1961-matrix", "adder-test-1961"]:
         origin, ws = words(name)
+        if name == "adder-test-1961":
+            assert ws[0o30 - origin] == ADDER_WORD_30
+            ws[0o30 - origin] = word_30
         frames += self_loading_tape(origin, ws[:-1], ws[-1])
     m = Machine()
     m.reader.mount(frames)
     m.load_paper_tape()
+    return m
+
+
+def test_adder_chain_as_typed() -> None:
+    """As typed, the -1 half fails at its last doubling, as BMO predicts.
+
+    SYD copies U to R (BMO VII-16, OP1 = 3), and DML shifts R's top bit
+    into U.  Word 17 resets R after each SYD in the +1 half; word 30 does
+    not, so the last DML of the -1 half takes in a 0 where ADD's end-around
+    carry gives a 1.
+    """
+    m = adder_chain()
+    m.run(200_000)
+    assert m.halt is Halt.HTR
+    assert m.u == 1  # the SYD difference: one bit
+    assert len(m.printer.lines) == 1
+    assert m.printer.lines[0].startswith("E  OR")
+
+
+def test_adder_chain_word_30_fixed() -> None:
+    """With word 30 storing U->R like word 17, the test loops cleanly."""
+    m = adder_chain(ADDER_WORD_30_FIXED)
     m.run(200_000)
     assert m.halt is Halt.STEP_LIMIT
     assert not m.printer.lines

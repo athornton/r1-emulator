@@ -145,10 +145,10 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and
    overflows the way ADD does. **INFERRED** from the 11-27-61 adder test.
-   Still open: that test also needs the bit shifted from R into U to equal
-   U's sign. The emulator shifts in R's top magnitude bit, and after SYD
-   R holds the previous number, so the −1 half fails at its last step
-   (`tests/programs_test.py::test_adder_chain`, xfail).
+   The test's −1 half fails at its last step, as it would on a BMO
+   machine: SYD copies U to R (BMO VII-16), and the program, unlike its +1
+   half, does not reset R after SYD (word 30 lacks word 17's U→R). With
+   that store added it runs clean (`programs/adder-test-1961.md`).
 11. **Timing** is not modelled. The machine was asynchronous; only DLY/WAT and
    the interval timer would need it.
 

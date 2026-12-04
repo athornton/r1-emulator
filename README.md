@@ -35,7 +35,7 @@ uv run r1 asm programs/spirel-237-log2.ap1
 Most are the hardware test programs from the *Operating notes*: A-gating, adder, class 0, class 5 and printer, floating point, integer divide, tag, discriminator, addressing, write-read-around, reader, shift and AMPEX tests.
 Each has a `.md` with its pages, how to run it and what a correct machine does.
 
-`tests/programs_test.py` runs them; all but one behave as their notes describe (the 1961 adder test is a known failure, see `docs/isa.md`).
+`tests/programs_test.py` runs them, and they behave as their notes describe. The 1961 adder test, as typed, stops at the end of its −1 half: the program does not reset R there as it does in its +1 half. See `programs/adder-test-1961.md`.
 `uv run nox -s test -- -m slow` runs the two long runs as well.
 
 `programs/spirel-NNN-*.oct` are SPIREL library programs, numbered by their library number in octal.

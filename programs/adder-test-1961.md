@@ -60,14 +60,20 @@ obeys a program-executed 60020 like the console LOAD.
 
 - The +1 half passes all the way to overflow. This needed DML to shift
   through U's sign, so that it overflows the way ADD does.
-- The -1 half fails at its last step: T4 = 005777777777777777, `DML @1`
-  gives 003777777777777776 and `ADD T4` 003777777777777777 (with MOV).
-  The bit DML shifts into the bottom of U comes from R's top magnitude
-  bit, and R (after SYD) holds the previous number, 5777..., whose top
-  magnitude bit is 0. The test was written for a machine where that bit
-  equals U's sign. Either the 1961 DML filled U from its own sign, or SYD
-  left something else in R. The pages do not say. The test is marked
-  xfail.
+- The -1 half fails at its last step, and a BMO machine would fail there
+  too: the program, not the emulator, is at fault. T4 = 005777777777777777,
+  `DML @1` gives 003777777777777776 and `ADD T4` 003777777777777777 (with
+  MOV), so ERROR is printed and the machine halts with 1 in U. SYD copies
+  U to R before forming the difference (BMO VII-16: OP1 = 3 is U→R, S→U),
+  so after SYD R holds the doubled number, and DML shifts R's top magnitude
+  bit into the bottom of U. In the +1 half word 17 (`T6 IF(MOV)TRA @21,U->R`)
+  puts +0 back in R after every SYD, and word 21 starts the -1 half with
+  R = −0, but word 30, word 17's twin, is typed `06 01200 00 4000 00010`
+  with no U→R. R then holds the previous number, 5777..., whose top
+  magnitude bit is 0, at the last doubling. The scan is clear on both words.
+  With word 30 as `06 01200 02 4000 00010`, which stores −0 in R, the test
+  runs clean for as long as it is left. `tests/programs_test.py` runs it
+  both ways. The listing is transcribed as typed.
 - The printed line is `E  OR` plus three stray `R`s at columns 47, 49 and
   53, not `ERROR`. Words 13 and 17 of the first tape are typed as
   `015001100400000242` (ORU→ with the immediate bit). The emulator ORs
