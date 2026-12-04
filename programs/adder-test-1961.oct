@@ -1,0 +1,37 @@
+# ADDER TEST 11-27-61, second tape.  Transcribed from "Operating notes"
+# (CHM 102726208), PDF page 63, lower half: a typed octal tape image.
+#
+# Pencil note: "Program doubles number by shifting; then adding to itself.
+# Test on SYD; if not NUL ERROR is printed.  After Print, HTR to beginning
+# with result of SYD in U."  Initial number is +1 (word 11) and -1
+# (word 22).  The ERROR print matrix (100-277) is set up by the first tape,
+# adder-test-1961-matrix.oct.
+#
+# Tape as typed: loader order 00 60001 00 4001 00007 (load from 10 up),
+# 20 words for 10-33, then (after the untyped stop code) the start word
+# TRA @10.  The start word is given address 34 here so that the emulator's
+# self-loading tape builder can use it; it is not stored there on the
+# real tape.
+#
+# Format: address  word (typed octal in listing groups)  [; gloss]
+10  00 50400 06 4000 00000  ;  Z LDR @Z,U->T6
+11  00 21700 04 4000 00001  ;  Z CLA @1,U->T4   ("initial no. is +1")
+12  04 44010 05 4000 00001  ;  T4 DML @1,U->T5   (double by shifting)
+13  04 10000 00 0000 00004  ;  T4 ADD T4   (double by adding)
+14  01 53220 00 0000 00005  ;  SYD T5
+15  01 01040 00 4000 00017  ;  IF(NUL)TRA @17
+16  01 01000 00 4000 00032  ;  TRA @32   (print ERROR)
+17  06 01200 02 4000 00021  ;  T6 IF(MOV)TRA @21,U->R  (overflow: go on to the -1 half)
+20  05 01000 04 4000 00012  ;  T5 TRA @12,U->T4
+21  10 50400 06 5000 00000  ;  -Z LDR -@Z,U->T6
+22  00 21700 04 5000 00001  ;  Z CLA -@1,U->T4   ("initial no. is -1")
+23  04 44010 05 4000 00001  ;  T4 DML @1,U->T5
+24  04 10000 00 0000 00004  ;  T4 ADD T4
+25  01 53220 00 0000 00005  ;  SYD T5
+26  01 01040 00 4000 00030  ;  IF(NUL)TRA @30
+27  01 01000 00 4000 00032  ;  TRA @32   (print ERROR)
+30  06 01200 00 4000 00010  ;  T6 IF(MOV)TRA @10   (overflow: back to the +1 half)
+31  05 01000 04 4000 00023  ;  T5 TRA @23,U->T4
+32  01 61210 00 4000 00100  ;  PRA @100   (print ERROR from the matrix at 100-277)
+33  01 00000 00 4000 00010  ;  HTR @10   (with the SYD result in U)
+34  01 01000 00 4000 00010  ;  TRA @10   (transfer-on-load word, typed after the stop code)

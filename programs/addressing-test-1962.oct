@@ -1,0 +1,33 @@
+# TEST ADDRESSING / JANE: memory store/compare test over 100-20000.
+# Dated 4/20/62 in pencil.  Transcribed from "Operating notes"
+# (CHM 102726208), PDF pages 54-55 (source on 54; symbol table, octal by
+# source line and a relative octal dump on 55).  Self-loading, ORG 10.
+#
+# Handwritten note on page 54:
+#   ERROR TYPE OUT:  A 00000000 B  (A and B 5 triads each), where A is the
+#   address of the improper store and B = (A).  Stores to range [100,20000].
+#
+# Format: address  word (listing octal groups)  [; source line]
+10  01 40001 00 4000 00100  ; START     SB1  100          (STORE UPWARDS)
+11  41 20001 00 4002 00000  ;       B1 STO  B1
+12  41 02010 21 4000 20000  ;       B1 IF(ZER)SKP  @20000,B1+1
+13  01 01000 00 4001 77774  ;          TRA  CC-3
+14  01 40001 00 4000 00100  ;          SB1  100          (CHECK UPWARD STORAGE)
+15  41 02010 00 0002 00000  ;       B1 IF(ZER)SKP  B1
+16  01 40000 00 4000 00033  ;          TSR  TYPE
+17  41 02010 21 4000 20000  ;       B1 IF(ZER)SKP  @20000,B1+1
+20  01 01000 00 4001 77773  ;          TRA  CC-4
+21  01 40001 00 4000 20000  ;          SB1  20000        (STORE DOWNWARDS)
+22  41 20001 00 4002 00000  ;       B1 STO  B1
+23  41 02010 61 4000 00100  ;       B1 IF(ZER)SKP  @100,B1-1
+24  01 01000 00 4001 77774  ;          TRA  CC-3
+25  01 40001 00 4000 20000  ;          SB1  20000        (CHECK DOWNWARDS STORAGE)
+26  41 02010 00 0002 00000  ;       B1 IF(ZER)SKP  B1
+27  01 40000 00 4000 00033  ;          TSR  TYPE
+30  41 02010 61 4000 00100  ;       B1 IF(ZER)SKP  @100,B1-1
+31  01 01000 00 4001 77773  ;          TRA  CC-4
+32  01 00000 00 4000 00010  ;          HTR  START
+33  41 45020 00 4000 00047  ; TYPE  B1 LUL  d39          (TYPE ERROR ADDRESS / CONTENTS)
+34  01 20100 03 0002 00000  ;          BAU  B1,U->S
+35  47 60700 40 0000 00003  ;       PF TYP  S,U->CC
+36  01 01000 00 4000 00010  ;          TRA  10           (TRANSFER ON LOAD)

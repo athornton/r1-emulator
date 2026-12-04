@@ -1,0 +1,31 @@
+# TEST COUNTING OF M IN FIELD 4.  Joel Cyprus, 2-14-61.  Typed octal,
+# PDF page 109.  No operating notes or expected results are given.
+#
+# Tape: typed octal, self-loading.  The first tape word is the loader order
+# 00 60001 00 4001 00003 (load from address 4 on); it is not program text,
+# since the emulator builds its own loader.  Words 4-7 load into the
+# A-series registers T4-T7, and the program runs from them.  The last word
+# (20) is the start transfer TRA @10.
+#
+# What it does (from the decoded orders): 10-16 set B1=1, B2=10, B3=20,
+# B4=40, B5=100, B6=200, PF=400 (each a different bit), then TRA @4.  At 4
+# SB4 -2 with ERM (enter repeat mode).  Word 5 is a NOP whose address is
+# 1676 + PF+B6+B5+B3+B2+B1+CC (= 1676 + 731 + 6, i.e. 737 is added per
+# repetition), repeated with B4-1 until B4 counts out.  Because 1676 = 2*737
+# and 32767 = 2^15-1, after the 32765 repetitions from B4 = -2 the address
+# field has counted round to all ones.  6 copies S to U and 7 halts:
+# HTR with U = 00 77777 77777 77777 (minus zero) on a correct machine
+# (emulator result; the listing gives none).  CONTINUE goes to 4 and repeats.
+4    00 40024 00 4000 77775  ; Z SB4,ERM @-2: B4 = -2, enter repeat mode
+5    00 30000 64 4357 01676  ; Z NOP @1676+PF+B6+B5+B3+B2+B1+CC, B4-1  (repeated; not B4)
+6    03 30000 00 4000 00000  ; S NOP @0: U = (S), the final counted address
+7    01 00000 00 4000 00004  ; HTR @4
+10   00 30000 71 4000 00001  ; Z NOP @1, I->B1
+11   00 30000 72 4000 00010  ; Z NOP @10, I->B2
+12   00 30000 73 4000 00020  ; Z NOP @20, I->B3
+13   00 30000 74 4000 00040  ; Z NOP @40, I->B4
+14   00 30000 75 4000 00100  ; Z NOP @100, I->B5
+15   00 30000 76 4000 00200  ; Z NOP @200, I->B6
+16   00 30000 77 4000 00400  ; Z NOP @400, I->PF
+17   00 01000 00 4000 00004  ; Z TRA @4
+20   00 01000 00 4000 00010  ; start transfer: Z TRA @10 (last word on the tape)

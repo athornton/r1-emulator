@@ -1,0 +1,177 @@
+[project]
+# https://packaging.python.org/en/latest/specifications/declaring-project-metadata/
+name = "r1-emulator"
+description = "Emulator for the Rice University R1 computer (1961)"
+license = "MIT"
+license-files = ["LICENSE"]
+readme= "README.md"
+keywords = ["emulator", "rice", "r1", "computer history"]
+# https://pypi.org/classifiers/
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Intended Audience :: Developers",
+    "Topic :: System :: Emulators",
+    "Natural Language :: English",
+    "Operating System :: POSIX",
+    "Typing :: Typed",
+]
+requires-python = ">=3.13"
+dependencies = []
+dynamic = ["version"]
+
+[project.scripts]
+r1 = "r1_emulator.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/athornton/r1-emulator"
+Source = "https://github.com/athornton/r1-emulator"
+
+[build-system]
+requires = ["setuptools>=61", "setuptools_scm[toml]>=6.2"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "coverage[toml]",
+    "pytest",
+    "pytest-cov",
+    "uv",
+]
+docs = [
+    "documenteer[guide]>=2,<3",
+    "scriv[toml]>=1.5",
+]
+lint = [
+    "prek",
+    "ruff>=0.12",
+]
+nox = [
+    "nox",
+    "nox-uv",
+]
+typing = [
+    "mypy>=2.3",
+]
+
+[tool.black]
+line-length = 79
+
+[tool.coverage.run]
+parallel = true
+branch = true
+source = ["r1_emulator"]
+
+[tool.coverage.paths]
+source = ["src"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if self.debug:",
+    "if settings.DEBUG",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:"
+]
+
+[tool.mypy]
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
+enable_error_code = [
+    "deprecated",
+    "exhaustive-match",
+    "explicit-override",
+    "ignore-without-code",
+    "redundant-expr",
+    "redundant-self",
+    "truthy-iterable",
+    "unused-awaitable",
+]
+ignore_missing_imports = true
+local_partial_types = true
+no_implicit_reexport = true
+# Uncomment and add the "pydantic.mypy" plugin if using Pydantic.
+# plugins = []
+show_error_codes = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unreachable = true
+warn_unused_ignores = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+warn_untyped_fields = true
+
+[tool.pytest.ini_options]
+# The python_files setting is not for test detection (pytest will pick up any
+# test files named *_test.py without this setting) but to enable special
+# assert processing in any non-test supporting files under tests.  We
+# conventionally put test support functions under tests.support and may
+# sometimes use assert in test fixtures in conftest.py, and pytest only
+# enables magical assert processing (showing a full diff on assert failures
+# with complex data structures rather than only the assert message) in files
+# listed in python_files.
+python_files = ["tests/*.py", "tests/*/*.py"]
+markers = ["slow: runs of more than a few seconds"]
+addopts = "-m 'not slow'"
+
+# Use the generic Ruff configuration in ruff.toml and extend it with only
+# project-specific settings. Add a [tool.ruff.lint.extend-per-file-ignores]
+# section for project-specific ignore rules.
+[tool.ruff]
+extend = "ruff-shared.toml"
+
+[tool.ruff.lint.extend-per-file-ignores]
+"src/r1_emulator/cli.py" = [
+    "T201",    # print is the command's output
+]
+"src/r1_emulator/cpu.py" = [
+    "C901",    # order decoders branch on every OP field value
+    "PLR0912", # order decoders branch on every OP field value
+    "PLR0915", # order decoders branch on every OP field value
+]
+"src/r1_emulator/isa.py" = [
+    "C901",    # the disassembler branches on every field value
+    "RUF001",  # the multiplication sign is R1 notation (ALL tests)
+]
+"src/r1_emulator/devices.py" = [
+    "RUF001",  # the multiplication sign is an R1 printer character
+]
+"tests/**" = [
+    "RUF001",  # the multiplication sign is R1 notation
+    "S311",    # random test words are not cryptographic
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["r1_emulator", "tests"]
+
+[tool.scriv]
+categories = [
+    "Backwards-incompatible changes",
+    "New features",
+    "Bug fixes",
+    "Other changes",
+]
+entry_title_template = "{{ version }} ({{ date.strftime('%Y-%m-%d') }})"
+format = "md"
+md_header_level = "2"
+new_fragment_template = "file:changelog.d/_template.md.jinja"
+skip_fragments = "_template.md.jinja"
+
+[tool.setuptools_scm]
+
+[tool.uv]
+required-environments = [
+    "sys_platform == 'manylinux' and platform_machine == 'x86_64'",
+    "sys_platform == 'manylinux' and platform_machine == 'aarch64'",
+]

@@ -1,0 +1,48 @@
+# TREE: compute check bits and parity.  Hardware test program, assembled
+# 12/09/66 13.28.  Transcribed from "Operating notes" (CHM 102726208),
+# PDF pages 2-4.  Self-loading, ORG 100.
+#
+# Operating notes (handwritten, page 2):
+#  1. CLEAR and LOAD to self-load the program.
+#  2. At HTR, type the 54 data bits into U; set IL1/IL2/IL3 for tag 1/2/3.
+#  3. CONTINUE.
+#  4. At HTR, parity and check bits are in the last 7 triads of U:
+#     P C1 C2 C3 C4 C5 C6.
+#  5. Go to step 2 for another word.
+#
+# Format: address  word (listing octal groups)  [; source line]
+100  04 00000 07 4001 00000  ; START  T4  HTR  CC,U->T7
+101  20 01001 42 4000 00105  ;        I   IF(TG1)TRA TAG,U->B2
+102  01 01002 22 4000 00105  ;            IF(TG2)TRA TAG,B2+1
+103  01 01003 22 4000 00105  ;            IF(TG3)TRA TAG,B2+1
+104  01 40002 00 4000 00000  ;            SB2 Z
+105  00 40001 04 4000 00006  ; TAG    Z   SB1 6,U->T4
+106  07 50314 02 0002 00125  ; NEXT   T7  AND WMASK+B1-1,U->R
+107  42 50314 00 0002 00133  ;        B2  AND TMASK+B1-1
+110  01 53221 61 0000 00002  ;            SYD-> R,B1-1
+111  00 46000 00 4000 00066  ;        Z   BCT d54
+112  01 01060 00 4000 00116  ;            IF(ODD)TRA TEST
+113  41 10220 43 4000 00003  ;        B1  IMP @3,U->B3
+114  20 45020 00 4010 00000  ;        I   LUL B3
+115  01 50011 00 0000 00004  ;            ORU-> T4
+116  41 01050 00 4000 00106  ; TEST   B1  IF(NZE)TRA NEXT
+117  04 53220 00 0000 00007  ;        T4  SYD T7
+120  01 53220 02 4004 00000  ;            SYD @B2,U->R
+121  00 46000 00 4000 00066  ;        Z   BCT d54
+122  01 01020 00 4000 00100  ;            IF(EVN)TRA START
+123  20 45020 00 4000 00022  ;        I   LUL d18
+124  01 50011 00 0000 00004  ;            ORU-> T4
+125  01 01000 00 4000 00100  ;            TRA START
+126  00 00000 01 7777 77777  ; WMASK  OCT
+127  00 01777 76 0000 17777  ;        OCT
+130  03 76007 76 0077 60037  ;        OCT
+131  34 36170 36 1703 60741  ;        OCT
+132  55 46631 46 6314 63146  ;        OCT
+133  66 53252 53 2525 25252  ;        OCT
+134  00 00000 00 0000 00003  ; TMASK  OCT 3
+135  00 00000 00 0000 00003  ;        OCT 3
+136  00 00000 00 0000 00003  ;        OCT 3
+137  00 00000 00 0000 00003  ;        OCT 3
+140  00 00000 00 0000 00001  ;        OCT 1
+141  00 00000 00 0000 00002  ;        OCT 2
+142  00 01000 04 4000 00100  ;        (self-loading start: Z TRA START,U->T4)

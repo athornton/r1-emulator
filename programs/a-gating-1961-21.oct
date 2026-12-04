@@ -1,0 +1,20 @@
+# A-gating test 21: COUNT CC DOWN IN F3 vs U IN F2.  PDF page 95.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# No "becomes" pattern: U counted in F2 against CC counted down in F3.
+# No explicit start transfer.  The last word, SUB @1,CC-1, is the order to be
+# counted, not a jump.  Word 4 (in T4) reads one tape word to 77767 (RTR);
+# 5 stores CC at 77777; 6 sets U = -7 (77770); 7 TSR with ERM transfers to
+# 77767 in repeat mode; 10 TRA @4.  This suggests the SUB word is meant to
+# be read at run time by the RTR at 4 and obeyed at 77767; see the .md.
+# The listing gives no gloss for these words.
+004  00 60001 00 4000 77767  ; RTR-> @77767  (read one tape word to 77767)
+005  40 50001 00 4000 77777  ; CC STO @77777
+006  01 21700 00 4000 77770  ; CLA @77770  (U = -7)
+007  01 40020 00 4000 77767  ; TSR,ERM @77767  (transfer to 77767 in repeat mode)
+010  01 01000 00 4000 00004  ; TRA @4
+011  01 10100 60 4000 00001  ; SUB @1,CC-1   (last word; not a transfer)

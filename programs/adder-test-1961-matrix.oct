@@ -1,0 +1,28 @@
+# ADDER TEST 11-27-61, first tape: sets up the print matrix to print
+# "ERROR" (pencil note), then obeys the LOAD order to read the second tape
+# (adder-test-1961.oct).  Transcribed from "Operating notes"
+# (CHM 102726208), PDF page 63, top half: a typed octal tape image.
+#
+# Tape as typed: loader order 00 60001 00 4001 00003 (load from 4 up),
+# 14 words for 4-21, then (after the untyped stop code) the start word
+# TRA @4.  Words 4-7 land in T4-T7 and the program starts in T4.
+# The start word is given address 22 here so that the emulator's
+# self-loading tape builder can use it; it is not stored there on the
+# real tape.
+#
+# Format: address  word (typed octal in listing groups)  [; gloss]
+4  01 40026 00 4000 00200  ;  SB6,ERM @200   (word lands in T4)
+5  00 20003 66 4000 00077  ;  Z 20003 @77,B6-1   (clear 100-277, the print matrix)
+6  00 21700 04 0000 00021  ;  Z CLA 21,U->T4
+7  01 20001 00 4000 00210  ;  STO @210
+10  04 45010 04 4000 00001  ;  T4 LUR @1,U->T4
+11  01 20001 00 4000 00242  ;  STO @242
+12  04 45010 04 4000 00001  ;  T4 LUR @1,U->T4
+13  01 50011 00 4000 00242  ;  ORU-> @242
+14  04 45010 04 4000 00001  ;  T4 LUR @1,U->T4
+15  01 20001 00 4000 00234  ;  STO @234
+16  04 45010 04 4000 00001  ;  T4 LUR @1,U->T4
+17  01 50011 00 4000 00242  ;  ORU-> @242
+20  00 60020 00 0000 00000  ;  Z 60020   (the LOAD order: reads the next tape, adder-test-1961.oct)
+21  40 00000 00 0000 00000  ;  data: the bit shifted to build the ERROR letters
+22  01 01000 00 4000 00004  ;  TRA @4   (transfer-on-load word, typed after the stop code)

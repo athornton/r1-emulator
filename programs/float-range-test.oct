@@ -1,0 +1,41 @@
+# FLOATING POINT TEST THROUGH FULL RANGE.  Assembler listing (no date).
+# Transcribed from "Operating notes" (CHM 102726208): PDF page 66 (typed
+# source coding sheet with pencil notes) and page 71 (assembler listing,
+# symbol table and self-loading tape image).  Author not given ("Marty"
+# wrote a variation on page 71).  Self-loading, ORG 14.
+#
+# What it does: T4 starts at 10.0, T5 = 100.0.  Each test forms
+# Q = T4/T5 (FDV, remainder R->T7), then T5*Q + (R + T7)*2^-47 - T4 and
+# requires zero; B1 counts tests.  NEXT multiplies T4 by -1.05 and repeats
+# with B3+1, so T4 grows through the whole floating-point range with
+# alternating sign.  ML3 (traps) and TL13 (EOV) are set, so the exponent
+# overflow at the top of the range traps to 14, an HTR.
+# Pencil note p66: "Paper tape for TYPE order (60700) in loc 42 should be
+# changed for easier use".  See float-range-test.md for Marty's variation.
+#
+# Corrections: 33 is the pencilled value (listing has HTR TEST).
+#
+# Format: address  word (listing octal groups)  [; source line]
+14  01 00000 00 4000 00015  ;        HTR  15   (also the EOV trap location)
+15  01 40003 00 4000 00000  ;        SB3  0   (illegible pencil over this source line, see .md)
+16  00 40001 42 4000 00000  ;     Z  SB1  0,U->B2
+17  01 42002 00 4000 10000  ;        MLN  10000
+20  01 42003 00 4000 00004  ;        TLN  4
+21  01 21700 05 0000 00037  ;        CLA  DNEOM,U->T5
+22  01 21700 04 0000 00040  ;        CLA  DNUM,U->T4
+23  04 10700 17 0000 00005  ; TEST  T4  10700  T5,R->T7   (pencil: FDV)
+24  01 41001 06 4000 00001  ;        AB1  1,U->T6
+25  05 10600 06 0000 00006  ;    T5  10600  T6,U->T6   (pencil: FMP)
+26  02 10400 00 0000 00007  ;     R  10400  T7   (pencil: FAD)
+27  01 10600 00 0000 00041  ;        10600  TM47
+30  01 10400 00 0000 00006  ;        10400  T6
+31  01 10500 00 0000 00004  ;        10500  T4   (pencil: FSB)
+32  01 01010 00 4000 00034  ;        IF(ZER)TRA  NEXT
+33  01 01000 00 4000 00023  ;        TRA  TEST   (corrected: source "HTR" changed to "TRA" in pencil, and "01-01000-00-4000-00023" pencilled beside the listing; listing has 01 00000 00 4000 00023, HTR TEST)
+34  04 10600 04 1000 00036  ; NEXT  T4  10600  -FACTOR,U->T4
+35  01 01000 23 4000 00023  ;        TRA  TEST,B3+1
+36  01 00103 14 6314 63146  ; FACTOR  DEC  1.05   (pencil: 01/0010314631463146)
+37  01 14400 00 0000 00000  ; DNEOM  DEC  100.0   (source spells the label DNEUOM)
+40  01 01200 00 0000 00000  ; DNUM   DEC  10.0
+41  72 00200 00 0000 00000  ; TM47   OCT  720020000000000000   (2^-47)
+42  01 00000 00 4000 00015  ;        HTR  15   (self-loading start word; end of floating point test)

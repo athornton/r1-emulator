@@ -1,0 +1,112 @@
+# AMPEX: worst pattern test for the Ampex core memory.  Assembled
+# 6/16/65 17.56 (program listing 17.57).  Transcribed from "Operating notes"
+# (CHM 102726208), PDF pages 8 (handwritten notes), 9-10 (source),
+# 11-12 (symbol table and octal).  Self-loading, ORG 50000.
+#
+# Operating notes (handwritten, page 8):
+#  1. Load the program (self-loading to 50000).  An HTR occurs immediately
+#     after the tape is read.
+#  2. Type the pattern into T4, B4 and T5, B5.  B4 and B5 are 0-3 and give
+#     the tag to be used with (T4) and (T5) respectively.  Turn on SL5 for
+#     writing.  Select the core banks to be checked: SL1 1st 4K, SL2 2nd 4K,
+#     SL3 3rd 4K, SL4 4th 4K.
+#  3. CONTINUE.  If SL5 is on, the T4/T5 pattern is written in addresses
+#     10-37777.  After writing, SL5 is turned off and the portions of memory
+#     selected by SL1-4 are checked.  On an error SL5 is turned on and the
+#     printer gives: the bad word (binary, bits 1-54), its tag (T1 T2 T3),
+#     4 or 5 (which pattern register), and the address in binary.
+#     After checking, the program returns to the halt of step 1.
+#
+# Format: address  word (listing octal groups)  [; source line]
+50000  01 00000 00 4000 50001  ; AMPEX         HTR  @BCYCLE
+50001  01 02030 10 4000 02000  ; BCYCLE        IF(SLN)SKP @02000,R->Z
+50002  01 01000 00 4000 50021  ;               TRA  @CHECK
+50003  44 45015 00 4000 00022  ; WRITE   B4    LRS  @22
+50004  02 50010 10 0000 50126  ;         R     ORU  STORE4,R->Z
+50005  01 20001 00 4000 50015  ;               STO  @S4
+50006  45 45015 00 4000 00022  ;         B5    LRS  @22
+50007  02 50010 00 0000 50127  ;         R     ORU  STORE5
+50010  01 20001 00 4000 50016  ;               STO  @S5
+50011  01 40001 00 4000 00010  ;               SB1  @FWRD
+50012  41 50314 02 4000 00302  ; WLOOP   B1    AND  @00302,U->R
+50013  00 46000 00 4000 00010  ;         Z     BCT  @10
+50014  01 01060 00 4001 00001  ;               IF(ODD)TRA @CC+1
+50015  04 20001 20 4002 00000  ; S4      T4    STO  @B1,CC+1
+50016  05 20001 00 4002 00000  ; S5      T5    STO  @B1
+50017  41 02010 00 4000 37777  ;         B1    IF(ZER)SKP @LWRD
+50020  01 01000 21 4000 50012  ;               TRA  @WLOOP,B1+1
+50021  01 43005 00 4000 00005  ; CHECK         STX  @00005
+50022  01 42004 00 4000 02000  ;               SLF  @02000
+50023  01 02070 00 4000 02000  ;               IF(SLF)SKP @02000
+50024  01 01000 00 4000 50003  ;               TRA  @WRITE
+50025  01 42005 00 4000 77777  ;               ILF  @77777
+50026  20 45010 42 4020 77760  ;         I     LUR  @B4+77760,U->B2
+50027  20 45010 43 4040 77760  ;         I     LUR  @B5+77760,U->B3
+50030  01 02030 00 4000 40000  ; Q1            IF(SLN)SKP @40000
+50031  01 01000 00 4000 50035  ;               TRA  @Q2
+50032  01 40001 00 4000 00010  ;               SB1  @FWRD
+50033  01 40006 00 4000 07777  ;               SB6  @QLW1
+50034  01 40000 00 4000 50055  ;               TSR  @CHECKS
+50035  01 02030 00 4000 20000  ; Q2            IF(SLN)SKP @20000
+50036  01 01000 00 4000 50042  ;               TRA  @Q3
+50037  01 40001 00 4000 10000  ;               SB1  @QLW1+1
+50040  01 40006 00 4000 17777  ;               SB6  @QLW2
+50041  01 40000 00 4000 50055  ;               TSR  @CHECKS
+50042  01 02030 00 4000 10000  ; Q3            IF(SLN)SKP @10000
+50043  01 01000 00 4000 50047  ;               TRA  @Q4
+50044  01 40001 00 4000 20000  ;               SB1  @QLW2+1
+50045  01 40006 00 4000 27777  ;               SB6  @QLW3
+50046  01 40000 00 4000 50055  ;               TSR  @CHECKS
+50047  01 02030 00 4000 04000  ; Q4            IF(SLN)SKP @04000
+50050  01 01000 00 4000 50000  ;               TRA  @AMPEX
+50051  01 40001 00 4000 30000  ;               SB1  @QLW3+1
+50052  01 40006 00 4000 37777  ;               SB6  @LWRD
+50053  01 40000 00 4000 50055  ;               TSR  @CHECKS
+50054  01 01000 00 4000 50000  ;               TRA  @AMPEX
+50055  01 50460 00 0002 00000  ; CHECKS        LT6  B1
+50056  41 50314 02 4000 00302  ;         B1    AND  @00302,U->R
+50057  00 46000 00 4000 00010  ;         Z     BCT  @10
+50060  01 01060 10 4000 50065  ;               IF(ODD)TRA @MTB5,R->Z
+50061  04 02040 00 0000 00006  ;         T4    IF(NUL)SKP T6
+50062  01 01000 00 4000 50075  ;               TRA  @EPRN
+50063  42 03040 00 0000 77771  ;         B2    IF(NUL)JMP IL
+50064  01 01000 00 4000 50075  ;               TRA  @EPRN
+50065  05 02040 00 0000 00006  ; MTB5    T5    IF(NUL)SKP T6
+50066  01 01000 00 4000 50075  ;               TRA  @EPRN
+50067  43 02040 00 0000 77771  ;         B3    IF(NUL)SKP IL
+50070  01 01000 00 4000 50075  ;               TRA  @EPRN
+50071  01 42005 00 4000 77777  ; ECHECK        ILF  @77777
+50072  41 02010 00 4100 00000  ;         B1    IF(ZER)SKP @B6
+50073  01 01000 21 4000 50055  ;               TRA  @CHECKS,B1+1
+50074  01 01000 00 4200 00000  ;               TRA  @PF
+50075  41 20001 00 4000 50131  ; EPRN    B1    STO  @SVB1
+50076  42 20001 00 4000 50132  ;         B2    STO  @SVB2
+50077  01 42000 00 4000 02000  ;               SLN  @02000
+50100  20 40022 41 4000 00020  ;         I     SB2,ERM @20,U->B1
+50101  00 20001 62 4002 50777  ;         Z     STO  @B1+PM-1,B2-1
+50102  06 20001 00 4000 51002  ;         T6    STO  @PM+2
+50103  01 50101 10 4000 51000  ;               CPL-> @PM,R->Z
+50104  00 20100 41 0000 50131  ;         Z     BAU  SVB1,U->B1
+50105  01 20001 00 4000 51003  ;               STO  @PM+3
+50106  11 21601 10 0000 51001  ;         -U    RPA  PM+1,R->Z
+50107  01 21700 00 0000 77771  ;               CLA  IL
+50110  01 45015 00 4000 00025  ;               LRS  @d21
+50111  02 21000 02 0000 00000  ;         R     BEU  Z,U->R
+50112  01 50011 00 0000 51003  ;               ORU-> PM+3
+50113  02 53220 00 0000 50130  ;         R     SYD  MASK
+50114  01 50011 10 0000 51001  ;               ORU-> PM+1,R->Z
+50115  20 45015 16 4000 00033  ;         I     LRS  @33,R->T6
+50116  41 50314 02 4000 00302  ;         B1    AND  @00302,U->R
+50117  00 46000 00 4000 00010  ;         Z     BCT  @10
+50120  01 01060 00 4001 00001  ;               IF(ODD)TRA @CC+1
+50121  06 20001 20 4000 51011  ;         T6    STO  @PM+11,CC+1
+50122  06 20001 00 4000 51013  ;         T6    STO  PM+13  (source has no @, but the word has the immediate bit, like every other STO)
+50123  01 21700 42 0000 50132  ;               CLA  SVB2,U->B2
+50124  01 61310 00 4000 51000  ;               PRO  @PM
+50125  01 01000 00 4000 50071  ;               TRA  @ECHECK
+50126  04 20001 20 4002 00000  ; STORE4  T4    STO  @B1,CC+1
+50127  05 20001 00 4002 00000  ; STORE5  T5    STO  @B1
+50130  00 70000 00 0000 00000  ; MASK          OCT  007000000000000000
+50131  00 00000 00 0000 00000  ; SVB1          OCT  0
+50132  00 00000 00 0000 00000  ; SVB2          OCT  0
+50133  01 01000 00 4000 50000  ;               TRA  @AMPEX  (self-loading start)

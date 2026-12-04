@@ -1,0 +1,61 @@
+# Class 5 Tests via Printer Output, version (3).  Typed listing dated
+# 25 January 1961, PDF page 37 (table of tests p35, notes p34).
+# Version (3) is a short tape loaded on top of version (1): its loader order
+# 00 60001 00 4001 00227 (not program text) loads 230-252, then the start
+# transfer TRA @201 (shown as 253).  Words 201-227 below are NOT on this
+# tape: they are left in memory by the version (1) tape
+# (class5-printer-1961.oct) and are repeated here so the file runs alone.
+# Operating notes as for version (1): SL2 alpha/numeric, SL3 direction,
+# SL9-15 shift amount, SL4/SL5 select option (A)/(B)/(C).
+#
+# Table of Class 5 tests, version (3) (S(R)U notation; operands
+# 0, 1, eps0 = one 1 in 53 zeros, eps1 = one 0 in 53 ones):
+#   (A) S XTR U->U     eps0(1)1->eps0
+#   (B) Sbar or U->U   eps1 or 0->eps1
+#   (C) S XTRbar U->U  eps1(1)0->eps0
+# Output: as version (1).  On extract tests the left and right sides of the
+# page are identical.
+
+201  00 40002 00 4000 10000  ; (from version (1) tape) Z SB2 @10000: B2 = first word of print matrix (10000-10177). "SET UP PRINT MATRIX" (201-210)
+202  00 21700 02 4000 00001  ; (from version (1) tape) Z CLA @1, U->R: U = R = 1
+203  00 40001 05 4000 00200  ; (from version (1) tape) Z SB1 @200, U->T5: B1 = 200 (128 words), T5 = 1
+204  41 01010 00 4001 00004  ; (from version (1) tape) B1 IF(ZER)TRA 211 (CC+4): matrix done
+205  05 50001 61 4006 77775  ; (from version (1) tape) T5 50001 @-2+B2+B1, B1-1: store T5 in B2+B1-2
+206  02 50001 61 4006 00000  ; (from version (1) tape) R 50001 @B2+B1, B1-1: store R in B2+B1-1. Typed on p107 with a gap: "0250001614006 0 000"
+207  05 45066 00 4000 00001  ; (from version (1) tape) T5 CRL @1: circular left shift UR by 1 (diagonal)
+210  01 01000 05 4001 77772  ; (from version (1) tape) TRA 204 (CC-5), U->T5
+211  01 02030 00 4000 20000  ; (from version (1) tape) IF(SL2 on)SKP. "sigma2 OFF: print 64 chars, ON: print 32 chars"
+212  01 61210 20 4004 00000  ; (from version (1) tape) PRA @B2, CC+1: print alphanumeric (64 codes) from matrix, skip 213
+213  01 61110 20 4004 00000  ; (from version (1) tape) PRN @B2, CC+1: print numeric (32 codes), skip 214
+214  01 40001 20 4000 00200  ; (from version (1) tape) SB1 @200, CC+1: "Set B1 for shift count" (alphanumeric: 128 words); skip 215
+215  01 40001 00 4000 00100  ; (from version (1) tape) SB1 @100 (numeric: 64 words)
+216  01 02070 00 4000 10000  ; (from version (1) tape) IF(SL3 off)SKP: "sigma3 on?"
+217  01 21700 20 0001 00031  ; (from version (1) tape) CLA 251 (31+CC), CC+1: "right shift" order; skip 220
+220  01 21700 00 0001 00031  ; (from version (1) tape) CLA 252 (31+CC): "left shift" order
+221  01 20001 00 4001 00010  ; (from version (1) tape) STO @232 (10+CC): "Store shift orders"
+222  01 20001 00 4001 00015  ; (from version (1) tape) STO @240 (15+CC)
+223  41 01010 00 4001 77764  ; (from version (1) tape) B1 IF(ZER)TRA 211 (CC-13): "End of shift loop count" -> print next line
+224  01 02070 00 4000 04000  ; (from version (1) tape) IF(SL4 off)SKP: "sigma4 OFF?"
+225  01 01000 00 4001 00010  ; (from version (1) tape) TRA 236 (CC+10): "No: Transfer to complement shift"
+226  01 02070 00 4000 02000  ; (from version (1) tape) IF(SL5 off)SKP: "Yes. sigma5 OFF?"
+227  01 01000 00 4001 00014  ; (from version (1) tape) TRA 244 (CC+14): "No: Transfer to complement storage"
+230  00 50100 02 4000 00000  ; (A)
+231  01 50020 02 0006 77776  ; (A)
+232  01 45066 00 4400 77770
+233  01 50001 61 4006 77776
+234  02 50001 00 4006 00001
+235  01 01000 00 4001 77764
+236  00 50210 02 0006 77776  ; (B)
+237  00 50210 00 0006 77775  ; (B)
+240  01 45066 00 4400 77770
+241  01 50101 61 4006 77776
+242  02 50101 00 4006 00001
+243  01 01000 00 4001 77756
+244  00 50015 00 0006 77776
+245  00 50015 00 0006 77775
+246  00 50100 02 4000 00000  ; (C)
+247  00 50024 02 0006 77776  ; (C)
+250  01 01000 00 4001 77760
+251  01 45055 61 4400 77770
+252  01 45066 61 4400 77770
+253  00 01000 00 4000 00201  ; start transfer, typed on the same line as 252 with leading zeros dropped: "100000400000201"

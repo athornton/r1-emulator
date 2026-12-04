@@ -1,0 +1,94 @@
+# TEST FOR CLASS ZERO ORDERS.  Assembler listing (no date printed).
+# Transcribed from "Operating notes" (CHM 102726208): PDF pages 64-65
+# (typed source coding sheets), 68-70 (assembler listing, symbol table and
+# self-loading tape image), 67 (machine-printed memory dump of 200-253, made
+# after the handwritten corrections were applied).  Author not given.
+# Self-loading, ORG 201.
+#
+# Program notes (REM lines of the source):
+#  The test is in two parts, A and B.  In the first part, 22 (octal) tests
+#  are made which are expected to be satisfied.  If they are not, the test
+#  order is typed out and the test repeated.  Part B makes 22 tests that
+#  should not be satisfied; a satisfied one is typed out and repeated.
+#  To force execution of cycle B, lock SL 1 off.
+#  To force execution of cycle A, lock SL 1 on.
+#
+# Corrections: 220, 221 and 232 are the hand-corrected values (pencil on the
+# source sheet and the listing, confirmed by the p67 memory dump); 253 is
+# the value in the p67 memory dump; 262-263 follow the pencil note "erase
+# 'a'" on p65; 275 is an inferred patch (see its line).
+#
+# Format: address  word (listing octal groups)  [; source line]
+201  01 21700 04 5000 00001  ;        CLA  a-1,U->T4
+202  01 21700 05 0000 00306  ;        CLA  L,U->T5
+203  01 21700 06 0000 00307  ;        CLA  L+1,U->T6
+204  01 21700 07 0000 00310  ;        CLA  L+2,U->T7
+205  01 42004 00 4000 77777  ;        SLF  77777
+206  01 40001 00 4000 00001  ;        SB1  1
+207  00 20021 00 4000 00040  ;     Z  STO,ST2  40
+210  00 20031 00 4000 00041  ;     Z  STO,ST3  41
+211  00 20001 00 4000 00042  ;     Z  STO  42
+212  00 20011 00 4000 00100  ;     Z  STO,ST1  100
+213  01 42000 00 4000 00040  ;        SLN  40   (end of initialisation)
+214  01 40004 00 4000 00022  ;        SB4  22   (start first cycle of tests; source "20" overwritten to 22)
+215  01 42000 00 4000 00001  ;        SLN  1
+216  01 02030 00 4000 00001  ;        IF(SLN)SKP  1
+217  01 01000 00 4000 00226  ;        TRA  CYCLEB
+220  01 21700 00 0020 00241  ; CYCLEA CLA  A+B4-1   (corrected; tape image p70 has 00220, i.e. A+B4-22; dump p67 has 00241)
+221  01 20001 64 4000 00222  ;        STO  TESTA,B4-1   (corrected; tape image has AUX 24 = B4+1; dump p67 has 64)
+222  00 00000 00 0000 00000  ; TESTA Z  Z  Z
+223  01 60700 20 0000 00222  ; AERR   TYP  TESTA,CC+1
+224  44 01050 20 4000 00217  ; AOK B4 IF(NZE)TRA  CYCLEA-1,CC+1
+225  01 01000 00 4000 00222  ;        TRA  TESTA
+226  01 40004 00 4000 00022  ; CYCLEB SB4  22
+227  01 42004 00 4000 00001  ;        SLF  1
+230  01 02070 00 4000 00001  ;        IF(SLF)SKP  1
+231  01 01000 00 4000 00220  ;        TRA  CYCLEA
+232  01 21700 00 0020 00263  ;        CLA  B+B4-1   (start of second cycle; corrected; tape image p70 has 00242, i.e. B+B4-22; dump p67 has 00263)
+233  01 20001 64 4000 00234  ;        STO  TESTB,B4-1
+234  00 00000 00 0000 00000  ; TESTB Z  Z  Z
+235  01 41000 00 4000 00002  ; BOK    ACC  2
+236  01 60700 00 0000 00234  ; BERR   TYP  TESTB
+237  01 01000 00 4000 00234  ;        TRA  TESTB
+240  44 01050 00 4000 00232  ;     B4 IF(NZE)TRA  CYCLEB+4
+241  01 01000 00 4000 00214  ;        TRA  CYCLEA-4
+242  04 02010 00 5000 00001  ; A  T4  IF(ZER)SKP  -a1   (list of test A words)
+243  14 02050 00 5000 00000  ;   -T4  IF(NZE)SKP  -aZ
+244  04 02060 00 4000 00001  ;    T4  IF(ODD)SKP  a1
+245  04 02020 00 4000 00000  ;    T4  IF(EVN)SKP  aZ
+246  04 02600 00 5000 00001  ;    T4  IF(NMO)SKP  a-1
+247  04 02200 00 1000 00005  ;    T4  IF(MOV)SKP  -T5
+250  16 02300 00 0000 00006  ;   -T6  IF(EOV)SKP  T6
+251  06 02700 00 0000 00006  ;    T6  IF(NEO)SKP  T6
+252  06 02100 00 4000 00000  ;    T6  02100  a0
+253  00 02500 00 1000 00005  ;    0  02500  -T5   (word from dump p67; listing and tape image have 0000 00005, the assembler dropped the minus)
+254  01 02030 00 4002 00037  ;        IF(SLN)SKP  aB1+37
+255  01 02070 00 4002 00077  ;        IF(SLF)SKP  aB1+77
+256  00 06150 00 0000 00004  ;     Z  IF(PNZ)SKP  T4
+257  16 06550 00 0000 00007  ;   -T6  IF(NNZ)SKP  T7
+260  14 06153 00 0000 00041  ;   -T4  IF(PNZxTG3)SKP  41
+261  04 06554 00 0000 00042  ;    T4  IF(NNZxNTG)SKP  42
+262  00 06032 00 0002 00037  ;     Z  IF(SLNxTG2)SKP  B1+37   (corrected: pencil note "erase 'a'" beside 262-263 on p65; listing and tape image have 4002, immediate)
+263  00 06071 00 0002 00077  ;     Z  IF(SLFxTG1)SKP  B1+77   (corrected as 262; listing has 4002)
+264  04 02050 00 5000 00001  ; B  T4  IF(NZE)SKP  -a1   (list of test B words)
+265  14 02010 00 5000 00000  ;   -T4  IF(ZER)SKP  -aZ
+266  04 02020 00 4000 00001  ;    T4  IF(EVN)SKP  a1
+267  04 02060 00 4000 00000  ;    T4  IF(ODD)SKP  aZ
+270  04 02200 00 5000 00001  ;    T4  IF(MOV)SKP  a-1
+271  04 02600 00 1000 00005  ;    T4  IF(NMO)SKP  -T5
+272  16 02700 00 0000 00006  ;   -T6  IF(NEO)SKP  T6
+273  06 02300 00 0000 00006  ;    T6  IF(EOV)SKP  T6
+274  06 02500 00 0000 00000  ;    T6  02500  0
+275  00 02100 00 1000 00005  ;    0  02100  -T5   ? INFERRED: listing and tape image have 0000 00005 (no minus); patched like its twin 253, which the p67 dump shows corrected
+276  00 02070 00 4002 00037  ;     Z  IF(SLF)SKP  aB1+37
+277  00 02030 00 4002 00077  ;     Z  IF(SLN)SKP  aB1+77
+300  00 06550 00 0000 00004  ;     Z  IF(NNZ)SKP  T4
+301  16 06150 00 0000 00007  ;   -T6  IF(PNZ)SKP  T7
+302  14 06153 00 0000 00042  ;   -T4  IF(PNZxTG3)SKP  42
+303  04 06554 00 0000 00041  ;    T4  IF(NNZxNTG)SKP  41
+304  00 06031 00 4002 00037  ;     Z  IF(SLNxTG1)SKP  B1+37
+305  00 06072 00 4002 00077  ;     Z  IF(SLFxTG2)SKP  B1+77
+306  00 40000 00 0000 00000  ; L      OCT  004000000000000000   (list of constants; -> T5)
+307  37 30000 00 0000 00000  ;        OCT  373000000000000000   (-> T6)
+310  01 10000 00 0000 00000  ;        OCT  011000000000000000   (-> T7)
+311  01 01000 00 4000 00201  ;        TRA  201   (self-loading start word)

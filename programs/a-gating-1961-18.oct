@@ -1,0 +1,35 @@
+# A-gating test 18: U/R interchange with moving patterns.  PDF page 93.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# Expected (handwritten on the listing and typed on p75):
+#   interchange U 0---010----0 <-> R 1---101----1, and U 1---101----1 <-> R 0---010----0
+#   "gating of same patterns to and from T4, T5".
+# Note: the words at 6 and 7 are instructions loaded into T6 and T7; the
+# loop is entered at 6 and runs through T6, T7, then memory 10 upward.
+# Interchange is OPN 11000 (Class 1), which the disassembler does not name.
+# Start: the last word is the start transfer (obeyed from address 1).
+# Error stop: HTR; (U) shows what was in U before the faulty interchange.
+004  00 00000 00 0000 00001  ; (T4) constant 1
+005  00 00000 00 0000 00001  ; (T5) pattern source
+006  05 45020 05 4000 00001  ; (T6) T5 LLS @1,U->T5   -- instruction held in T6; ? digit 13 is a heavy overstrike, read as 0 (M = 00001)
+007  01 01040 02 4000 00025  ; (T7) IF(NUL)TRA @25,U->R  -- instruction held in T7
+010  01 50005 00 4000 00005  ; CMP-> @T5
+011  01 11000 00 4000 00000  ; interchange U and R
+012  01 50004 00 4000 00000  ; CMP @Z
+013  01 53220 00 0000 00002  ; SYM R
+014  01 01040 00 4000 00016  ; IF(NUL)TRA @16
+015  05 00000 00 4000 00016  ; T5 HTR @16   (error stop)
+016  05 50001 00 4000 00002  ; T5 STO @R
+017  01 50005 00 4000 00005  ; CMP-> @T5
+020  01 11000 00 4000 00000  ; interchange U and R
+021  01 50004 00 4000 00000  ; CMP @Z
+022  01 53220 00 0000 00002  ; SYM R
+023  01 01040 00 4000 00006  ; IF(NUL)TRA @6
+024  05 00000 00 4000 00006  ; T5 HTR @6   (error stop)
+025  04 50001 21 4000 00005  ; T4 STO @T5,B1+1
+026  01 01000 02 4000 00010  ; TRA @10,U->R
+027  05 01000 41 4000 00026  ; T5 TRA @26,U->B1   (last word: start transfer)

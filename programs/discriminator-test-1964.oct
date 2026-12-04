@@ -1,0 +1,83 @@
+# DISCRIMINATOR TEST (title pencilled on the listing; a second pencilled
+# word after the slash, possibly "BASKE..", is unreadable).  Assembled
+# 2/15/64 12.14 (the OCR's "11/15/64" is wrong).  Transcribed from
+# "Operating notes" (CHM 102726208), PDF pages 44-47 (source on 44-45,
+# symbol table and octal on 46-47); pages 48-49 are line-printer output
+# from it (see discriminator-test-1964.expected.txt).  ORG 10.
+# Author not given.  No operating notes accompany the listing.
+#
+# The octal on page 46 is printed as one 18-digit string per word with
+# leading zeros suppressed; it is regrouped here.
+#
+# Self-loading (inferred): the last word, at 112, is TRA BEGIN, which no
+# order refers to; it is in the same position as the start transfer at the
+# end of the TREE listing.  Start address BEGIN = 45.
+#
+# Format: address  word (listing octal groups)  [; source line]
+10   20 43005 41 4000 77775  ; FAIL   |Z| STX        @Z-2,U->B1
+11   41 40026 04 4000 00030  ;        B1  ERM,SB6    @30,U->T4
+12   00 20001 66 4002 00147  ;        Z   STO        @147+B1,B6-1
+13   01 40001 00 4000 00010  ;            SB1        @10
+14   01 50400 00 0000 00005  ; LOOP       LDR        T5
+15   00 45055 15 4000 00001  ;        Z   CRR        @1,R->T5
+16   01 01040 00 4001 00001  ;            IF(NUL)TRA CC+1
+17   04 50011 00 0002 00150  ;        T4  ORU->      150+B1
+20   04 45020 04 4000 00001  ;        T4  LUL        @1,U->T4
+21   05 01040 31 4000 00025  ;        T5  IF(NUL)TRA PRINT,B1+X
+22   41 01110 00 4000 00014  ;        B1  IF(POS)TRA LOOP   (POS assembles as op2=1, op3=1: PSN+ZER)
+23   01 40001 00 4000 00022  ;            SB1        @22
+24   01 01000 00 4000 00014  ;            TRA        LOOP
+25   00 20100 00 5004 00000  ; PRINT  Z   BAU        @-B2
+26   01 50011 00 0000 00151  ;            ORU->      151
+27   00 20100 00 4004 00000  ;        Z   BAU        @B2
+30   01 50011 00 0000 00153  ;            ORU->      153
+31   00 20100 00 5010 00000  ;        Z   BAU        @-B3
+32   01 45020 00 4000 00030  ;            LUL        @30
+33   01 50011 00 0000 00151  ;            ORU->      151
+34   00 20100 00 4010 00000  ;        Z   BAU        @B3
+35   01 45020 00 4000 00030  ;            LUL        @30
+36   01 50011 10 0000 00153  ;            ORU->      153,R->Z
+37   20 45015 00 4000 00010  ;       |Z|  LRS        @10
+40   45 01040 00 4001 00001  ;        B5  IF(NUL)TRA CC+1
+41   02 50011 20 0000 00153  ;        R   ORU->      153,CC+1
+42   02 50011 00 0000 00151  ;        R   ORU->      151
+43   01 61314 00 4000 00150  ;            PRO+4      @150
+44   00 01000 43 4200 00000  ;        Z   TRA        PF,U->B3
+45   00 50101 06 0000 00005  ; BEGIN  Z   CPL->      T5,U->T6
+46   00 61072 43 4000 00000  ;        Z   61072      @Z,U->B3   pencilled correction: source "SB2" and octal 40002 crossed out, "61072" written beside both
+47   01 40000 45 4000 00010  ;            TSR        FAIL,U->B5
+50   00 42002 05 4000 05000  ;        Z   MLN        @5000,U->T5
+51   20 61010 44 4000 00000  ;       |Z|  SPA        @Z,U->B4
+52   00 40026 22 4000 17600  ; CYCLE  Z   ERM,SB6    @17600,B2+1   (store 0s)
+53   01 20001 66 4020 00177  ;            STO        @177+B4,B6-1
+54   00 40026 23 4000 17600  ; LOOPA  Z   ERM,SB6    @17600,B3+1   (test 0s)
+55   01 50010 66 0020 00177  ;            ORU        177+B4,B6-1
+56   01 50011 00 0000 00005  ;            ORU->      T5
+57   43 02110 00 0000 77770  ;        B3  IF(POS)SKP 77770
+60   01 01000 00 4000 00054  ;            TRA        LOOPA
+61   00 40000 45 4000 00010  ;        Z   TSR        FAIL,U->B5
+62   06 40026 22 4000 17600  ;        T6  ERM,SB6    @17600,B2+1   (store 1s)
+63   01 20001 66 4020 00177  ;            STO        @177+B4,B6-1
+64   00 40026 23 4000 17600  ; LOOPD  Z   ERM,SB6    @17600,B3+1   (test 1s)
+65   01 50210 66 0020 00177  ;            ORU+200    177+B4,B6-1
+66   01 50011 00 0000 00005  ;            ORU->      T5
+67   43 02110 00 0000 77770  ;        B3  IF(POS)SKP 77770
+70   01 01000 00 4000 00064  ;            TRA        LOOPD
+71   20 40000 45 4000 00010  ;       |Z|  TSR        FAIL,U->B5
+72   00 01044 00 4001 00000  ;        Z   IF(NUL,NTG)TRA CC
+73   01 01001 00 4000 00101  ;            IF(TG1)TRA CHANGE
+74   01 21700 00 0000 00106  ;            CLA        ORDERA
+75   01 20001 00 4000 00055  ;            STO        LOOPA+1
+76   01 21700 00 0000 00107  ;            CLA        ORDERD
+77   01 20001 00 4000 00065  ;            STO        LOOPD+1
+100  01 01000 00 4000 00052  ;            TRA        CYCLE
+101  01 21700 00 0000 00110  ; CHANGE     CLA        ORDERB
+102  01 20001 00 4000 00055  ;            STO        LOOPA+1
+103  01 21700 00 0000 00111  ;            CLA        ORDERE
+104  01 20001 00 4000 00065  ;            STO        LOOPD+1
+105  01 01000 00 4000 00052  ;            TRA        CYCLE
+106  01 50010 66 0020 00177  ; ORDERA     ORU        177+B4,B6-1
+107  01 50210 66 0020 00177  ; ORDERD     ORU+200    177+B4,B6-1
+110  01 10020 66 0020 00177  ; ORDERB     ADD+20     177+B4,B6-1
+111  01 10120 66 0020 00177  ; ORDERE     SUB+20     177+B4,B6-1
+112  01 01000 00 4000 00045  ;            TRA        BEGIN   (last word: self-loading start)

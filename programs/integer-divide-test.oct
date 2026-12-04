@@ -1,0 +1,35 @@
+# Integer divide test, with alternating signs in numerator.  Typed source
+# coding sheet only, PDF page 72 of "Operating notes" (CHM 102726208); no
+# date, no author, NO ASSEMBLER LISTING.  The octal below is HAND-ASSEMBLED
+# from the source using encodings confirmed in the other listings
+# (class0-test, float-range-test, tree); opcodes IDV 13300, MPY 10200,
+# ADD 10000, SUB 10100 and IF(POS) 01110 come from the AL68 code table
+# in src/r1_emulator/isa.py.  Every word is therefore a reconstruction, not a reading.
+#
+# Notes on the sheet: "Test count in B1, and error count in B2.  HTR to
+# repeat test with same operands if an error is detected."
+#   T4/T5 = T6 + T7/T5.
+#   Initially (T5) = 12345.  After the nth test, (T4) = (-1)^n (123 + n*456),
+#   where n = 0 on the first test.
+#
+# ? ORIGIN: the sheet says "ORG 11,30"; this transcription assumes the
+#   program starts at 30 (octal).  If it belongs at 11, add -17 to every
+#   address and to the M of words 37, 40 and 44.
+# ? a12345 and a456 are taken as octal (the assembler's default radix, as in
+#   "ORG 201", "SB4 22" of class0-test); if decimal they would be 30071, 710.
+# ? T4 is never loaded: the operator must enter 123 into T4 before starting.
+#
+# Format: address  word (listing octal groups)  ; source line
+30  00 40001 42 4000 00000  ; START  Z  SB1  Z,U->B2
+31  01 21700 05 4000 12345  ;           CLA  a12345,U->T5
+32  04 13300 17 0000 00005  ; TEST  T4  IDV  T5,R->T7
+33  01 41001 06 4000 00001  ;           AB1  1,U->T6
+34  01 10200 00 0000 00005  ;           MPY  T5
+35  02 10000 00 0000 00007  ;        R  ADD  T7
+36  01 10100 00 0000 00004  ;           SUB  T4
+37  01 01010 00 4000 00041  ;           IF(ZER)TRA  NEXT
+40  01 00000 22 4000 00032  ;           HTR  TEST,B2+1
+41  04 01110 00 4001 00001  ; NEXT  T4  IF(POS)TRA  CC+1   (a second operand, crossed out, is illegible: "B1+1"?)
+42  01 10100 20 4000 00456  ;           SUB  a456,CC+1
+43  01 10000 00 4000 00456  ;           ADD  a456
+44  11 01000 04 4000 00032  ;       -U  TRA  TEST,U->T4

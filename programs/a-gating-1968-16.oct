@@ -1,0 +1,41 @@
+# A-GATING TEST TAPE, segment 16 of 17.  Typed-octal listing dated
+# 06/25/68 14.10, 'Operating notes' (CHM 102726208), PDF pages 25-33,
+# listing pages 1-7, 10, 11 (octal page numbers; nothing missing).
+# Listing lines 642-700.  See a-gating-1968.md.
+#
+# Loader word on the tape (listing line 642), not stored:
+#   00 60001 00 4001 00003   RTR, store at CC+3 in repeat mode: words go to 4, 5, ...
+# Words at 4-7 load the A-series registers T4-T7 directly.
+# The last address holds the word after the stop code (start transfer),
+# printed on the same listing line as the last program word.
+4  77 77777 77 7777 77776  ; line 643
+5  77 77777 77 7777 77776  ; line 644
+6  77 77777 77 7777 77777  ; line 645
+7  77 77777 77 7777 77777  ; line 646
+10  05 50001 00 4000 00002  ; line 647
+11  04 45062 04 4000 00001  ; line 650
+12  01 50004 00 4000 00000  ; line 651
+13  01 01040 00 4000 00040  ; line 652
+14  04 50005 04 4000 00007  ; line 653
+15  07 53220 00 0000 00004  ; line 654
+16  01 01040 00 4000 00020  ; line 655
+17  04 00000 00 4000 00020  ; line 656
+20  04 50005 04 4000 00007  ; line 657
+21  07 53220 00 0000 00004  ; line 660
+22  01 01040 00 4000 00024  ; line 661
+23  04 00000 00 4000 00010  ; line 662
+24  05 50001 00 4000 00002  ; line 663
+25  04 45062 04 4000 00001  ; line 664
+26  01 50004 00 4000 00000  ; line 665
+27  01 01040 00 4000 00040  ; line 666
+30  04 50005 04 4000 00007  ; line 667
+31  07 53220 00 0000 00004  ; line 670
+32  01 01040 00 4000 00034  ; line 671
+33  04 00000 00 4000 00034  ; line 672
+34  04 50005 04 4000 00007  ; line 673
+35  07 53220 00 0000 00004  ; line 674
+36  01 01040 00 4000 00010  ; line 675
+37  04 00000 00 4000 00010  ; line 676
+40  05 50001 21 4000 00004  ; line 677
+41  01 01000 00 4000 00014  ; line 700
+42  25 01000 41 4000 00014  ; line 700, after stop code: self-loading start

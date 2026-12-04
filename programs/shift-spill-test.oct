@@ -1,0 +1,60 @@
+# SHIFT SPILL-CONNECTION TEST (no title; run under SPIREL).  Undated.
+# Transcribed from "Operating notes" (CHM 102726208), PDF pages 61-62.
+# Page 62: handwritten octal (one word per line, no addresses) with a
+# gloss for the first words and a diagram of the 16 spill connections.
+# Page 61: machine-printed SPIREL trace of a run (READ, TAGSET *200,
+# EXECUTE *200), giving for each order its relative address, the order,
+# S, U and R.  The trace confirms every order word below.
+#
+# SPIREL control words typed with the program (not program words):
+#   000470100000000200  READ    (block read to 2276 in the traced run)
+#   000002133000000200  TAGSET  *200
+#   000003100000000200  EXECUTE *200
+# The program is relocatable (CC-relative CLA, absolute register stores).
+# Addresses here are those of the traced run: relative word r is at
+# 2275+r (the trace shows CLA CC at relative 1 addressing 2277).
+#
+# Spill connections tested (diagram on p62; "x" marks 01-74, 10-47, 71-74
+# and 17-47, whose R results contain 444444444; the trace has "?"/"A."
+# beside the same four results).
+#
+# Format: address  word (listing octal groups)  [; source / gloss]
+2276  01 21700 20 0001 00000  ; rel 1  CLA  all 1's,CC+1
+2277  11 11111 11 1111 11111  ; rel 2  all 1's
+2300  01 20001 00 4000 00004  ; rel 3  STO  T4
+2301  01 21700 20 0001 00000  ; rel 4  CLA  all 7's,CC+1
+2302  77 77777 77 7777 77777  ; rel 5  all 7's
+2303  01 20001 00 4000 00005  ; rel 6  STO  T5
+2304  01 50400 00 0000 00005  ; rel 7  LDR  T5
+2305  04 45011 00 4000 00033  ; rel 10  T4  shift d27   (45011, spill connections 01-07; p61 trace after: U=000000000111111111 R=000000000777777777)
+2306  01 50400 00 0000 00005  ; rel 11  LDR  T5
+2307  04 45012 00 4000 00033  ; rel 12  T4  shift d27   (45012, spill connections 01-70; p61 trace after: U=000000000111111111 R=777777777000000000)
+2310  01 50400 00 0000 00005  ; rel 13  LDR  T5
+2311  04 45015 00 4000 00033  ; rel 14  T4  shift d27   (45015, spill connections 01-17; p61 trace after: U=000000000111111111 R=111111111777777777)
+2312  01 50400 00 0000 00005  ; rel 15  LDR  T5
+2313  04 45016 00 4000 00033  ; rel 16  T4  shift d27   (45016, spill connections 01-74; p61 trace after: U=000000000111111111 R=777777777444444444)
+2314  01 50400 00 0000 00005  ; rel 17  LDR  T5
+2315  04 45021 00 4000 00033  ; rel 20  T4  shift d27   (45021, spill connections 10-07; p61 trace after: U=111111111000000000 R=000000000777777777)
+2316  01 50400 00 0000 00005  ; rel 21  LDR  T5
+2317  04 45022 00 4000 00033  ; rel 22  T4  shift d27   (45022, spill connections 10-70; p61 trace after: U=111111111000000000 R=777777777000000000)
+2320  01 50400 00 0000 00005  ; rel 23  LDR  T5
+2321  04 45025 00 4000 00033  ; rel 24  T4  shift d27   (45025, spill connections 10-47; p61 trace after: U=111111111000000000 R=444444444777777777)
+2322  01 50400 00 0000 00005  ; rel 25  LDR  T5
+2323  04 45026 00 4000 00033  ; rel 26  T4  shift d27   (45026, spill connections 10-71; p61 trace after: U=111111111000000000 R=777777777111111111)
+2324  01 50400 00 0000 00005  ; rel 27  LDR  T5
+2325  04 45051 00 4000 00033  ; rel 30  T4  shift d27   (45051, spill connections 71-07; p61 trace after: U=777777777111111111 R=000000000777777777)
+2326  01 50400 00 0000 00005  ; rel 31  LDR  T5
+2327  04 45052 00 4000 00033  ; rel 32  T4  shift d27   (45052, spill connections 71-70; p61 trace after: U=777777777111111111 R=777777777000000000)
+2330  01 50400 00 0000 00005  ; rel 33  LDR  T5
+2331  04 45055 00 4000 00033  ; rel 34  T4  shift d27   (45055, spill connections 71-17; p61 trace after: U=777777777111111111 R=111111111777777777)
+2332  01 50400 00 0000 00005  ; rel 35  LDR  T5
+2333  04 45056 00 4000 00033  ; rel 36  T4  shift d27   (45056, spill connections 71-74; p61 trace after: U=777777777111111111 R=777777777444444444)
+2334  01 50400 00 0000 00005  ; rel 37  LDR  T5
+2335  04 45061 00 4000 00033  ; rel 40  T4  shift d27   (45061, spill connections 17-07; p61 trace after: U=111111111777777777 R=000000000777777777)
+2336  01 50400 00 0000 00005  ; rel 41  LDR  T5
+2337  04 45062 00 4000 00033  ; rel 42  T4  shift d27   (45062, spill connections 17-70; p61 trace after: U=111111111777777777 R=777777777000000000)
+2340  01 50400 00 0000 00005  ; rel 43  LDR  T5
+2341  04 45065 00 4000 00033  ; rel 44  T4  shift d27   (45065, spill connections 17-47; p61 trace after: U=111111111777777777 R=444444444777777777)
+2342  01 50400 00 0000 00005  ; rel 45  LDR  T5
+2343  04 45066 00 4000 00033  ; rel 46  T4  shift d27   (45066, spill connections 17-71; p61 trace after: U=111111111777777777 R=777777777111111111)
+2344  00 00000 00 4400 00200  ; rel 47  HTR  *200   (return to SPIREL)

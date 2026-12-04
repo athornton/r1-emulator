@@ -1,0 +1,19 @@
+# A-gating test 28: COUNT B4 UP IN F3 vs U IN F2.  PDF pages 96-97.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# No "becomes" pattern: U is counted in the OPN phase (F2) and B4
+# in the AUX phase (F3) of the same repeated order; repeat mode ends when
+# B4 counts to -0.  Then HTR stops with U and B4 to be compared.
+# Words 4-7 go into T4-T7 and the program runs there.
+# Pencil gloss (B1 programs only, faint): STX @4; ? @20000,U->B1;
+# ADD/SUB @1,B1+-1; HTR @B1,CC+X; TRA @4.
+# Start: last word TRA @4 (obeyed from address 1).
+004  01 43005 00 4000 00004  ; STX @4  (X = 4)
+005  00 42002 44 4000 20000  ; Z MLN @20000,U->B4  (B4 = 0; ML2 repeat mode on)
+006  01 10000 24 4000 00001  ; ADD @1,B4+1  (repeated)
+007  01 00000 30 4020 00000  ; HTR @B4,CC+X
+010  01 01000 00 4000 00004  ; TRA @4  (last word: start)

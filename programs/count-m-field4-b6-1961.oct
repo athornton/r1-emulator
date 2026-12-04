@@ -1,0 +1,26 @@
+# TEST COUNTING OF M IN FIELD 4, Joel Cyprus 2-14-61, "MODIFIED TO COUNT ON
+# B4 AND USE B6 AS TALLY.  T.A.K. 9-10-61".  Typed octal, PDF page 110.
+# No operating notes or expected results are given.
+#
+# Tape: as count-m-field4-1961.oct.  Loader order 00 60001 00 4001 00003
+# (not program text) loads from 4 on; 4-7 go into T4-T7; the last word (20)
+# is the start transfer TRA @10.
+#
+# Changes from the 2-14-61 version: B6 is the repeat tally (SB6 at 4, B6-1
+# at 5) and B4 joins the address sum in place of B6; B4 and B6 swap their
+# values (B4 = 200, B6 = 40), so the sum per repetition is still 737 and a
+# correct machine again halts at 7 (HTR @4) with
+# U = 00 77777 77777 77777 (emulator result; the listing gives none).
+4    00 40026 00 4000 77775  ; Z SB6,ERM @-2: B6 = -2, enter repeat mode
+5    00 30000 66 4277 01676  ; Z NOP @1676+PF+B5+B4+B3+B2+B1+CC, B6-1. ? digit 9 is overstruck: a 6 typed over a 4 (perhaps also a 5); read as 6 (AUX B6-1), the only reading that matches SB6 at 4 and the tally note. 64 would be B4-1, 65 B5-1
+6    03 30000 00 4000 00000  ; S NOP @0: U = (S)
+7    01 00000 00 4000 00004  ; HTR @4
+10   00 30000 71 4000 00001  ; Z NOP @1, I->B1
+11   00 30000 72 4000 00010  ; Z NOP @10, I->B2
+12   00 30000 73 4000 00020  ; Z NOP @20, I->B3
+13   00 30000 74 4000 00200  ; Z NOP @200, I->B4
+14   00 30000 75 4000 00100  ; Z NOP @100, I->B5
+15   00 30000 76 4000 00040  ; Z NOP @40, I->B6
+16   00 30000 77 4000 00400  ; Z NOP @400, I->PF
+17   00 01000 00 4000 00004  ; Z TRA @4
+20   00 01000 00 4000 00010  ; start transfer: Z TRA @10

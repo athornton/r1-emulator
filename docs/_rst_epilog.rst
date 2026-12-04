@@ -1,0 +1,9 @@
+.. _Click: https://click.palletsprojects.com/
+.. _mypy: http://www.mypy-lang.org
+.. _nox: https://nox.thea.codes/en/stable/
+.. _prek: https://prek.j178.dev/
+.. _pytest: https://docs.pytest.org/en/latest/
+.. _Ruff: https://docs.astral.sh/ruff/
+.. _scriv: https://scriv.readthedocs.io/en/stable/
+.. _semver: https://semver.org/
+.. _uv: https://docs.astral.sh/uv/

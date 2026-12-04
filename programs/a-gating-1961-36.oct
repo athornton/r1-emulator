@@ -1,0 +1,21 @@
+# A-gating test 36: COUNT X UP IN F2 vs B1 IN F3.  PDF page 99.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# No "becomes" pattern: X (address 77774) is counted by ADD-> in the
+# OPN phase (F2) against B1 counted in the AUX phase (F3) of the same
+# repeated order; repeat mode ends when B1 counts to -0; HTR @4 stops
+# for the comparison and CONTINUE repeats.  Pencil gloss (X programs):
+# B1 STO @X,B1+-1; B1 SB1,ERM @Z,U->B2; B2 ADD-> @X,B1+-1; HTR @4;
+# Z TRA @4,U->B1.
+# NOTE: the notes put X at 77774 and P2 at 77775; the emulator (from
+# BMO 1962) has P2 = 77774 and X = 77775.
+# Start: last word Z TRA @4,U->B1 (obeyed from address 1).
+004  41 50001 21 4000 77774  ; B1 STO @X (77774),B1+1
+005  41 40021 42 4000 00000  ; B1 SB1,ERM @Z,U->B2  (B1 = 0; enter repeat mode)
+006  42 10001 21 0000 77774  ; B2 ADD-> X (77774),B1+1  (repeated; direct address)
+007  01 00000 00 4000 00004  ; HTR @4
+010  00 01000 41 4000 00004  ; Z TRA @4,U->B1  (last word: start; B1 = 0)

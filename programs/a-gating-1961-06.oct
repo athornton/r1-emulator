@@ -1,0 +1,44 @@
+# A-gating test 06: gating of a moving bit pattern to and from T5.  PDF page 81.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# Expected (handwritten on the listing and typed on p73-74):
+#   T5  0---0010---0 becomes 1---1011---1 becomes 0---0100---0
+#   i.e. one bit (or one hole) walks from bit 54 to bit 1; the test is
+#   "gating of same pattern to and from T6".
+# T6 complemented and stored (CMP->) into T5; T5 SYM T6 must be zero.
+# Start: the last word is the start transfer (left in U by the loader and
+# obeyed from address 1).  Error stop: Tn HTR; (U) shows the bad word;
+# CONTINUE resumes.  B1 counts complete passes over bits 54..1.
+# Words that the listing's typist overtyped or that were corrected by hand
+# are flagged in the comments.
+004  00 00000 00 0000 00000  ; (T4)
+005  00 00000 00 0000 00000  ; (T5) initial pattern
+006  00 00000 00 0000 00001  ; (T6)
+007  00 00000 00 0000 00001  ; (T7)
+010  06 45020 06 4000 00001  ; T6 LLS @1,U->T6
+011  01 01040 00 4000 00034  ; IF(NUL)TRA @34
+012  06 50005 06 4000 00005  ; T6 CMP-> @T5,U->T6
+013  05 53220 00 0000 00006  ; T5 SYM T6
+014  01 01040 00 4000 00016  ; IF(NUL)TRA @16
+015  06 00000 00 4000 00016  ; T6 HTR @16   (error stop)
+016  06 50005 06 4000 00005  ; T6 CMP-> @T5,U->T6
+017  05 53220 00 0000 00006  ; T5 SYM T6
+020  01 01040 00 4000 00022  ; IF(NUL)TRA @22
+021  06 00000 00 4000 00010  ; T6 HTR @10   (error stop)
+022  06 45020 06 4000 00001  ; T6 LLS @1,U->T6
+023  01 01040 00 4000 00034  ; IF(NUL)TRA @34
+024  06 50005 06 4000 00005  ; T6 CMP-> @T5,U->T6
+025  05 53220 00 0000 00006  ; T5 SYM T6
+026  01 01040 00 4000 00030  ; IF(NUL)TRA @30
+027  06 00000 00 4000 00030  ; T6 HTR @30   (error stop)
+030  06 50005 06 4000 00005  ; T6 CMP-> @T5,U->T6
+031  05 53220 00 0000 00006  ; T5 SYM T6
+032  01 01040 00 4000 00010  ; IF(NUL)TRA @10
+033  06 00000 00 4000 00010  ; T6 HTR @10   (error stop)
+034  07 50001 21 4000 00006  ; T7 STO @T6,B1+1
+035  01 01000 00 4000 00012  ; TRA @12
+036  07 01000 41 4000 00012  ; T7 TRA @12,U->B1   (last word: start transfer)

@@ -1,0 +1,293 @@
+"""Run the hardware test programs transcribed from the Operating notes.
+
+Each test checks the behaviour the notes describe for a correct machine
+(see programs/<name>.md).  Runs over a few seconds are marked ``slow``;
+``uv run pytest -m slow`` runs them.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from r1_emulator import octfile
+from r1_emulator.cpu import Halt, Machine
+from r1_emulator.devices import self_loading_tape
+from r1_emulator.word import bits
+
+PROGRAMS = Path(__file__).parent.parent / "programs"
+
+
+def words(name: str) -> tuple[int, list[int]]:
+    return octfile.contiguous(octfile.load(PROGRAMS / f"{name}.oct"))
+
+
+def boot(name: str) -> Machine:
+    """Load a program from a self-loading tape built from its words."""
+    origin, ws = words(name)
+    m = Machine()
+    m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
+    m.load_paper_tape()
+    return m
+
+
+def at(name: str, start: int) -> Machine:
+    """Put a program straight into memory and start it at ``start``."""
+    origin, ws = words(name)
+    m = Machine()
+    m.load_words(origin, ws)
+    m.start(start)
+    return m
+
+
+def run_boot(name: str, steps: int) -> Machine:
+    m = boot(name)
+    m.run(steps)
+    return m
+
+
+# --- programs that loop for ever on a correct machine -----------------------
+
+LOOPING = [
+    f"a-gating-1961-{n:02d}" for n in [*range(1, 15), 16, 17, 18, 19]
+] + [f"a-gating-1968-{n:02d}" for n in range(1, 18)]
+
+
+@pytest.mark.parametrize("name", LOOPING)
+def test_a_gating_loops(name: str) -> None:
+    m = run_boot(name, 30_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert not m.typewriter
+    assert not m.printer.lines
+
+
+# Programs 22-43 count a register through 77777 (one pass), 44-57 through
+# two passes, then stop at the comparison HTR (CC = 10).
+@pytest.mark.parametrize("n", range(22, 58))
+def test_a_gating_counts(n: int) -> None:
+    m = run_boot(f"a-gating-1961-{n:02d}", 200_000)
+    assert m.halt is Halt.HTR
+    assert m.cc == 0o10
+
+
+def test_class0_test_types_nothing() -> None:
+    m = run_boot("class0-test", 200_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert not m.typewriter
+
+
+def test_tag_test_types_nothing() -> None:
+    m = run_boot("tag-test-1964", 100)
+    assert m.halt is Halt.HTR  # start word HTR 20
+    assert m.cc == 2  # obeyed from U (address 1)
+    m.press_continue()
+    assert m.run(200_000) is Halt.STEP_LIMIT
+    assert not m.typewriter
+
+
+def test_float_range_test_passes() -> None:
+    """Every test passes until the EOV trap at the top of the range.
+
+    B1 counts tests and B3 passed tests; a failure repeats the test with
+    only B1 counting.  The trap (to 14, then back to 15) comes in the first
+    cycle with T4's exponent at 31, where the two low parts' sum overflows:
+    cycle 3366, before the 3476 that the exponent range alone allows.
+    """
+    m = at("float-range-test", 0o15)
+    m.step()
+    while m.cc != 0o15 and m.steps < 50_000:
+        m.step()
+    assert m.cc == 0o15
+    assert m.b[3] == 3366
+    assert m.b[1] == m.b[3] + 1
+
+
+def test_integer_divide_test_passes() -> None:
+    m = at("integer-divide-test", 0o30)
+    m.run(200_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert m.b[2] == 0
+    assert m.b[1] > 0
+
+
+def test_addressing_test_halts_at_start() -> None:
+    m = run_boot("addressing-test-1962", 200_000)
+    assert m.halt is Halt.HTR
+    assert m.cc == 0o33
+    assert not m.typewriter
+
+
+def test_count_m_field4() -> None:
+    for name in ["count-m-field4-1961", "count-m-field4-b6-1961"]:
+        m = run_boot(name, 100_000)
+        assert m.halt is Halt.HTR
+        assert m.cc == 0o10
+        assert m.u == (1 << 48) - 1  # mantissa all ones
+
+
+def test_ampex_worst_pattern_halts_for_setup() -> None:
+    m = boot("ampex-worst-pattern")
+    m.run(1000)
+    assert m.halt is Halt.HTR
+    assert m.cc == 0o50001
+
+
+def test_tree() -> None:
+    m = boot("tree")
+    m.run(1000)
+    assert m.halt is Halt.HTR
+    assert m.cc == 0o101
+
+
+# --- programs checked against recorded output -------------------------------
+
+SHIFT_SPILL = {
+    0o45011: (0o000000000111111111, 0o000000000777777777),
+    0o45012: (0o000000000111111111, 0o777777777000000000),
+    0o45015: (0o000000000111111111, 0o111111111777777777),
+    0o45016: (0o000000000111111111, 0o777777777444444444),
+    0o45021: (0o111111111000000000, 0o000000000777777777),
+    0o45022: (0o111111111000000000, 0o777777777000000000),
+    0o45025: (0o111111111000000000, 0o444444444777777777),
+    0o45026: (0o111111111000000000, 0o777777777111111111),
+    0o45051: (0o777777777111111111, 0o000000000777777777),
+    0o45052: (0o777777777111111111, 0o777777777000000000),
+    0o45055: (0o777777777111111111, 0o111111111777777777),
+    0o45056: (0o777777777111111111, 0o777777777444444444),
+    0o45061: (0o111111111777777777, 0o000000000777777777),
+    0o45062: (0o111111111777777777, 0o777777777000000000),
+    0o45065: (0o111111111777777777, 0o444444444777777777),
+    0o45066: (0o111111111777777777, 0o777777777111111111),
+}
+
+
+def test_shift_spill_matches_trace() -> None:
+    """Page 61 trace: (U, R) after each logical shift."""
+    m = at("shift-spill-test", 0o2276)
+    seen = {}
+    while m.halt is Halt.RUNNING and m.steps < 1000:
+        op = bits(m.read(m.cc), 7, 21)  # the OP field
+        m.step()
+        if op in SHIFT_SPILL:
+            seen[op] = (m.u, m.r)
+    assert seen == SHIFT_SPILL
+
+
+def test_class5_printer_first_line() -> None:
+    m = boot("class5-printer-1961")
+    m.run(20_000)
+    assert m.printer.lines
+    line = m.printer.lines[0]
+    assert line[:44].strip() == ""
+    assert line[44:54] == "0123456789"
+    assert len(line) == 108
+
+
+def test_reader_test_reads_its_own_tape() -> None:
+    m = boot("reader-test-1964")
+    m.run(100_000)
+    assert m.halt is Halt.TAPE_EMPTY  # punched the test tape, waits at 121
+    frames = list(m.punch.frames)
+    m.reader.mount(frames)
+    m.start(0o120)
+    m.run(200_000)
+    assert m.halt is Halt.TAPE_EMPTY
+    assert not m.printer.lines
+
+
+def test_reader_test_reports_a_bad_frame() -> None:
+    m = boot("reader-test-1964")
+    m.run(100_000)
+    frames = list(m.punch.frames)
+    k = frames.index(0o06, 20)
+    frames[k] = 0o07
+    m.reader.mount(frames)
+    m.start(0o120)
+    m.run(200_000)
+    assert len(m.printer.lines) == 1
+    assert m.printer.lines[0].startswith("ERROR ERROR")
+
+
+def discriminator_lines(n: int) -> list[str]:
+    m = boot("discriminator-test-1964")
+    while len(m.printer.lines) < n and m.halt in (
+        Halt.RUNNING,
+        Halt.STEP_LIMIT,
+    ):
+        m.halt = Halt.RUNNING
+        m.run(10_000)
+    return m.printer.lines[:n]
+
+
+def test_discriminator_matches_printout() -> None:
+    """Columns 55-108 of the 2/15/64 printout (pages 48-49).
+
+    Columns 1-54 of the scan show marks from a faulty machine, and lines
+    86-123 a pass count set from the sense lights; neither is compared.
+    """
+    expected = (
+        (PROGRAMS / "discriminator-test-1964.expected.txt")
+        .read_text()
+        .splitlines()
+    )
+    got = discriminator_lines(30)
+    assert got[0] == expected[0]  # header: every column prints its code
+    assert got[1] == ""
+    for g, e in zip(got[2:], expected[2:30], strict=True):
+        assert g[:54].strip() == ""
+        assert g[54:].rstrip() == e[54:].rstrip()
+
+
+@pytest.mark.slow
+def test_discriminator_full_printout() -> None:
+    expected = (
+        (PROGRAMS / "discriminator-test-1964.expected.txt")
+        .read_text()
+        .splitlines()
+    )
+    got = discriminator_lines(len(expected))
+    for k, (g, e) in enumerate(zip(got, expected, strict=True)):
+        if k > 1:
+            assert g[:54].strip() == ""
+        if not 86 <= k <= 123:
+            assert g[54:].rstrip() == e[54:].rstrip(), k
+
+
+@pytest.mark.slow
+def test_write_read_around() -> None:
+    m = boot("write-read-around-1962")
+    m.run(3_000_000)
+    assert m.halt is Halt.HTR
+    assert m.cc == 0o177
+    heads = [k for k, line in enumerate(m.printer.lines) if line.strip()]
+    assert [m.printer.lines[k].split()[0] for k in heads] == [
+        "1111",
+        "2222",
+        "3333",
+        "4444",
+    ]
+    # 7, 7, 5 and 5 blank pass lines, plus one line for each SP4/SP6 order
+    # before headings 2-4 (spacing is modelled as a single line).
+    assert heads == [0, 9, 18, 25]
+    assert len(m.printer.lines) == 31
+
+
+# --- known disagreements -----------------------------------------------------
+
+
+@pytest.mark.xfail(
+    reason="DML takes R's top bit; see programs/adder-test-1961.md",
+    strict=True,
+)
+def test_adder_chain() -> None:
+    frames = []
+    for name in ["adder-test-1961-matrix", "adder-test-1961"]:
+        origin, ws = words(name)
+        frames += self_loading_tape(origin, ws[:-1], ws[-1])
+    m = Machine()
+    m.reader.mount(frames)
+    m.load_paper_tape()
+    m.run(200_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert not m.printer.lines

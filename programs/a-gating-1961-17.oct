@@ -1,0 +1,46 @@
+# A-gating test 17: U/R interchange with moving patterns.  PDF page 92.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# Expected (handwritten on the listing and typed on p75):
+#   interchange U 1---1011---1 <-> R 1---1101---1
+#   "gating of same patterns to and from T4, T5".
+# Note: the words at 6 and 7 are instructions loaded into T6 and T7; the
+# loop is entered at 6 and runs through T6, T7, then memory 10 upward.
+# Interchange is OPN 11000 (Class 1), which the disassembler does not name.
+# Start: the last word is the start transfer (obeyed from address 1).
+# Error stop: HTR; (U) shows what was in U before the faulty interchange.
+004  77 77777 77 7777 77776  ; (T4) pattern source
+005  77 77777 77 7777 77776  ; (T5) constant
+006  04 50004 00 4000 00000  ; (T6) T4 CMP @Z   -- instruction held in T6
+007  01 01040 00 4000 00040  ; (T7) IF(NUL)TRA @40  -- instruction held in T7
+010  04 50001 00 4000 00002  ; T4 STO @R
+011  01 50004 00 4000 00000  ; CMP @Z
+012  01 45020 00 4000 00001  ; LLS @1
+013  01 50005 00 4000 00004  ; CMP-> @T4
+014  01 11000 00 4000 00000  ; interchange U and R
+015  01 50004 00 4000 00000  ; CMP @Z
+016  01 45020 00 4000 00001  ; LLS @1
+017  01 50004 00 4000 00000  ; CMP @Z
+020  01 53220 00 0000 00002  ; SYM R
+021  01 01040 00 4000 00023  ; IF(NUL)TRA @23
+022  04 00000 00 4000 00006  ; T4 HTR @6   (error stop)
+023  04 50004 00 4000 00000  ; T4 CMP @Z
+024  01 01040 00 4000 00040  ; IF(NUL)TRA @40
+025  04 50001 00 4000 00002  ; T4 STO @R
+026  01 50004 00 4000 00000  ; CMP @Z
+027  01 45020 00 4000 00001  ; LLS @1
+030  01 50005 00 4000 00004  ; CMP-> @T4
+031  01 11000 00 4000 00000  ; interchange U and R
+032  01 50004 00 4000 00000  ; CMP @Z
+033  01 45020 00 4000 00001  ; LLS @1
+034  01 50004 00 4000 00000  ; CMP @Z
+035  01 53220 00 0000 00002  ; SYM R
+036  01 01040 00 4000 00006  ; IF(NUL)TRA @6
+037  04 00000 00 4000 00006  ; T4 HTR @6   (error stop)
+040  05 50001 21 4000 00004  ; T5 STO @T4,B1+1
+041  01 01000 02 4000 00011  ; TRA @11,U->R
+042  25 01000 41 4000 00010  ; -T5 TRA @10,U->B1   (last word: start transfer)

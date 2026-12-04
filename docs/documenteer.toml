@@ -1,0 +1,16 @@
+[project]
+title = "r1-emulator"
+copyright = "2026 Adam Thornton"
+
+[project.python]
+package = "r1_emulator"
+
+[sphinx]
+rst_epilog_file = "_rst_epilog.rst"
+disable_primary_sidebars = [
+    "index",
+    "changelog",
+]
+
+[sphinx.intersphinx.projects]
+python = "https://docs.python.org/3"

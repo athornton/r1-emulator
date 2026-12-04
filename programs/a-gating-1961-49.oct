@@ -1,0 +1,18 @@
+# A-gating test 49: COUNT B3 DOWN IN F2 vs B4 IN F3.  PDF pages 101-102.
+# From "TEST GATING TO AND FROM A-REGISTERS", 26 January 1961, in
+# "Operating notes" (CHM 102726208).  Remarks on PDF pages 73-75 apply.
+# Separate typed-octal tape.  First tape word (not listed below) is the
+# loader order 00 60001 00 4001 00003 (RTR with store, M stepped by CC),
+# so the words load at 4 upward; 4-7 are the A-registers T4-T7.
+#
+# No "becomes" pattern: B3 is counted through U in the OPN phase (F2)
+# and B4 in the AUX phase (F3); the loop at 5-6 runs until B4 reaches
+# -0, then B3 HTR stops with the two counts to be compared; CONTINUE
+# goes on at 5.  Pencil gloss (B1/B2 programs): Z SB2 @1,U->B1;
+# B1 ADD @1,U->B1; B2 IF(..)TRA @5,B2+1; B1 HTR @5,R->B1; TRA @4,R->Z.
+# Start: last word TRA @4,R->Z (obeyed from address 1).
+004  00 40004 43 4000 77776  ; Z SB4 @77776,U->B3  (B3 = 0; B4 = -1)
+005  43 10100 43 4000 00001  ; B3 SUB @1,U->B3
+006  44 01050 64 4000 00005  ; B4 IF(NZE)TRA @5,B4-1
+007  43 00000 53 4000 00005  ; B3 HTR @5,R->B3
+010  01 01000 10 4000 00004  ; TRA @4,R->Z  (last word: start; clears R)

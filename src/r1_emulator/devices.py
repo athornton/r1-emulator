@@ -1,0 +1,131 @@
+"""Peripheral devices: paper tape reader and punch, line printer.
+
+Paper tape frames are 7-bit integers, channel 1 in bit 0.  Flexowriter
+codes are from BMO Table 1; the octal digits 0-7 are frames 000-007, so a
+tape of typed octal numbers can be read directly with RTR.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:
+    from .cpu import Machine
+
+FLEX_CR = 0o024
+FLEX_TAB = 0o025
+FLEX_SPACE = 0o014
+FLEX_FEED = 0o130
+FLEX_STOP = 0o127
+FLEX_DELETE = 0o177
+
+# BMO Table 2 (printer codes).  Symbols that cannot be read reliably from
+# the scan are given as "?".
+PRINTER_CHARS = (
+    "0123456789abcdef"  # 00-17
+    "+-/.?×?*Δ*,()×=?"  # 20-37 (several uncertain)
+    "ABCDEFGHIJKLMNOP"  # 40-57
+    "QRSTUVWXYZ<>↑?+'"  # 60-77 (several uncertain)
+)
+
+
+@dataclass
+class TapeReader:
+    """Paper tape reader: a list of frames and the reading position."""
+
+    frames: list[int] = field(default_factory=list)
+    pos: int = 0
+
+    def mount(self, frames: list[int]) -> None:
+        self.frames = list(frames)
+        self.pos = 0
+
+    def next_frame(self) -> int | None:
+        if self.pos >= len(self.frames):
+            return None
+        frame = self.frames[self.pos]
+        self.pos += 1
+        return frame
+
+
+@dataclass
+class TapePunch:
+    """Paper tape punch: the frames punched so far."""
+
+    frames: list[int] = field(default_factory=list)
+
+    def punch(self, frame: int) -> None:
+        self.frames.append(frame & 0o177)
+
+
+@dataclass
+class Printer:
+    """Line printer (BMO VII-21, AL68 p.14-15).
+
+    Print orders overprint the current line; a spacing order (OP3 != 0)
+    advances the paper, emitting the current line (blank if nothing was
+    printed).  A skip to the page mark (OP3 = 7) emits the current line
+    if anything was printed on it and otherwise just starts a new page,
+    which is not recorded.
+    """
+
+    lines: list[str] = field(default_factory=list)
+    current: list[str] | None = None
+
+    # OP2: 1 prints codes 00-37 and 2 codes 00-77 (BMO).  3 (PRO) prints the
+    # ten digit codes 0-9.  INFERRED from the 2/15/64 discriminator test: its
+    # printout shows the digits 8 and 9, and the program clears only the
+    # matrix words for codes 0-11 before each PRO, with test patterns in
+    # the words for codes 12 up.  (The AL68 scan reads "0-7".)
+    CODES: ClassVar[dict[int, int]] = {0: 0, 1: 0o40, 2: 0o100, 3: 10}
+
+    def order(self, machine: Machine, op2: int, op3: int) -> None:
+        ncodes = self.CODES[op2 & 3]
+        if ncodes:
+            if self.current is None:
+                self.current = [" "] * 108
+            base = machine.m
+            for code in range(ncodes):
+                pattern = (machine.read(base + 2 * code) << 54) | machine.read(
+                    base + 2 * code + 1
+                )
+                if not pattern:
+                    continue
+                for col in range(108):
+                    if pattern >> (107 - col) & 1:
+                        self.current[col] = PRINTER_CHARS[code]
+        if op3 == 7 and self.current is None:
+            return
+        if op3:
+            self.lines.append("".join(self.current or []).rstrip())
+            self.current = None
+
+
+def octal_word_frames(word: int) -> list[int]:
+    """CR followed by the 18 octal digits of ``word``."""
+    digits = f"{word:018o}"
+    return [FLEX_CR] + [int(d) for d in digits]
+
+
+def self_loading_tape(
+    origin: int, words: list[int], start_order: int
+) -> list[int]:
+    """Build a tape that loads with the console LOAD switch.
+
+    The loader order ``00 60001 00 4001 <origin-1>`` (RTR with store, M
+    modified by CC=1 each repetition) is obeyed in repeat mode until a stop
+    code.  The word after the stop code is left in U, stored once more and
+    then fetched from address 1 (U) as the next instruction, so it should be
+    a transfer to the program.  INFERRED from BMO XII-5 and the
+    12/09/66 TREE listing, whose last word is ``00 01000 04 4000 00100``.
+    """
+    loader = 0o00_60001_00_4001_00000 | ((origin - 1) & 0o77777)
+    frames = [FLEX_FEED] * 10
+    frames += octal_word_frames(loader)
+    for w in words:
+        frames += octal_word_frames(w)
+    frames.append(FLEX_STOP)
+    frames += octal_word_frames(start_order)
+    frames += [FLEX_FEED] * 10
+    return frames
