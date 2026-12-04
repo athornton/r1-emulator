@@ -1,0 +1,53 @@
+# SPIREL library program *225 HISTO.  Listing dated 9/16/64 9.33.
+# Source: sources/102726235.pdf, PDF page 150 (description, Gary Sitton,
+# March 1964), page 151 (assembler source), page 152 (octal "PROGRAM 225",
+# relative addresses 1-51, with symbol table).
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# Called by TSR *225 with B1 = codeword address of a floating point vector,
+# B2 = number of bins, B3 = codeword address for the histogram; the output
+# vector (B2 floating counts) is created through *126 XCWD (control word
+# N 0220 0000 F, N = (B2), F = (B3)).
+# Source line n (octal) assembles to word n-6.  Words 50-51 are the literal
+# pool the assembler put after END (1.9999999999 and 1.0).
+1   00 20102 26 0000 77770  ; Z BAU+2 SL,B6+1
+2   10 01000 02 4400 00136  ; -Z TRA *136,U->R
+3   01 50400 51 0002 00000  ; LDR B1,R->B1
+4   01 45062 44 4000 00017  ; LLS @d15,U->B4
+5   01 42000 45 4000 00002  ; SLN @2,U->B5
+6   01 45062 47 4000 00017  ; LLS @d15,U->PF
+7   47 45010 47 4000 00003  ; PF LUR @3,U->PF
+10  01 41001 00 4200 77776  ; AB1 @PF-1
+11  42 50400 00 0001 00033  ; B2 LDR CODEWD
+12  01 45015 00 4000 00017  ; LRS @d15
+13  02 20100 07 4010 00000  ; R BAU @B3,U->T7
+14  01 40000 00 4400 00126  ; TSR *126
+15  01 50440 00 0022 00000  ; LT4 B1+B4
+16  01 50450 64 0022 00000  ; LT5 B1+B4,B4-1
+17  01 50460 64 0022 00000  ; SCAN LT6 B1+B4,B4-1
+20  04 02110 00 0000 00006  ; T4 IF(POS)SKP T6
+21  01 50440 00 0000 00006  ; LT4 T6
+22  05 02510 00 0000 00006  ; T5 IF(NEG)SKP T6
+23  01 50450 00 0000 00006  ; LT5 T6
+24  44 05150 00 4001 77771  ; B4 IF(PNZ)TRA @SCAN
+25  04 10500 07 0000 00005  ; T4 FSB T5,U->T7
+26  52 50100 00 4000 00000  ; -B2 CPL @Z
+27  01 10600 00 0001 00016  ; FMP TWO47
+30  01 10700 00 0000 00007  ; FDV T7
+31  01 10600 07 0001 00016  ; FMP @d1.9999999999,U->T7
+32  01 21700 43 0010 00000  ; CLA B3,U->B3
+33  01 50460 23 0001 00013  ; LT6 EXP06,B3+1
+34  01 50440 00 0001 00014  ; LT4 @d1.0
+35  15 10400 00 0042 00000  ; HISTO -T5 FAD B1+B5
+36  01 10600 00 0000 00007  ; FMP T7
+37  01 10440 42 0000 00006  ; FAD+40 T6,U->B2
+40  04 10401 65 0014 00000  ; T4 FAD-> B3+B2,B5-1
+41  45 05150 00 4001 77772  ; B5 IF(PNZ)TRA @HISTO
+42  01 01000 00 4400 00137  ; TRA *137
+43  01 42004 66 4000 00002  ; SLF @2,B6-1
+44  47 42000 40 4500 00000  ; PF SLN @*B6,U->CC
+45  02 20000 00 0000 00000  ; CODEWD OCT 022000000000000000 (control word skeleton nnnnn 0220 0000 fffff)
+46  06 20000 00 0000 00000  ; TWO47 OCT 062000000000000000 = 2^47
+47  06 00000 00 0000 00000  ; EXP06 OCT 060000000000000000
+50  01 00177 77 7777 77711  ; literal d1.9999999999
+51  01 00100 00 0000 00000  ; literal d1.0

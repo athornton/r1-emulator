@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from r1_emulator import octfile
-from r1_emulator.cpu import Halt, Machine
+from r1_emulator.cpu import SL, Halt, Machine, light
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.word import bits
 
@@ -182,6 +182,34 @@ def test_class5_printer_first_line() -> None:
     assert line[:44].strip() == ""
     assert line[44:54] == "0123456789"
     assert len(line) == 108
+
+
+# Versions 2-5 of the class 5 test, options (A) SL4 and SL5 off, (B) SL4 on,
+# (C) SL5 on.  The extract tests (page 35) leave the same row word in U and
+# R, so "left and right sides of the page are identical"; the others print
+# the version 1 diagonal.
+CLASS5_EXTRACT = {(3, "A"), (3, "C")} | {(v, o) for v in (4, 5) for o in "ABC"}
+CLASS5_OPTIONS = {"A": 0, "B": light(4), "C": light(5)}
+
+
+@pytest.mark.parametrize("option", "ABC")
+@pytest.mark.parametrize("version", [2, 3, 4, 5])
+def test_class5_printer_versions(version: int, option: str) -> None:
+    m = boot(f"class5-printer-1961-v{version}")
+    m.set_lights(SL, CLASS5_OPTIONS[option] | 1)  # SL15: shift left by 1
+    m.run(60_000)
+    assert m.halt is Halt.STEP_LIMIT
+    first, *rest = m.printer.lines[:4]
+    assert first[:44].strip() == ""
+    assert first[44:54] == "0123456789"
+    assert len(rest) == 3
+    for line in rest:
+        if (version, option) in CLASS5_EXTRACT:
+            assert len(line) == 108
+            assert line[:54] == line[54:]
+    if (version, option) not in CLASS5_EXTRACT:
+        for k, line in enumerate(rest, start=1):
+            assert line.rstrip() == first[k:].rstrip()
 
 
 def test_reader_test_reads_its_own_tape() -> None:

@@ -78,6 +78,7 @@ and all its options give the expected diagonal. A left shift of 1 moves the
 line one position left per line, and a right shift of 3 wraps `?+'` round to
 the left margin. SL2 gives 32 characters. SL4 and SL5 do not change the
 output. Version 2 (A, B, C) and version 3 (B) print the same as version 1.
+`tests/programs_test.py` checks every version and option this way.
 The extract tests, version 3 (A, C) and versions 4 and 5 (all options),
 print the first line normally. Later lines show the same 54-column pattern
 on the left and right halves, as the notes say, because the extract leaves
@@ -105,10 +106,10 @@ the same row word in both U and R.
   The later code uses STO (`20001`). The emulator stores U correctly.
 - **Complemented class 5 orders without a store option**: `50014` (version
   1 236/237/246/247), `53004`, `50210`, `50220`, `50224` and `50024`. AL68
-  has no names for these. They run in the emulator, but **`r1 disasm`
-  crashes** on `50014` and `50024`, and on `53004` in version 2
-  (`KeyError: 0` in `isa._store_suffix`, when class 5 has OP4 bit 4 set but
-  no store bits). This is a disassembler bug and was not fixed.
+  has no names for these. They run in the emulator, and `r1 disasm`
+  shows them as raw octal (`45014`) or with a leading `-` for the
+  complement (`-XTR`, `-SUR`). (An earlier disassembler crashed on these;
+  that is fixed.)
 - Store orders give their address as immediate (`@`), for example
   `STO @10+CC` and `50001 @-1+B2+B1`. The version 1 start transfer is
   **not** immediate (`TRA 201`, `00 01000 00 0000 00201`), but the version

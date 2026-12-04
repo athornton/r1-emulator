@@ -1,0 +1,81 @@
+# SPIREL library program *214, SIMULTANEOUS ROOT FINDER.  Listing dated
+# 9/8/63.  Source: sources/102726230.pdf ("Elementary Functions"), PDF
+# pages 27-28 (back-translation, labels L<n> = relative address), 29-30
+# (back-translation "PROGRAM 214", CC-relative addresses) and 31 ("214
+# PRINT" octal dump, 105 words, and the same words as decimals).
+# Relocatable (CC-relative); word 1 is the first word of the block.
+# Solves f(x,y) = 0, g(x,y) = 0 by Newton's method with difference
+# quotients (steps H, K, first 0.01).  Called by TSR *214 with the first
+# guess x in T6, y in T7.  The calling sequence goes on with inline code
+# that takes x in T6, y in T7, leaves f in T6, g in T7 and ends with
+# TSR @PF; *214 exits to the word after that TSR with x in T6, y in T7
+# (the last corrections in T4, T5).
+1   06 20001 00 4001 00066  ; L1  T6 STO @L70           x -> X
+2   07 20001 00 4001 00066  ; T7 STO @L71                y -> Y
+3   47 21601 00 0001 00013  ; PF RPA L17                 function address -> L17
+4   47 21601 00 0001 00024  ; PF RPA L31                 function address -> L31
+5   01 21700 00 0001 00060  ; CLA L66                    (p29 prints "T7 10600"; dump and p27 give CLA)
+6   01 20001 00 4001 00063  ; STO @L72                   H := 0.01
+7   01 20001 00 4001 00063  ; STO @L73                   K := 0.01
+10  01 40000 00 4200 00000  ; TSR @PF+Z                  f(X,Y), g(X,Y)
+11  47 21601 00 0001 00052  ; PF RPA L64                 exit address -> L64
+12  06 20001 00 4001 00061  ; T6 STO @L74                F
+13  07 20001 00 4001 00061  ; T7 STO @L75                G
+14  01 21700 00 0001 00055  ; L14 CLA L72
+15  01 10401 06 0001 00052  ; FAD+ L70,U->T6             X := X+H
+16  01 21700 07 0001 00052  ; CLA L71,U->T7
+17  01 40000 00 4000 00000  ; L17 TSR @Z                 f, g at (X,Y) (address set by word 3)
+20  06 10500 00 0001 00053  ; T6 FSB L74
+21  01 20001 00 4001 00054  ; STO @L76                   A := f1-F
+22  07 10500 00 0001 00052  ; T7 FSB L75
+23  01 20001 00 4001 00053  ; STO @L77                   C := g1-G
+24  06 20001 00 4001 00047  ; T6 STO @L74                F := f1
+25  07 20001 00 4001 00047  ; T7 STO @L75                G := g1
+26  01 21700 00 0001 00044  ; CLA L73
+27  01 10401 07 0001 00041  ; FAD+ L71,U->T7             Y := Y+K
+30  01 21700 06 0001 00037  ; CLA L70,U->T6
+31  01 40000 00 4000 00000  ; L31 TSR @Z                 f, g at (X,Y) (address set by word 4)
+32  06 10500 04 0001 00041  ; T6 FSB L74,U->T4           B := f2-F
+33  07 10500 05 0001 00041  ; T7 FSB L75,U->T5           D := g2-G
+34  01 10600 00 0001 00041  ; FMP L76
+35  01 20001 00 4001 00042  ; STO @L100
+36  14 10600 00 0001 00040  ; -T4 FMP L77
+37  01 10401 00 0001 00040  ; FAD+ L100                  DET := AD-BC
+40  01 01010 00 4001 00040  ; IF(ZER)TRA @L101
+41  07 10601 00 0000 00004  ; T7 FMP+ 4                  T4 := g2*B
+42  16 10600 00 0000 00005  ; -T6 FMP 5
+43  01 10400 00 0000 00004  ; FAD 4
+44  01 10700 00 0001 00033  ; FDV L100
+45  01 10601 04 0001 00024  ; FMP+ L72,U->T4             H := H(g2 B - f2 D)/DET
+46  06 10600 05 0001 00030  ; T6 FMP L77,U->T5
+47  17 10600 00 0001 00026  ; -T7 FMP L76
+50  01 10400 00 0000 00005  ; FAD 5
+51  01 10700 00 0001 00026  ; FDV L100
+52  01 10601 05 0001 00020  ; FMP+ L73,U->T5             K := K(f2 C - g2 A)/DET
+53  06 20001 00 4001 00020  ; T6 STO @L74                F := f2
+54  07 20001 00 4001 00020  ; T7 STO @L75                G := g2
+55  01 21700 06 0001 00012  ; CLA L70,U->T6
+56  01 21700 07 0001 00012  ; CLA L71,U->T7
+57  24 10700 00 2000 00006  ; |T4| FDV |6|               |H/X|
+60  01 06550 00 0001 00006  ; IF(NNZ)SKP L67             skip if |H/X| < 2^-33
+61  01 01000 00 4001 77731  ; TRA @L14
+62  25 10700 00 2000 00007  ; L62 |T5| FDV |7|           |K/Y|
+63  01 10500 00 0001 00003  ; FSB L67
+64  01 05550 00 4000 00000  ; L64 IF(NNZ)TRA @Z          EXIT (address set by word 11)
+65  01 01000 00 4001 77725  ; TRA @L14
+66  77 00243 65 6050 75341  ; L66 OCT = 0.01
+67  74 00040 00 0000 00000  ; L67 OCT = 2^-33
+70  00 00000 00 0000 00000  ; L70 X
+71  00 00000 00 0000 00000  ; L71 Y
+72  00 00000 00 0000 00000  ; L72 H
+73  00 00000 00 0000 00000  ; L73 K
+74  00 00000 00 0000 00000  ; L74 F
+75  00 00000 00 0000 00000  ; L75 G
+76  00 00000 00 0000 00000  ; L76 A
+77  00 00000 00 0000 00000  ; L77 C
+100 00 00000 00 0000 00000  ; L100 DET
+101 01 21700 04 0001 77767  ; L101 CLA L72,U->T4          DET = 0: exit with H, K, X, Y
+102 01 21700 05 0001 77767  ; CLA L73,U->T5
+103 01 21700 06 0001 77763  ; CLA L70,U->T6
+104 01 21700 07 0001 77763  ; CLA L71,U->T7
+105 01 01000 00 4401 77755  ; TRA @*L64                  to the exit

@@ -114,6 +114,14 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
      this: it multiplies their sum by 2^−47. **INFERRED** from that program,
      which passes every cycle with this rule.
    - Overflow beyond exponent 31 sets IL5 and keeps the wrapped exponent.
+   - FDV or VDF by a divisor with a floating exponent and a zero mantissa
+     (an "approximate zero", BMO XI-6) turns on the divide check light and
+     gives the largest quotient: magnitude all ones, exponent formed as for
+     a dividend shifted right. **INFERRED** from the SPIREL 2^x program
+     (`programs/spirel-236-two-to-x.oct`). Its continued fraction divides
+     by the reduced argument, which is exactly zero for x = 0.25, 1.25, …,
+     and the result is right only if that quotient is huge. A fixed point
+     divide by zero still only turns on the light.
 5. **Zero results** take the sign rule "mantissa sign = sign of the product".
    This gives +0 for (+0)×(+0), as BMO says. Other zero cases may differ in
    sign from the hardware.
@@ -167,6 +175,15 @@ and what a correct machine does. `tests/programs_test.py` runs them and
 checks that behaviour; `uv run pytest -m slow` adds the long runs (the full
 discriminator printout and the write-read-around test).
 `docs/transcribing.md` describes the method.
+
+SPIREL library programs (`programs/spirel-NNN-*.oct`, from CHM 102726230
+and 102726235) are subroutines of the SPIREL system. They are
+relocatable, numbered from word 1, and called by `TSR *NNN` through a
+codeword. `r1_emulator.spirel.Spirel` provides the SPIREL conventions they
+need (codewords, the B6-list, TAKE, SAVE, UNSAVE, the vector-creating
+XCWD control word) and Python stand-ins for the square root, logarithm and
+sine/cosine programs, whose code is not in the scans.
+`tests/library_test.py` checks each one against values computed in Python.
 
 - `programs/tree.oct`: the TREE check-bit/parity program (12/09/66). It boots
   from a generated self-loading tape and matches an independent model for all

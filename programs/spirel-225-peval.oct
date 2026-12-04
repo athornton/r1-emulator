@@ -1,0 +1,24 @@
+# SPIREL library program *225, PEVAL (polynomial evaluation).  No date on
+# the listing.  Source: sources/102726230.pdf ("Elementary Functions"),
+# PDF page 150 (flow chart), page 151 (assembler source), page 152 (octal,
+# relative addresses 1-15); package description pages 126-128.
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# The octal page prints each word without its leading zero.
+# Called by TSR *225 with (B1) = codeword address of the polynomial and
+# x in T7; returns P(x) in T7 by TRA PF,U->T4.  B1, T4 and P unchanged.
+# Word 2 (RPA OPND) plants B1 in the address of word 11 (OPND).
+# Source line n (octal) assembles to word n-2.
+1   04 20001 26 4100 00000  ; PEVAL  T4 STO B6,B6+1
+2   41 21601 00 0001 00006  ; B1 RPA OPND
+3   01 21700 00 0002 00000  ; CLA B1
+4   01 45066 51 4000 00017  ; CRL d15,R->B1
+5   07 20001 61 4000 00004  ; T7 STO T4,B1-1
+6   01 21700 07 0401 00002  ; CLA *OPND,U->T7
+7   41 01510 61 4001 00003  ; B1 IF(NEG)TRA CC+3,B1-1
+10  07 10600 00 0000 00004  ; T7 FMP T4
+11  01 10400 07 0400 00000  ; OPND  FAD *(Z),U->T7 (address set by word 2)
+12  01 01000 00 4001 77773  ; TRA CC-4
+13  01 21700 41 0001 77774  ; CLA OPND,U->B1
+14  01 21700 66 0100 77776  ; CLA B6-1,B6-1
+15  01 01000 04 4200 00000  ; TRA PF,U->T4

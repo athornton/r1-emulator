@@ -1,0 +1,48 @@
+# SPIREL library program *227 MERGE.  Listing dated 9/10/64 9.48.
+# Source: sources/102726235.pdf, PDF page 158 (description, Gary Sitton,
+# March 1964), page 159 (assembler source), page 160 (octal "PROGRAM 227",
+# relative addresses 1-45, with symbol table).
+# Relocatable: internal references are CC-relative (BM 0001), so the
+# addresses below are relative; word 1 is the first word of the block.
+# Called by TSR *227 with B1, B2 = codeword addresses of two ascending
+# vectors and B3 = codeword address for the output; the merged vector is
+# created through *126 XCWD (control word N 0220 0000 F, a zero-filled
+# standard vector of N = n1+n2 words labelled at F = (B3)).
+# Source line n (octal) assembles to word n-5.  No literal pool.
+1   00 20102 26 0000 77770  ; Z BAU+2 SL,B6+1
+2   01 20102 26 0000 77775  ; BAU+2 X,B6+1
+3   10 01000 02 4400 00136  ; -Z TRA *136,U->R
+4   01 50400 52 0500 77772  ; LDR *B6-5,R->B2
+5   01 45062 44 4000 00017  ; LLS @d15,U->B4
+6   01 45062 47 4000 00017  ; LLS @d15,U->PF
+7   47 45010 47 4000 00003  ; PF LUR @3,U->PF
+10  43 41002 41 4200 77776  ; B3 AB2 @PF-1,U->B1
+11  01 50400 53 0500 77771  ; LDR *B6-6,R->B3
+12  01 45062 45 4000 00017  ; LLS @d15,U->B5
+13  01 45062 47 4000 00017  ; LLS @d15,U->PF
+14  47 45010 47 4000 00003  ; PF LUR @3,U->PF
+15  01 41003 00 4200 77776  ; AB3 @PF-1
+16  44 10000 04 4040 00000  ; B4 ADD @B5,U->T4
+17  01 50400 00 0001 00025  ; LDR CODEWD
+20  01 45015 00 4000 00017  ; LRS @d15
+21  02 20100 07 4002 00000  ; R BAU @B1,U->T7
+22  46 42000 05 4000 00002  ; B6 SLN @2,U->T5
+23  01 40000 00 4400 00126  ; TSR *126
+24  04 10000 46 0002 00000  ; T4 ADD B1,U->B6
+25  01 43005 00 4000 00005  ; STX @5
+26  01 21700 00 0024 00000  ; MERGE CLA B2+B4
+27  01 03110 00 0050 00000  ; IF(POS)JMP B3+B5
+30  01 21742 65 0050 00000  ; CLA+42 B3+B5,B5-1
+31  45 05150 66 4001 77773  ; B5 IF(PNZ)TRA @MERGE,B6-1
+32  01 21742 64 0024 00000  ; LOOP1 CLA+42 B2+B4,B4-1
+33  44 05150 66 4001 77775  ; B4 IF(PNZ)TRA @LOOP1,B6-1
+34  01 40000 00 4001 00004  ; TSR @SAVE
+35  01 21742 64 0024 00000  ; CLA+42 B2+B4,B4-1
+36  44 05150 66 4001 77766  ; B4 IF(PNZ)TRA @MERGE,B6-1
+37  01 21742 65 0050 00000  ; LOOP2 CLA+42 B3+B5,B5-1
+40  45 05150 66 4001 77775  ; B5 IF(PNZ)TRA @LOOP2,B6-1
+41  05 01000 46 4400 00137  ; SAVE T5 TRA *137,U->B6
+42  01 43005 66 4500 77776  ; STX @*B6-1,B6-1
+43  01 42004 66 4000 00002  ; SLF @2,B6-1
+44  47 42000 40 4500 00000  ; PF SLN @*B6,U->CC
+45  02 20000 00 0000 00000  ; CODEWD OCT 022000000000000000 (control word skeleton nnnnn 0220 0000 fffff)

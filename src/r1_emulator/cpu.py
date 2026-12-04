@@ -17,10 +17,14 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from . import isa
 from .devices import Printer, TapePunch, TapeReader
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 from .word import (
     ADDR24_MASK,
     EXP_BITS,
@@ -120,6 +124,11 @@ class Machine:
     typewriter: list[str] = field(default_factory=list)
     steps: int = 0
     trace: list[str] | None = None
+    # Routines written in Python that stand in for R1 code not available
+    # (for example parts of the SPIREL system, see spirel.py).  When control
+    # reaches one of these addresses the function is called instead of
+    # fetching an order; it must leave CC where the routine would return.
+    native: dict[int, Callable[[Machine], None]] = field(default_factory=dict)
 
     # internal per-instruction state
     _pending_target: int | None = None
@@ -279,6 +288,13 @@ class Machine:
     def step(self) -> None:
         self.steps += 1
         self._repeat_exit = False
+        if (
+            self._pending_trap is None
+            and not self.repeat_active
+            and self.cc in self.native
+        ):
+            self.native[self.cc](self)
+            return
         if self._pending_trap is not None:
             self.i = TRAP_ORDER | self._pending_trap
             self._pending_trap = None
@@ -732,6 +748,19 @@ class Machine:
         dividend = (mu << MAG_BITS) | mr
         if ms == 0:
             self.turn_on(IL, IL_DIVCHK)
+            if floating and es != 0:
+                # INFERRED: dividing by an approximate zero (BMO XI-6) gives
+                # the largest quotient, as if every quotient bit came out 1,
+                # with the exponent formed as usual.  The SPIREL 2^x program
+                # (*236) relies on a huge quotient when its reduced argument
+                # is exactly zero, as for 2^0.25.
+                e = oc_to_int(eu, EXP_BITS) - oc_to_int(es, EXP_BITS) + 1
+                self.u = make_word(
+                    self._exp_field(e), self._signed(su ^ ss, MAG_MASK)
+                )
+                self.r = make_word(self._exp_field(e), self._signed(su, 0))
+                if e > 31:
+                    self.turn_on(IL, IL_EOV)
             return
         if floating and es != 0:
             # The remainder satisfies A = Q*B + R*2^-47 exactly, so R carries

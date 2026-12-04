@@ -1,0 +1,39 @@
+# SPIREL library program *213, ROOT FINDER.  Listing dated 9/8/63.
+# Source: sources/102726230.pdf ("Elementary Functions"), PDF pages 23
+# (back-translation, labels L<n> = relative address), 24 (back-translation
+# "PROGRAM 213", CC-relative addresses) and 25 ("213 PRINT" octal dump,
+# 35 words, and the same words as decimals).  Author not given.
+# Relocatable (CC-relative); word 1 is the first word of the block.
+# Secant method for f(x) = 0.  Called by TSR *213 with the first guess in
+# T7.  The calling sequence goes on with inline code that takes x in T7,
+# leaves f(x) in T6 and ends with TSR @PF; *213 exits to the word after
+# that TSR with the root in T7 (and the last correction in T5).
+1   07 20001 00 4001 00026  ; L1  T7 STO @L30          x0 -> X
+2   47 21601 00 0001 00007  ; PF RPA L12                 function address -> L12
+3   01 21700 00 0001 00022  ; CLA L26                    first step 0.01
+4   01 20001 00 4001 00024  ; STO @L31                   -> H
+5   01 40000 00 4200 00000  ; TSR @PF+Z                  f(x0)
+6   47 21601 00 0001 00015  ; PF RPA L24                 exit address -> L24
+7   06 20001 00 4001 00022  ; T6 STO @L32                f(x0) -> F
+10  01 21700 00 0001 00020  ; CLA L31
+11  01 10401 07 0001 00016  ; FAD+ L30,U->T7             X := X+H
+12  01 40000 00 4000 00000  ; L12 TSR @Z                 f(X) (address set by word 2)
+13  06 10500 07 0001 00016  ; T6 FSB L32,U->T7           f1-f0
+14  01 01010 00 4001 00016  ; IF(ZER)TRA @L33
+15  16 10600 00 0001 00013  ; -T6 FMP L31
+16  01 10700 00 0000 00007  ; FDV 7                      H := -f1*H/(f1-f0)
+17  01 20001 05 4001 00011  ; STO @L31,U->T5
+20  06 20001 00 4001 00011  ; T6 STO @L32                F := f1
+21  05 10401 07 0001 00006  ; T5 FAD+ L30,U->T7          X := X+H
+22  25 10700 00 2000 00007  ; |T5| FDV |7|               |H/X|
+23  01 10500 00 0001 00003  ; FSB L27                    - 2^-33
+24  01 05550 00 4000 00000  ; L24 IF(NNZ)TRA @Z          EXIT (address set by word 6)
+25  01 01000 00 4001 77763  ; TRA @L12
+26  77 00243 65 6050 75341  ; L26 OCT = 0.01
+27  74 00040 00 0000 00000  ; L27 OCT = 2^-33 (tolerance on |H/X|)
+30  00 00000 00 0000 00000  ; L30 X
+31  00 00000 00 0000 00000  ; L31 H
+32  00 00000 00 0000 00000  ; L32 F
+33  01 21700 05 0001 77774  ; L33 CLA L31,U->T5          f1 = f0: exit with X, H
+34  01 21700 07 0001 77772  ; CLA L30,U->T7
+35  01 01000 00 4401 77765  ; TRA @*L24                  to the exit

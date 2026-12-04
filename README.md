@@ -19,6 +19,7 @@ The emulator is built from the documents in the Computer History Museum's
 - Paper tape reader and punch, typewriter, line printer and the console LOAD switch.
 - `r1 disasm FILE` disassembles a transcribed listing; `r1 run FILE` runs it.
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
+- SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
 Magnetic tape and the analog orders are not done.
 `docs/isa.md` lists what was implemented from which page, and every point where the documents had to be interpreted.
@@ -34,6 +35,9 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 
 `tests/programs_test.py` runs them; all but one behave as their notes describe (the 1961 adder test is a known failure, see `docs/isa.md`).
 `uv run nox -s test -- -m slow` runs the two long runs as well.
+
+`programs/spirel-NNN-*.oct` are SPIREL library programs, numbered by their library number in octal.
+`tests/library_test.py` loads each one with `r1_emulator.spirel.Spirel`, calls it with `TSR *NNN` and checks the result against Python.
 
 `scripts/fetch_sources.sh` downloads the scans into `sources/`.
 
