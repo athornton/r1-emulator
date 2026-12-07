@@ -41,14 +41,14 @@ def _parse_line(line: str) -> list[Marker | TapeWord]:
             count = int(fields.pop()[1:], 8)
             if count < 1:
                 raise ValueError("a repeat count must be at least 1")
-        if len(fields) < 2:  # noqa: PLR2004 - the word and its tag
+        if len(fields) < 2:  # the word and its tag
             raise ValueError("a word line is 'W word tag [*count]'")
         tag = int(fields.pop(), 8)
-        if not 0 <= tag <= 3:  # noqa: PLR2004 - two tag bits
+        if not 0 <= tag <= 3:  # two tag bits
             raise ValueError(f"tag {tag} is not 0-3")
         digits = "".join(fields)
-        if len(digits) != 18:  # noqa: PLR2004 - a whole word, so a
-            # missing tag is not taken from the word's last group
+        # A whole word, so a missing tag is not taken from its last group.
+        if len(digits) != 18:
             raise ValueError("a word needs all 18 octal digits, then a tag")
         return [TapeWord(from_octal(digits), tag)] * count
     raise ValueError(f"unknown item {kind!r}: use M or W")
