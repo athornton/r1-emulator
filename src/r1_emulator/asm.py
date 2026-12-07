@@ -429,8 +429,22 @@ class _Assembler:
         )
 
     def _opcode_symbol(self, name: str) -> Symbol | None:
+        return self._op_symbol(name, combined=False)
+
+    def _op_symbol(self, name: str, *, combined: bool) -> Symbol | None:
+        """Return NAME's symbol if it may be an item of OPN, else None.
+
+        An item may be an opcode symbol, and in a combined OPN
+        (``SMZ,MTU+40``) any absolute symbol, whose value is ORed in: the
+        MT System programs name the tape unit with ``MTU EQU 300``, a
+        value for the OP2 field.
+        """
         sym = self.symbols.get(_key(name))
-        return sym if sym is not None and sym.opcode else None
+        if sym is None:
+            return None
+        if sym.opcode or (combined and not sym.relocatable):
+            return sym
+        return None
 
     def split(self, lineno: int, raw: str) -> _Line | None:
         text = raw.rstrip()
@@ -673,8 +687,9 @@ class _Assembler:
             code, at = self.conditional(line, text)
         else:
             code, at = 0, False
-            for item in text.split(","):
-                c, a = self.mnemonic(line, item)
+            items = text.split(",")
+            for item in items:
+                c, a = self.mnemonic(line, item, combined=len(items) > 1)
                 code |= c
                 at |= a
         if complement:
@@ -683,7 +698,10 @@ class _Assembler:
             code |= 4
         return code, at
 
-    def mnemonic(self, line: _Line, item: str) -> tuple[int, bool]:
+    def mnemonic(
+        self, line: _Line, item: str, *, combined: bool = False
+    ) -> tuple[int, bool]:
+        """Return the code of one item of OPN and whether it sets @."""
         m = re.fullmatch(r"([A-Z0-9]+)((?:->|→|\+[0-7]+)*)", item)
         if not m:
             raise AssemblyError(line.lineno, "OPN", f"cannot read {item!r}")
@@ -692,7 +710,7 @@ class _Assembler:
             code, at = _OPS[base]
         elif re.fullmatch(r"[0-7]{5}", base):
             code, at = int(base, 8), False
-        elif (sym := self._opcode_symbol(base)) is not None:
+        elif (sym := self._op_symbol(base, combined=combined)) is not None:
             code, at = sym.value, False
         else:
             raise AssemblyError(line.lineno, "OPN", f"unknown {base}")

@@ -173,6 +173,29 @@ def test_operation(op: str, code: str, im: str) -> None:
     assert octal[12] == im
 
 
+@pytest.mark.parametrize(
+    ("op", "code"),
+    [
+        ("SMZ,MTU+40", "66340"),
+        ("SMZ,MTU", "66300"),
+        ("MTU,SMZ,BCK", "66340"),
+        ("SMZ,BCK,MTU", "66340"),
+        ("RDZ,MTU", "65300"),
+    ],
+)
+def test_op_combined_with_equ_symbol(op: str, code: str) -> None:
+    # The MT System programs name the tape unit with MTU EQU 300.
+    octal = one(f"MTU EQU 300\n {op} @377")
+    assert octal[3:8] == code
+
+
+def test_op_symbol_must_be_combined_and_absolute() -> None:
+    with pytest.raises(AssemblyError, match="unknown MTU"):
+        one("MTU EQU 300\n MTU @377")
+    with pytest.raises(AssemblyError, match="unknown L"):
+        assemble(" ORG\nL    CLA  5\n     SMZ,L  @377\n END\n")
+
+
 def test_tag() -> None:
     prog = assemble(" ORG 100\n CLA 5 TG2\n END\n")
     assert prog.tags == {0o100: 2}
