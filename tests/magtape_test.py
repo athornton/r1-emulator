@@ -5,6 +5,7 @@ from __future__ import annotations
 from r1_emulator.asm import assemble
 from r1_emulator.cpu import FT, IL, IL_TAPE_ERROR, TT, Halt, Machine
 from r1_emulator.devices import MagTape, Marker, TapeWord
+from r1_emulator.word import WORD_BITS
 
 
 def test_write_then_read_forward() -> None:
@@ -172,6 +173,19 @@ def test_search_not_found_hangs() -> None:
 def test_no_tape_hangs() -> None:
     m = run_asm(" RD2 @1\n", tapes={})
     assert m.halt is Halt.HANG
+
+
+def test_momentary_forward_ignores_unit() -> None:
+    # BMO p.47: for momentary forward (66302) "OP2 is ignored", so it works
+    # even with no tape mounted.
+    prog = assemble(" ORG 100\n SM3\n HTR\n END\n")
+    m = Machine()
+    for addr, w in prog.words.items():
+        m.mem[addr] = w
+    m.mem[0o100] |= 2 << (WORD_BITS - 21)  # OP4 = 2: SM3 becomes 66302
+    m.start(0o100)
+    m.run(100)
+    assert m.halt is Halt.HTR
 
 
 def test_not_write_hangs() -> None:

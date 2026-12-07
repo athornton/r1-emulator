@@ -197,11 +197,15 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
 19. **Replace orders keep the rest of the word (AL68 p.8; mechanism
    INFERRED).** RPA (21601) and RPE, RPM, RPL, RPR and RPI replace only the
    named part of the word at M, here the address part (last 15 bits) for
-   RPA, and leave the rest of that word. U is not changed. CALL's WRITE entry
-   (57703, `21600-> -@SAP2`) needs this, so that MAIN's `TRA @*SAP2` return
-   works. The code's gate is class 2 with a part-word mask, store option 1
-   (to M) and the immediate bit, so a hand-written bring order with an
-   immediate bit and a store to M would be caught too; no program does that.
+   RPA, and leave the rest of that word. Without the immediate bit, RPA is
+   BNA then store to M: it replaces the address part and leaves U holding
+   the new word. With the immediate bit (the MT System only) the emulator
+   replaces the part at M and leaves U unchanged (**INFERRED**). CALL's
+   WRITE entry (57703, `21600-> -@SAP2`) needs this, so that MAIN's
+   `TRA @*SAP2` return works. The code's gate is class 2 with a part-word
+   mask, store option 1 (to M) and the immediate bit, so a hand-written
+   bring order with an immediate bit and a store to M would be caught too;
+   no program does that.
    RWT's "keep M's tag" is still not modelled.
 20. **Open: saved B registers at 40000 or more.** CALL's SAVE stores B1-B6,
    PF and P2 with `Bi STO @SABi`, sign-extended (BMO VII-5), and MAIN's RESTOR

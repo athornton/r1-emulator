@@ -88,6 +88,11 @@ def at_halt(m: Machine, address: int) -> bool:
     return m.halt is Halt.HTR and m.cc == address + 1
 
 
+def tape_word(item: Marker | TapeWord) -> TapeWord:
+    assert isinstance(item, TapeWord)
+    return item
+
+
 @functools.cache
 def _marked(blocks: int) -> tuple[Machine, MagTape, dict[int, TapeWord]]:
     m = Machine()
@@ -198,7 +203,7 @@ def test_mark_layout() -> None:
         main = [system[a] for a in range(0o57400, 0o57700)]
         main[BLKNO - 0o57400] = TapeWord(n)
         for a in (NEXBLK, CHECK, NEXEND):  # MAIN's working words
-            main[a - 0o57400] = block[1 + a - 0o57400]
+            main[a - 0o57400] = tape_word(block[1 + a - 0o57400])
         call = [system[a] for a in range(0o57700, 0o57770)]
         assert block[:SYSTEM_ITEMS] == [
             Marker(0o201),
@@ -214,7 +219,7 @@ def test_mark_layout() -> None:
             want = [TapeWord(*expected_memory(a)) for a in range(lo, hi + 1)]
             if lo == 0o10:  # the save area holds MARK's registers
                 for a in SAVE_AREA:
-                    want[a - lo] = data[a - lo]
+                    want[a - lo] = tape_word(data[a - lo])
             if hi == 0o57377:  # MARK itself, and the words above it
                 for a in range(0o57300, 0o57400):
                     want[a - lo] = system[a]
@@ -226,13 +231,13 @@ def test_mark_layout() -> None:
         assert k == BLOCK_ITEMS
     # The save area on tape: the registers at MARK time, SAP2 = 23, SU = 0.
     save = tape.items[SYSTEM_ITEMS + 1 - 0o10 :]
-    assert save[0o40].word == int_to_word(0o1111)  # R
-    assert [save[a].word for a in range(0o41, 0o47)] == B_REGISTERS
-    assert [save[a].word for a in (0o60, 0o61, 0o62)] == [
+    assert tape_word(save[0o40]).word == int_to_word(0o1111)  # R
+    assert [tape_word(save[a]).word for a in range(0o41, 0o47)] == B_REGISTERS
+    assert [tape_word(save[a]).word for a in (0o60, 0o61, 0o62)] == [
         int_to_word(n) for n in (4, 5, 6)
     ]
-    assert save[0o57].word == SPIREL_ENTRY
-    assert save[0o65].word == 0
+    assert tape_word(save[0o57]).word == SPIREL_ENTRY
+    assert tape_word(save[0o65]).word == 0
 
 
 # --- CALL and MAIN ----------------------------------------------------------
@@ -337,7 +342,10 @@ def test_boot_finds_call() -> None:
     m.load_paper_tape()
     m.run(STEPS)
     assert at_read_arrow(m, 2)
-    call = [item.word for item in tape.items[BLOCK_ITEMS + 0o302 :][:0o70]]
+    call = [
+        tape_word(item).word
+        for item in tape.items[BLOCK_ITEMS + 0o302 :][:0o70]
+    ]
     assert [m.mem[a] for a in range(0o57700, 0o57770)] == call
 
 

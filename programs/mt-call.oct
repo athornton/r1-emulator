@@ -3,7 +3,8 @@
 # 43; the source (mt-call.ap1) is on pages 41-42 and the symbol table on
 # page 44.  ORG 57700, 49 words.  Entry points: 57700 READ, 57701 WRITE
 # (enter by TSR).  It reads MAIN (300 words at 57400) from tape unit 2,
-# retrying 5 times, then jumps to MAIN's READIN (57677) or WRTIN (57676).
+# retrying: after 7 failed reads it searches back one more 201 marker and
+# tries again, and never gives up; then it jumps to MAIN's READIN (57677) or WRTIN (57676).
 # Self-loaded, it stops at the HTR Z at 57760.  See mt-call.md.
 #
 # The octal was typed from the scan independently of the source; the

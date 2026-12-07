@@ -117,11 +117,11 @@ not meaningful from there.
 Test runs (not in the test suite) put a 201 marker and 300 words on unit 2
 and entered CALL at 57700 with PF = 23:
 
-- `TRA @*P2` at the end of SAVE goes to 0, not 57712. The emulator reads
-  the special register P2 sign-extended to a full word
-  (`short_to_word`), so P2 = 57712 reads as 777777777777757712, and as an
-  indirect word that has IA = 1 and every BM bit set. With P2 read as its
-  15 bits, CALL read MAIN into 57400-57677 and went to READIN (57677).
-  This needs fixing in the CPU before CALL can run end to end.
+- Before d402a36, `TRA @*P2` at the end of SAVE went to 0, not 57712. The
+  emulator read the special register P2 sign-extended to a full word, so
+  P2 = 57712 read as 777777777777757712, and as an indirect word that has
+  IA = 1 and every BM bit set. The CPU now uses a special register's plain
+  15 bits in an indirect address (`docs/isa.md` item 18), and CALL runs end
+  to end in `tests/mt_system_test.py`.
 - With IL7 forced on for the first n reads, CALL tried 7 reads (B3 = 0-6)
   before the extra backward search, as described above.

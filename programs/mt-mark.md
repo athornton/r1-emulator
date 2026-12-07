@@ -138,8 +138,7 @@ same. The four-time repeat is the emulator's reading of `SB2,ERM` with
 B2-1 counting down to zero; the hardware may differ by one.
 
 The sub-block address ranges agree with the drawing and with MAIN's own
-code (both start with NEXEND = BLKLEN-1 = 7777). The table in
-`mt-main.md` that gives 10-10007, 10010-20007, ... is wrong.
+code (both start with NEXEND = BLKLEN-1 = 7777).
 
 In the emulator a full 40-block tape is 787168 items (decimal): 32
 blocks of 24599 = 3 markers (201, 377, n) and 192 + 56 words for the

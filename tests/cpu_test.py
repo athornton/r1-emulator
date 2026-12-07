@@ -214,8 +214,8 @@ def test_fetch_from_special_register_is_still_sign_extended() -> None:
 
 
 def test_replace_address_keeps_rest_of_word() -> None:
-    # AL68 p.8: RPA (21601, assembled with the immediate bit) -- "Address
-    # portion of (U) replaces address portion of word at location M".
+    # AL68 p.8: RPA -- "Address portion of (U) replaces address portion
+    # of word at location M".  This test uses the MT System's immediate form.
     # CALL's WRITE entry (MT System, 1968, 57703) puts its return address
     # into SAP2 with "21600-> -@SAP2".
     m = Machine()

@@ -825,10 +825,14 @@ class Machine:
         double = bool(f.op4 & 4)
         if mask and option == 1 and f.im & 4:
             # The "replace" orders RPE, RPM, RPL, RPR, RPA, RPI (AL68
-            # p.8), assembled with the immediate bit: the selected part of
-            # (U) replaces that part of the word at M, the rest of which
-            # is kept.  The MT System's CALL (57703) and MAIN (57477,
-            # 57501, 57646) use RPA.  INFERRED for how the hardware did it.
+            # p.8), in the immediate forms the MT System hand-codes
+            # (`21600-> -@SAP2` at CALL 57703; `21601 -@NEXBLK/-@NEXEND`
+            # at MAIN 57477, 57501, 57646): the selected part of (U)
+            # replaces that part of the word at M, the rest of which is
+            # kept.  Ordinary RPA (21601, IM 0, as in the SPIREL listings,
+            # e.g. programs/spirel-226-sort.oct:18) already replaces via
+            # the bring-then-store path.  INFERRED for how the hardware
+            # did it.
             kept = self.read(self.m) & mask
             self.write(self.m, (self.u & ~mask) | kept, self.atr)
             return
@@ -1042,7 +1046,7 @@ class Machine:
             self._mag_tape(f)
         else:
             self.halt = Halt.UNIMPLEMENTED
-            self.halt_detail = f"magnetic tape order {f.op:05o}"
+            self.halt_detail = f"class 6 order {f.op:05o}"
             raise _AbortError
 
     def mount_mag_tape(self, unit: int, tape: MagTape) -> None:
@@ -1050,6 +1054,8 @@ class Machine:
 
     def _mag_tape(self, f: isa.Fields) -> None:
         """Write (OP1 4), read (5) and search/rewind (6) on tape unit OP2."""
+        if f.op1 == 6 and f.op4 & 2 and not f.op4 & 1:
+            return  # momentary forward: BMO p.47 says OP2 is ignored
         unit = f.op2 & 3
         tape = self.mag_tapes.get(unit)
         if tape is None:
@@ -1059,8 +1065,6 @@ class Machine:
             if f.op1 == 6:
                 if f.op4 & 1:
                     tape.rewind()
-                elif f.op4 & 2:
-                    pass  # momentary forward: no effect on an in-memory tape
                 else:
                     marker = self.s & 0o377
                     if not tape.search(marker, backward=backward):
