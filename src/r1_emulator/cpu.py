@@ -412,6 +412,16 @@ class Machine:
             value ^= MANT_MASK
         return value
 
+    def _indirect_word(self, addr: int) -> int:
+        """Return the 24 address bits of an indirect word.  A special register
+        gives its plain 15 bits, not the sign-extended word an ordinary
+        fetch sees: the MT System's ``TRA @*P2`` returns (1968) need this
+        for P2 >= 40000.  INFERRED.
+        """
+        if addr >= SPECIAL_BASE:
+            return self.special[addr - SPECIAL_BASE]
+        return self.read(addr) & ADDR24_MASK
+
     def _resolve(self, ia: int, bm: int, m: int) -> int:
         """Field 4 address formation (BMO VII-5)."""
         for _ in range(100_000):
@@ -420,7 +430,7 @@ class Machine:
                     m = oc_add(m, self.b[reg], SHORT_BITS)
             if not ia:
                 return m
-            ind = self.read(m) & ADDR24_MASK
+            ind = self._indirect_word(m)
             ia, bm, m = ind >> 23, (ind >> 15) & 0o377, ind & SHORT_MASK
         self.halt = Halt.INDIRECT_LOOP
         raise _AbortError
@@ -442,7 +452,7 @@ class Machine:
             self.i = (self.i & ~SHORT_MASK) | m
             if not ia:
                 break
-            ind = self.read(m) & ADDR24_MASK
+            ind = self._indirect_word(m)
             self.i = (self.i & ~ADDR24_MASK) | ind
             ia, bm, m = ind >> 23, (ind >> 15) & 0o377, ind & SHORT_MASK
         else:
