@@ -20,9 +20,10 @@ The emulator is built from the documents in the Computer History Museum's
 - `r1 disasm FILE` disassembles a transcribed listing; `r1 run FILE` runs it.
 - `r1 asm FILE` assembles AP1, the R1 assembly language of 1966, into a listing. It reproduces 25 transcribed listings word for word.
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
+- Magnetic tape: the write, read, search and rewind orders on four in-memory tape units, and the Rice Magnetic Tape System of 1966–68 (BOOT, CALL, MAIN, MARK) running on them.
 - SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
-Magnetic tape and the analog orders are not done.
+The analog orders are not done.
 `docs/isa.md` lists what was implemented from which page, and every point where the documents had to be interpreted.
 
 ```sh
@@ -44,6 +45,9 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 `programs/*.ap1` are AP1 sources: for listings that show their source lines, the source as transcribed, which `tests/asm_test.py` reassembles and compares with the `.oct` word for word.
 `programs/spirel-237-log2.ap1` (log2 x) survives only as source and is assembled when it is tested.
 `programs/spirel-154-stex.ap1` is STEX, SPIREL's dynamic storage allocator, from the coding example in the *Assembly Language* manual; it is tested allocating, freeing and reorganizing storage.
+
+`programs/mt-*.ap1` and `programs/mt-*.oct` are the Magnetic Tape System (BOOT, CALL, MAIN and MARK) from the 1966–68 listing; each `.ap1` reassembles to its `.oct`.
+`tests/mt_system_test.py` self-loads them, marks a tape, and does programmed and manual writes and reads on it. `tests/magtape_test.py` tests the tape orders themselves.
 
 `scripts/fetch_sources.sh` downloads the scans into `sources/`.
 

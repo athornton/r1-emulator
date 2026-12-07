@@ -311,7 +311,8 @@ def test_manual_read_arrow_halt() -> None:
     reason="CALL's SAVE stores B4 widened (bits 7-39 = bit 40, BMO VII-5) "
     "and MAIN's RESTOR loads it with SB4 @*SAB4; for B4 >= 40000 the "
     "stored word has IA and every BM bit set, so the indirect goes astray. "
-    "Needs a ruling (see task-6-report.md).",
+    "Open question 20 in docs/isa.md: no source says how the hardware "
+    "avoided this.",
 )
 def test_programmed_write_keeps_b_register_above_40000() -> None:
     m, _tape = in_spirel()

@@ -1,6 +1,6 @@
 # Magnetic tape: design
 
-Date: 2026-12-06. Status: draft for review.
+Date: 2026-12-06. Status: implemented.
 
 ## Intent
 
@@ -205,3 +205,21 @@ shared EQUs (CALL's `MAIN`, `MAINLN`, `READIN`, `WRITIN`; MAIN's `CONTRL`,
 - Whether `r1 run` gains a way to mount tapes (not required).
 - Assembler changes if the listings use syntax `asm.py` does not handle yet
   (for example `SMZ,MTU,BCK`, which ORs operation names).
+
+## As built
+
+The design held except for these points, found when the MT System ran:
+
+- Tests use tape unit 2. The transcribed programs are the unit-2 copies; the
+  unit-3 CALL in the listing is incomplete.
+- MAIN is self-loaded before CALL.
+- MARK writes no 370 marker and four 330 markers per sub-block, unlike the
+  1967 drawing (`programs/mt-mark.md`).
+- Two CPU changes were needed beyond the tape orders: indirect addresses
+  fetched from a special register give their plain 15 bits, and RPA and the
+  other replace orders replace only the named part of the word at M. Both are
+  in `docs/isa.md` as INFERRED.
+- One question stays open: B registers of 40000 or more saved by CALL's SAVE
+  (`docs/isa.md`, open question 20; strict xfail in `tests/mt_system_test.py`).
+- The assembler accepts EQU symbols in combined operation names (`SMZ,MTU,BCK`)
+  and `OCT Z`.
