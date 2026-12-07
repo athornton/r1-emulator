@@ -93,9 +93,13 @@ def lint(session: nox.Session) -> None:
 
 @session(uv_groups=["dev"])
 def test(session: nox.Session) -> None:
-    """Run the test suite."""
+    """Run the test suite, spread over all CPUs (pytest-xdist)."""
     session.run(
         "pytest",
+        "-n",
+        "auto",
+        "--dist",
+        "worksteal",
         "--cov=r1_emulator",
         "--cov-branch",
         "--cov-report=",

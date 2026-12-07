@@ -103,6 +103,15 @@ To run them as well:
 
    uv run nox -s test -- -m slow
 
+The ``test`` session spreads the tests over all CPUs with pytest-xdist_.
+To run them in one process (for example to debug with ``pdb``), add ``-n 0``:
+
+.. prompt:: bash
+
+   uv run nox -s test -- -n 0 tests/cpu_test.py
+
+.. _pytest-xdist: https://pytest-xdist.readthedocs.io/
+
 .. _dev-build-docs:
 
 Building documentation

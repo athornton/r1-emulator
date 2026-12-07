@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
-from . import asm, isa, octfile
+from . import asm, isa, octfile, tapefile
 from .cpu import Machine
-from .devices import self_loading_tape
+from .devices import MagTape, self_loading_tape
 from .era import Era
 from .word import to_octal
 
@@ -67,6 +68,32 @@ def disasm(path: str) -> int:
     return 0
 
 
+class TapeMount(NamedTuple):
+    """A ``--mag-tape UNIT=PATH[:ro]`` option."""
+
+    unit: int
+    path: Path
+    read_only: bool
+
+
+def parse_mag_tape(spec: str) -> TapeMount:
+    """Parse ``UNIT=PATH`` or ``UNIT=PATH:ro`` (units 0-3).
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If the unit is not 0-3 or the path is missing.
+    """
+    unit_text, sep, path_text = spec.partition("=")
+    read_only = path_text.endswith(":ro")
+    if read_only:
+        path_text = path_text[: -len(":ro")]
+    if not sep or unit_text not in {"0", "1", "2", "3"} or not path_text:
+        msg = f"{spec!r}: use UNIT=PATH or UNIT=PATH:ro, with UNIT 0-3"
+        raise argparse.ArgumentTypeError(msg)
+    return TapeMount(int(unit_text), Path(path_text), read_only)
+
+
 def run(
     path: str,
     start: int | None,
@@ -74,6 +101,7 @@ def run(
     *,
     trace: bool,
     era: Era | None = None,
+    mag_tapes: list[TapeMount] | None = None,
 ) -> int:
     """Load a listing, run it, and print the final state and output.
 
@@ -92,6 +120,9 @@ def run(
     era
         Era whose machine to emulate (see `r1_emulator.era.Era`); `None`
         for the most compatible superset.
+    mag_tapes
+        Tape files to mount. A missing file mounts a blank tape. After the
+        run each tape not mounted read-only is written back to its file.
 
     Returns
     -------
@@ -100,6 +131,11 @@ def run(
     """
     words = octfile.load(path)
     m = Machine(era=era)
+    mounts = mag_tapes or []
+    for mount in mounts:
+        tape = tapefile.load(mount.path) if mount.path.exists() else MagTape()
+        tape.not_write = mount.read_only
+        m.mount_mag_tape(mount.unit, tape)
     if trace:
         m.trace = []
     if start is None:
@@ -111,6 +147,9 @@ def run(
             m.mem[addr] = word
         m.start(start)
     halt = m.run(steps)
+    for mount in mounts:
+        if not mount.read_only:
+            tapefile.save(m.mag_tapes[mount.unit], mount.path)
     if m.trace:
         print("\n".join(m.trace))
     print(f"halted: {halt.value} {m.halt_detail}".rstrip())
@@ -165,17 +204,31 @@ def main(argv: list[str] | None = None) -> int:
         + ", ".join(str(int(e)) for e in Era)
         + "; default is the most compatible superset",
     )
+    r.add_argument(
+        "--mag-tape",
+        type=parse_mag_tape,
+        action="append",
+        default=[],
+        metavar="UNIT=PATH[:ro]",
+        help="mount a tape file (.r1tape) on unit 0-3; repeatable. A "
+        "missing file is a blank tape; the tape is saved back after the "
+        "run unless :ro (NOT WRITE)",
+    )
     args = p.parse_args(argv)
     if args.cmd == "asm":
         return assemble(args.file, args.output, symbols=args.symbols)
     if args.cmd == "disasm":
         return disasm(args.file)
+    units = [mount.unit for mount in args.mag_tape]
+    if len(units) != len(set(units)):
+        p.error("--mag-tape: each unit can be mounted once")
     return run(
         args.file,
         args.start,
         args.steps,
         trace=args.trace,
         era=None if args.era is None else Era(args.era),
+        mag_tapes=args.mag_tape,
     )
 
 

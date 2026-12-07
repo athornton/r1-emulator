@@ -72,7 +72,7 @@ class Marker:
 
 @dataclass(frozen=True)
 class TapeWord:
-    """A 42-bit word with its tag bits, as written on tape."""
+    """A 54-bit word with its tag bits, as written on tape."""
 
     word: int
     tag: int = 0
