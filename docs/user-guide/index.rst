@@ -15,6 +15,34 @@ Run a transcribed listing with the :command:`r1` command:
 ``--era YEAR`` emulates the machine as it was in that year, one of 1961, 1962, 1963, 1966 and 1968 (``--era 1961`` for the 1961 hardware tests); without it the machine is the most compatible superset (see "Machine era" in :doc:`/isa`).
 See :doc:`/isa` for the machine as emulated and :doc:`/transcribing` for the listing format.
 
+Magnetic tape files
+===================
+
+``--mag-tape UNIT=PATH`` mounts a tape file on unit 0-3; give it once per unit.
+A file that does not exist is a blank tape.
+After the run the tape is written back to its file, so a tape marked in one run can be read in the next.
+``UNIT=PATH:ro`` mounts the tape NOT WRITE (write-protected) and never writes it back.
+
+.. code-block:: sh
+
+   r1 run myprog.oct --mag-tape 2=systems.r1tape
+   r1 run other.oct --mag-tape 2=systems.r1tape:ro --mag-tape 3=scratch.r1tape
+
+A tape file (``.r1tape``) is plain text, one item per line, front of the tape first.
+``M`` lines are markers (octal 0-377) and ``W`` lines are words in the listing's digit groups followed by the word's tag (0-3).
+A ``*n`` after a word repeats it ``n`` (octal) times, which keeps a freshly marked tape small.
+``#`` starts a comment line and ``;`` a trailing comment.
+
+.. code-block:: text
+
+   # r1 magnetic tape
+   M 201
+   W 00 60001 00 4001 00003 0
+   W 00 00000 00 0000 00000 0 *7777
+
+The head position is not kept: a mounted tape starts at the load point.
+In Python, ``r1_emulator.tapefile`` reads and writes these files (``load``, ``save``, ``parse``, ``dumps``).
+
 Assembling
 ==========
 
