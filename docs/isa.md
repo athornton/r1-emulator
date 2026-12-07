@@ -257,7 +257,15 @@ where eras conflict it follows BMO. The rules are in
 | Memory to 17777 (8K) | before 1966 | Iliffe 2017 |
 | Memory to 57777 (24K) | from 1966 | Iliffe 2017; SPIREL 1967-68 |
 
-- An address beyond the era's memory hangs the machine (`Halt.HANG`).
+- Before 1962 the immediate rule covers every class 5 order with the
+  immediate bit, the AL68 load orders (OP2 4-5) included.
+- The swap moves addresses only. Orders that name a register directly
+  (`set_cc` saving CC in P2, the X increment, class 4 OP1=3 by OP4
+  number) are unchanged, and `--trace` disassembly still names 77774 P2
+  and 77777 FT.
+- An address beyond the era's memory hangs the machine (`Halt.HANG`). Tape
+  orders check the whole block first: a write hangs before the tape moves,
+  a read after it moves but before anything is stored.
   **INFERRED**: no source says what an 8K R1 did with a larger address.
 - The orders AL68 lists as added after 1962 are not dated individually, so
   they exist in every era.

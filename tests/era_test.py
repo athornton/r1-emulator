@@ -2,7 +2,8 @@
 
 import pytest
 
-from r1_emulator.cpu import Halt, Machine
+from r1_emulator.cpu import TT, Halt, Machine
+from r1_emulator.devices import MagTape
 from r1_emulator.era import Era
 from r1_emulator.word import from_octal
 
@@ -20,7 +21,7 @@ from r1_emulator.word import from_octal
     ],
 )
 def test_era_rules(
-    year: int | None, old_1961: bool, top: int, tape: bool  # noqa: FBT001
+    *, year: int | None, old_1961: bool, top: int, tape: bool
 ) -> None:
     era = Era(year)
     assert era.x_p2_swapped is old_1961
@@ -83,3 +84,65 @@ def test_tape_orders_before_1963_unimplemented() -> None:
     m.start(0o10)
     assert m.run(5) is Halt.UNIMPLEMENTED
     assert m.halt_detail == "class 6 order 66201"
+
+
+def test_native_stand_in_hang_stays_in_run() -> None:
+    m = Machine(era=1964)
+
+    def poke(machine: Machine) -> None:
+        machine.write(0o30000, 1)
+
+    m.native[0o100] = poke
+    m.start(0o100)
+    assert m.run(5) is Halt.HANG
+    assert m.halt_detail.startswith("no memory at 30000")
+
+
+def test_changing_era_after_construction() -> None:
+    m = Machine()
+    m.era = 1961
+    assert m.rules == Era(1961)
+
+
+def test_1961_tag_at_77777_is_fetched() -> None:
+    m = Machine(era=1961)
+    m.write(0o77777, from_octal("01 00000 00 4000 00000"), tag=2)
+    m.start(0o77777)
+    m.step()
+    assert m.ctr == 2
+
+
+@pytest.mark.parametrize(("year", "counted"), [(None, 4), (1961, 5)])
+def test_indirect_through_77774(year: int | None, counted: int) -> None:
+    # HTR @*77774: S gets (300) through P2 (BMO) or X (1961).
+    m = Machine(era=year)
+    m.special[counted] = 0o300
+    m.mem[0o300] = 0o1234
+    m.mem[0o10] = from_octal("01 00000 00 0400 77774")
+    m.start(0o10)
+    assert m.run(5) is Halt.HTR
+    assert m.s == 0o1234
+
+
+@pytest.mark.parametrize(("year", "result"), [(None, 0o242), (1961, 7)])
+def test_class5_immediate(year: int | None, result: int) -> None:
+    # ORU-> @242 (adder test word 13): U |= S, then store U at 242.
+    m = Machine(era=year)
+    m.mem[0o242] = 7
+    m.mem[0o10] = from_octal("01 50011 00 4000 00242")
+    m.mem[0o11] = from_octal("01 00000 00 4000 00000")
+    m.start(0o10)
+    assert m.run(5) is Halt.HTR
+    assert m.mem[0o242] == result
+
+
+def test_tape_write_beyond_memory_hangs_before_moving() -> None:
+    m = Machine(era=1964)
+    tape = MagTape()
+    m.mount_mag_tape(2, tape)
+    m.set_lights(TT, 0o17776)
+    m.mem[0o10] = from_octal("00 64200 00 4000 00004")  # WD2 @4: 4 words
+    m.start(0o10)
+    assert m.run(5) is Halt.HANG
+    assert m.halt_detail.startswith("no memory at 20000")
+    assert tape.items == []

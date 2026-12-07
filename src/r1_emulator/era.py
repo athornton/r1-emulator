@@ -58,7 +58,7 @@ class Era:
         """77777 is an ordinary memory word, not the 15-bit FT register.
 
         Before 1962: 1961 A-gating test 20 stores a full order at 77777 and
-        obeys it from there. FT came with the magnetic tape orders.
+        obeys it from there. BMO (1962) has FT there.
         """
         return self._before(BMO_YEAR)
 

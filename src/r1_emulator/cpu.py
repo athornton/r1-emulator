@@ -137,7 +137,6 @@ class Machine:
     # The machine as it was in this year (see era.py); None is the most
     # compatible superset.
     era: int | None = None
-    rules: Era = field(init=False, default=Era())
     # Routines written in Python that stand in for R1 code not available
     # (for example parts of the SPIREL system, see spirel.py).  When control
     # reaches one of these addresses the function is called instead of
@@ -151,9 +150,14 @@ class Machine:
     _s_from_memory_tag: int | None = None
     _orig_i: int = 0
     _next_from_u: bool = False
+    _rules: Era = field(default_factory=Era)
 
-    def __post_init__(self) -> None:
-        self.rules = Era(self.era)
+    @property
+    def rules(self) -> Era:
+        """The rules of `era` (see era.py), kept in step if it changes."""
+        if self._rules.year != self.era:
+            self._rules = Era(self.era)
+        return self._rules
 
     # ------------------------------------------------------------ registers
 
@@ -242,7 +246,11 @@ class Machine:
             )
 
     def read(self, addr: int) -> int:
-        """Read a location without tag side effects."""
+        """Read a location without tag side effects.
+
+        An address the era's machine has no memory for hangs it: `halt`
+        becomes HANG and the order is abandoned.
+        """
         addr &= SHORT_MASK
         if addr < 8:
             return 0 if addr == 0 else self.a[addr]
@@ -344,7 +352,8 @@ class Machine:
             and not self.repeat_active
             and self.cc in self.native
         ):
-            self.native[self.cc](self)
+            with contextlib.suppress(_AbortError):
+                self.native[self.cc](self)
             return
         if self._pending_trap is not None:
             self.i = TRAP_ORDER | self._pending_trap
@@ -937,6 +946,8 @@ class Machine:
         elif f.op1 == 3:
             if f.op4 < 4:
                 self._hang("class 4 OP1=3 with OP4<4")
+            # OP4 numbers the register, not its address, so the 1961
+            # X/P2 address swap (era.py) does not apply here.
             self.special[f.op4] = m
         elif f.op1 == 4:
             n, reverse = self._shift_count()
@@ -1137,6 +1148,8 @@ class Machine:
         n = self.m
         tt = self.lights(TT)
         first = (tt - n + 1) & SHORT_MASK if backward else tt
+        for k in range(n):  # hang before the tape moves
+            self._check_memory((first + k) & SHORT_MASK)
         tape.write_words(
             [
                 TapeWord(
@@ -1160,6 +1173,8 @@ class Machine:
         ft = self.lights(FT)
         k = len(got)
         first = (ft - k + 1) & SHORT_MASK if backward else ft
+        for j in range(k):  # store nothing if any address is missing
+            self._check_memory((first + j) & SHORT_MASK)
         for j, item in enumerate(got):
             self.write((first + j) & SHORT_MASK, item.word, item.tag)
         self.set_lights(FT, ft - k if backward else ft + k)

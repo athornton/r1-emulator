@@ -93,9 +93,13 @@ def test_a_gating_20_needs_1961_machine() -> None:
     ("n", "era", "counted"),
     [
         (36, 1961, X),
+        (37, 1961, X),
         (38, 1961, P2),
+        (39, 1961, P2),
         (36, None, P2),
+        (37, None, P2),
         (38, None, X),
+        (39, None, X),
     ],
 )
 def test_a_gating_counts_x_and_p2(
