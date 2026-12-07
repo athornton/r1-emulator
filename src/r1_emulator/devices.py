@@ -93,7 +93,7 @@ class MagTape:
     def rewind(self) -> None:
         self.position = 0
 
-    def _write(self, new: list[Marker | TapeWord], backward: bool) -> None:
+    def _write(self, new: list[Marker | TapeWord], *, backward: bool) -> None:
         n = len(new)
         if backward:
             if self.position - n < 0:
@@ -105,10 +105,10 @@ class MagTape:
             self.position += n
 
     def write_words(self, words: list[TapeWord], *, backward: bool) -> None:
-        self._write(list(words), backward)
+        self._write(list(words), backward=backward)
 
     def write_marker(self, value: int, *, backward: bool) -> None:
-        self._write([Marker(value & 0o377)], backward)
+        self._write([Marker(value & 0o377)], backward=backward)
 
     def read_words(
         self, n: int, *, backward: bool, through_markers: bool = False
