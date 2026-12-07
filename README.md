@@ -18,7 +18,7 @@ The emulator is built from the documents in the Computer History Museum's
 - The CPU core: instruction classes 0–5, repeat mode, traps, tags and T-flags.
 - Paper tape reader and punch, typewriter, line printer and the console LOAD switch.
 - `r1 disasm FILE` disassembles a transcribed listing; `r1 run FILE` runs it.
-- `r1 run --era YEAR` emulates the machine as it was in that year (for example 1961, before BMO); the default is the most compatible superset.
+- `r1 run --era YEAR` emulates the machine as it was in that year (1961, 1962, 1963, 1966 or 1968); the default is the most compatible superset.
 - `r1 asm FILE` assembles AP1, the R1 assembly language of 1966, into a listing. It reproduces 25 transcribed listings word for word.
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
 - Magnetic tape: the write, read, search and rewind orders on four in-memory tape units, and the Rice Magnetic Tape System of 1966–68 (BOOT, CALL, MAIN, MARK) running on them.

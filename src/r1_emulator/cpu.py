@@ -28,7 +28,7 @@ from .devices import (
     TapeReader,
     TapeWord,
 )
-from .era import Era
+from .era import Era, EraRules
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -134,9 +134,9 @@ class Machine:
     typewriter: list[str] = field(default_factory=list)
     steps: int = 0
     trace: list[str] | None = None
-    # The machine as it was in this year (see era.py); None is the most
-    # compatible superset.
-    era: int | None = None
+    # The machine as it was in this era (see era.py); None is the most
+    # compatible superset.  A plain year is accepted if it is an Era.
+    era: Era | None = None
     # Routines written in Python that stand in for R1 code not available
     # (for example parts of the SPIREL system, see spirel.py).  When control
     # reaches one of these addresses the function is called instead of
@@ -150,13 +150,17 @@ class Machine:
     _s_from_memory_tag: int | None = None
     _orig_i: int = 0
     _next_from_u: bool = False
-    _rules: Era = field(default_factory=Era)
+    _rules: EraRules = field(default_factory=EraRules)
+
+    def __post_init__(self) -> None:
+        if self.era is not None:
+            self.era = Era(self.era)  # ValueError for a year with no era
 
     @property
-    def rules(self) -> Era:
+    def rules(self) -> EraRules:
         """The rules of `era` (see era.py), kept in step if it changes."""
-        if self._rules.year != self.era:
-            self._rules = Era(self.era)
+        if self._rules.era != self.era:
+            self._rules = EraRules(None if self.era is None else Era(self.era))
         return self._rules
 
     # ------------------------------------------------------------ registers
@@ -242,7 +246,7 @@ class Machine:
         if addr > self.rules.memory_top and addr < SPECIAL_BASE:
             self._hang(
                 f"no memory at {addr:05o} "
-                f"(top {self.rules.memory_top:05o} in {self.era})"
+                f"(top {self.rules.memory_top:05o} in {self.era:d})"
             )
 
     def read(self, addr: int) -> int:

@@ -23,6 +23,7 @@ def test_run_era(
     assert f"{counted}=77777" in out
 
 
-def test_run_era_must_be_a_year() -> None:
+@pytest.mark.parametrize("era", ["early", "1964"])
+def test_run_era_must_be_an_era(era: str) -> None:
     with pytest.raises(SystemExit):
-        main(["run", "x.oct", "--era", "early"])
+        main(["run", "x.oct", "--era", era])

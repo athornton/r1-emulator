@@ -2,8 +2,9 @@
 
 The R1 was a research machine. Orders, registers, devices and memory were
 added and removed over its life, so manuals and programs from different
-years disagree. `Era` gathers every rule that depends on the date, each with
-its source, so a `r1_emulator.cpu.Machine` can be "the R1 of year N".
+years disagree. `Era` names the years the sources describe, and
+`EraRules` gathers every rule that depends on the date, each with its
+source, so a `r1_emulator.cpu.Machine` can be "the R1 of year N".
 
 With no year the machine is the most compatible superset: BMO (January
 1962) plus everything added later, with all of memory. Where two eras
@@ -14,15 +15,35 @@ from 1962 or later. See ``docs/isa.md``, "Machine era".
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 
-__all__ = ["Era"]
+__all__ = ["Era", "EraRules"]
+
+
+class Era(IntEnum):
+    """The years for which the sources say what the machine was like.
+
+    Each value is the calendar year, so eras compare and print as years.
+    """
+
+    Y1961 = 1961
+    """The 1961 hardware tests in the *Operating notes*, before BMO."""
+    Y1962 = 1962
+    """BMO, *Basic Machine Operation*, January 1962: 8K words, no tape."""
+    Y1963 = 1963
+    """BMO Class 6 supplement, July 1963: magnetic tape added."""
+    Y1966 = 1966
+    """Core memory, 24K words (Iliffe 2017); AL68, November 1966."""
+    Y1968 = 1968
+    """The Magnetic Tape System listings and SPIREL manual of 1967-68."""
+
 
 #: BMO, *Basic Machine Operation*, January 1962: the first manual.
-BMO_YEAR = 1962
+BMO_YEAR = Era.Y1962
 #: BMO supplement to Class 6, July 10, 1963: the magnetic tape orders.
-MAG_TAPE_YEAR = 1963
+MAG_TAPE_YEAR = Era.Y1963
 #: Iliffe 2017: "In 1966 the memory was extended to 24K words".
-CORE_MEMORY_YEAR = 1966
+CORE_MEMORY_YEAR = Era.Y1966
 
 _TOP_8K = 0o17777
 _TOP_24K = 0o57777
@@ -30,19 +51,19 @@ _TOP_ALL = 0o77767  # the special registers start at 77770
 
 
 @dataclass(frozen=True)
-class Era:
-    """Rules for the R1 of a given year, or the superset if ``year`` is None.
+class EraRules:
+    """Rules for the R1 of an era, or the superset if ``era`` is None.
 
     Parameters
     ----------
-    year
-        Calendar year, e.g. 1961; `None` for the superset.
+    era
+        The machine's era; `None` for the superset.
     """
 
-    year: int | None = None
+    era: Era | None = None
 
-    def _before(self, year: int) -> bool:
-        return self.year is not None and self.year < year
+    def _before(self, year: Era) -> bool:
+        return self.era is not None and self.era < year
 
     @property
     def x_p2_swapped(self) -> bool:
@@ -80,9 +101,9 @@ class Era:
         SPIREL manual gives E = 17777, 37777 and 57777 for 8K, 16K and
         24K). The superset has every address below the special registers.
         """
-        if self.year is None:
+        if self.era is None:
             return _TOP_ALL
-        return _TOP_8K if self.year < CORE_MEMORY_YEAR else _TOP_24K
+        return _TOP_8K if self.era < CORE_MEMORY_YEAR else _TOP_24K
 
     @property
     def has_mag_tape(self) -> bool:

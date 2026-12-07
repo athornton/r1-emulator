@@ -9,6 +9,7 @@ from pathlib import Path
 from . import asm, isa, octfile
 from .cpu import Machine
 from .devices import self_loading_tape
+from .era import Era
 from .word import to_octal
 
 
@@ -72,7 +73,7 @@ def run(
     steps: int,
     *,
     trace: bool,
-    era: int | None = None,
+    era: Era | None = None,
 ) -> int:
     """Load a listing, run it, and print the final state and output.
 
@@ -89,7 +90,7 @@ def run(
     trace
         Whether to print a trace of every order obeyed.
     era
-        Year whose machine to emulate (see `r1_emulator.era.Era`); `None`
+        Era whose machine to emulate (see `r1_emulator.era.Era`); `None`
         for the most compatible superset.
 
     Returns
@@ -158,9 +159,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument(
         "--era",
         type=int,
+        choices=[int(e) for e in Era],
         metavar="YEAR",
-        help="emulate the machine as it was in YEAR (e.g. 1961); "
-        "default is the most compatible superset",
+        help="emulate the machine as it was in YEAR, one of "
+        + ", ".join(str(int(e)) for e in Era)
+        + "; default is the most compatible superset",
     )
     args = p.parse_args(argv)
     if args.cmd == "asm":
@@ -168,7 +171,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "disasm":
         return disasm(args.file)
     return run(
-        args.file, args.start, args.steps, trace=args.trace, era=args.era
+        args.file,
+        args.start,
+        args.steps,
+        trace=args.trace,
+        era=None if args.era is None else Era(args.era),
     )
 
 

@@ -220,7 +220,7 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
 
 The 1961 hardware tests in the operating notes were written for the machine
 before BMO (January 1962). By default the emulator follows BMO; these
-programs show where the earlier machine differed. With `era=1961` (`r1 run
+programs show where the earlier machine differed. With `era=Era.Y1961` (`r1 run
 --era 1961`) the emulator follows the 1961 machine on all three (see
 *Machine era* below):
 
@@ -242,8 +242,11 @@ programs show where the earlier machine differed. With `era=1961` (`r1 run
 
 The R1 was a research machine: orders, registers, devices and memory were
 added and removed over its life, so manuals from different years need not
-agree. `Machine(era=YEAR)` (and `r1 run --era YEAR`) gives the machine as
-the sources say it was in that year. With no era the machine is the most
+agree. `Machine(era=...)` (and `r1 run --era YEAR`) gives the machine as
+the sources say it was in that year. The era is an `Era` (an `IntEnum`
+whose values are years), one for each year a source describes: 1961 (the
+operating notes), 1962 (BMO), 1963 (the tape supplement), 1966 (24K core,
+AL68) and 1968 (the MT System and SPIREL 1967-68). With no era the machine is the most
 compatible superset: BMO plus every later addition, with all of memory;
 where eras conflict it follows BMO. The rules are in
 `src/r1_emulator/era.py`:

@@ -55,4 +55,6 @@ superset.
 - Access to memory that the era's machine does not have halts with
   `Halt.HANG` and a detail naming the address. **INFERRED**: no source says
   what an 8K R1 did with a larger address.
-- Era is a year (int). Rules compare `year < N` / `year >= N`.
+- Era is an `IntEnum` of the years the sources describe (1961, 1962, 1963,
+  1966, 1968; changed from a plain int at review), and the rules live in
+  `EraRules`. Rules compare `era < N` / `era >= N`.

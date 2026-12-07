@@ -14,6 +14,7 @@ import pytest
 from r1_emulator import octfile
 from r1_emulator.cpu import P2, SL, SPECIAL_BASE, Halt, Machine, X, light
 from r1_emulator.devices import self_loading_tape
+from r1_emulator.era import Era
 from r1_emulator.word import bits
 
 PROGRAMS = Path(__file__).parent.parent / "programs"
@@ -23,7 +24,7 @@ def words(name: str) -> tuple[int, list[int]]:
     return octfile.contiguous(octfile.load(PROGRAMS / f"{name}.oct"))
 
 
-def boot(name: str, era: int | None = None) -> Machine:
+def boot(name: str, era: Era | None = None) -> Machine:
     """Load a program from a self-loading tape built from its words."""
     origin, ws = words(name)
     m = Machine(era=era)
@@ -41,7 +42,7 @@ def at(name: str, start: int) -> Machine:
     return m
 
 
-def run_boot(name: str, steps: int, era: int | None = None) -> Machine:
+def run_boot(name: str, steps: int, era: Era | None = None) -> Machine:
     m = boot(name, era)
     m.run(steps)
     return m
@@ -81,7 +82,7 @@ def test_a_gating_20_needs_1961_machine() -> None:
     m = run_boot("a-gating-1961-20", 200_000)
     assert m.halt is Halt.HTR
     assert m.steps < 70_000
-    old = run_boot("a-gating-1961-20", 200_000, era=1961)
+    old = run_boot("a-gating-1961-20", 200_000, era=Era.Y1961)
     assert old.halt is Halt.HTR
     assert old.steps > 2 * 0o77770
     assert old.mem[0o77777] == 0o77777
@@ -92,10 +93,10 @@ def test_a_gating_20_needs_1961_machine() -> None:
 @pytest.mark.parametrize(
     ("n", "era", "counted"),
     [
-        (36, 1961, X),
-        (37, 1961, X),
-        (38, 1961, P2),
-        (39, 1961, P2),
+        (36, Era.Y1961, X),
+        (37, Era.Y1961, X),
+        (38, Era.Y1961, P2),
+        (39, Era.Y1961, P2),
         (36, None, P2),
         (37, None, P2),
         (38, None, X),
@@ -103,7 +104,7 @@ def test_a_gating_20_needs_1961_machine() -> None:
     ],
 )
 def test_a_gating_counts_x_and_p2(
-    n: int, era: int | None, counted: int
+    n: int, era: Era | None, counted: int
 ) -> None:
     m = run_boot(f"a-gating-1961-{n:02d}", 200_000, era=era)
     assert m.halt is Halt.HTR
@@ -349,7 +350,7 @@ ADDER_WORD_30_FIXED = 0o060120002400000010
 
 
 def adder_chain(
-    word_30: int = ADDER_WORD_30, era: int | None = None
+    word_30: int = ADDER_WORD_30, era: Era | None = None
 ) -> Machine:
     """Both adder test tapes on one reader tape, booted."""
     frames = []
@@ -383,7 +384,7 @@ def test_adder_chain_as_typed() -> None:
 
 def test_adder_chain_prints_error_on_1961_machine() -> None:
     """``ORU-> @242`` ORs (242), not 242, on the 1961 machine."""
-    m = adder_chain(era=1961)
+    m = adder_chain(era=Era.Y1961)
     m.run(200_000)
     assert m.halt is Halt.HTR
     assert [line.rstrip() for line in m.printer.lines] == ["ERROR"]
