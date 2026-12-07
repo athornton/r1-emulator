@@ -28,6 +28,7 @@ from .devices import (
     TapeReader,
     TapeWord,
 )
+from .era import Era
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -133,6 +134,10 @@ class Machine:
     typewriter: list[str] = field(default_factory=list)
     steps: int = 0
     trace: list[str] | None = None
+    # The machine as it was in this year (see era.py); None is the most
+    # compatible superset.
+    era: int | None = None
+    rules: Era = field(init=False, default=Era())
     # Routines written in Python that stand in for R1 code not available
     # (for example parts of the SPIREL system, see spirel.py).  When control
     # reaches one of these addresses the function is called instead of
@@ -146,6 +151,9 @@ class Machine:
     _s_from_memory_tag: int | None = None
     _orig_i: int = 0
     _next_from_u: bool = False
+
+    def __post_init__(self) -> None:
+        self.rules = Era(self.era)
 
     # ------------------------------------------------------------ registers
 
@@ -202,13 +210,46 @@ class Machine:
 
     # ------------------------------------------------------------ memory
 
+    def _special_index(self, addr: int) -> int | None:
+        """Index into `special` of the register at ``addr``, if it is one.
+
+        Before 1962 X and P2 swap addresses and 77777 is memory (era.py).
+        """
+        if addr < SPECIAL_BASE:
+            return None
+        idx = addr - SPECIAL_BASE
+        if idx == FT - SPECIAL_BASE and self.rules.ft_is_memory:
+            return None
+        if idx in (P2 - SPECIAL_BASE, X - SPECIAL_BASE) and (
+            self.rules.x_p2_swapped
+        ):
+            return idx ^ 1
+        return idx
+
+    def is_memory(self, addr: int) -> bool:
+        """Whether ``addr`` is a memory word (with tags), not a register."""
+        return addr >= 8 and self._special_index(addr) is None
+
+    def _check_memory(self, addr: int) -> None:
+        """Hang on an address the era's machine has no memory for.
+
+        INFERRED: no source says what an 8K R1 did with a larger address.
+        """
+        if addr > self.rules.memory_top and addr < SPECIAL_BASE:
+            self._hang(
+                f"no memory at {addr:05o} "
+                f"(top {self.rules.memory_top:05o} in {self.era})"
+            )
+
     def read(self, addr: int) -> int:
         """Read a location without tag side effects."""
         addr &= SHORT_MASK
         if addr < 8:
             return 0 if addr == 0 else self.a[addr]
-        if addr >= SPECIAL_BASE:
-            return short_to_word(self.special[addr - SPECIAL_BASE])
+        idx = self._special_index(addr)
+        if idx is not None:
+            return short_to_word(self.special[idx])
+        self._check_memory(addr)
         return self.mem[addr]
 
     def write(self, addr: int, value: int, tag: int = 0) -> None:
@@ -218,13 +259,14 @@ class Machine:
             if addr:
                 self.a[addr] = value
             return
-        if addr >= SPECIAL_BASE:
-            idx = addr - SPECIAL_BASE
+        idx = self._special_index(addr)
+        if idx is not None:
             if idx < 4:  # SL IL ML TL: logical OR (BMO IX-6)
                 self.special[idx] |= value & SHORT_MASK
             else:
                 self.special[idx] = value & SHORT_MASK
             return
+        self._check_memory(addr)
         self.mem[addr] = value
         self.tags[addr] = tag & 3
 
@@ -309,8 +351,11 @@ class Machine:
             self._pending_trap = None
         elif not (self.repeat_active and self.light_on(ML, ML_REPEAT)):
             self.repeat_active = False
-            self.i = self.read(self.cc)
-            self.ctr = self.tags[self.cc] if 8 <= self.cc < SPECIAL_BASE else 0
+            try:
+                self.i = self.read(self.cc)
+            except _AbortError:
+                return
+            self.ctr = self.tags[self.cc] if self.is_memory(self.cc) else 0
             self.b[0] = (self.b[0] + 1) & SHORT_MASK
             if self.light_on(ML, ML_REPEAT):
                 self.repeat_active = True
@@ -418,8 +463,9 @@ class Machine:
         fetch sees: the MT System's ``TRA @*P2`` returns (1968) need this
         for P2 >= 40000.  INFERRED.
         """
-        if addr >= SPECIAL_BASE:
-            return self.special[addr - SPECIAL_BASE]
+        idx = self._special_index(addr)
+        if idx is not None:
+            return self.special[idx]
         return self.read(addr) & ADDR24_MASK
 
     def _resolve(self, ia: int, bm: int, m: int) -> int:
@@ -458,7 +504,10 @@ class Machine:
         else:
             self.halt = Halt.INDIRECT_LOOP
             raise _AbortError
-        self._load_s(m, f.im)
+        im = f.im
+        if f.cls == 5 and self.rules.class5_immediate_reads_memory:
+            im &= ~4  # 1961: ORU-> @242 takes (242) (era.py)
+        self._load_s(m, im)
 
     def _load_s(self, m: int, im: int) -> None:
         self._s_from_memory_tag = None
@@ -466,7 +515,7 @@ class Machine:
             value = short_to_word(m)
         else:
             value = self.read(m)
-            if 8 <= m < SPECIAL_BASE:
+            if self.is_memory(m):
                 tag = self.tags[m]
                 self.atr = tag
                 if tag:
@@ -1042,7 +1091,7 @@ class Machine:
             self.printer.order(self, f.op2, f.op3)
         elif f.op1 == 7:
             pass  # oscilloscope plot / film advance: no visible effect yet
-        elif f.op1 in (4, 5, 6):
+        elif f.op1 in (4, 5, 6) and self.rules.has_mag_tape:
             self._mag_tape(f)
         else:
             self.halt = Halt.UNIMPLEMENTED

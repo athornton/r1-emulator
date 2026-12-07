@@ -153,11 +153,16 @@ confirmed by running.
 - **Disagreements with the notes:**
   1. The notes put **X at 77774 and P2 at 77775** ("COUNT X" uses 77774,
      "COUNT P2" uses 77775, the gloss writes `@X` for 77774). The emulator
-     (BMO 1962) has P2 = 77774 and X = 77775. So under the emulator, program
-     36/37 counts P2 and 38/39 counts X.
+     (BMO 1962) has P2 = 77774 and X = 77775. So under the default machine,
+     program 36/37 counts P2 and 38/39 counts X. With `--era 1961` they
+     count the registers the notes name.
   2. Program 20 stores the start word (a full instruction) at 77777 and
      relies on obeying it from 77777 when CC counts up to -0. In the emulator
      77777 is the 15-bit FT register, so only the address (5) survives. It
      obeys `Z HTR T5` and halts at once instead of returning to the test.
-     On the 1961 machine 77777 may have been an ordinary word.
+     On the 1961 machine 77777 may have been an ordinary word. With
+     `--era 1961` it is: the program counts once, returns through 77777 to
+     4, stores the count (77777) there on its second pass and stops at it.
+     Tests 42 and 43 also count "FT" at 77777; under 1961 that is a full
+     word, so 43 (count down) no longer ends equal to B1.
   3. Program 21 cannot be booted as a self-starting tape (see above).

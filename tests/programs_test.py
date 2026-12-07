@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from r1_emulator import octfile
-from r1_emulator.cpu import SL, Halt, Machine, light
+from r1_emulator.cpu import P2, SL, SPECIAL_BASE, Halt, Machine, X, light
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.word import bits
 
@@ -23,10 +23,10 @@ def words(name: str) -> tuple[int, list[int]]:
     return octfile.contiguous(octfile.load(PROGRAMS / f"{name}.oct"))
 
 
-def boot(name: str) -> Machine:
+def boot(name: str, era: int | None = None) -> Machine:
     """Load a program from a self-loading tape built from its words."""
     origin, ws = words(name)
-    m = Machine()
+    m = Machine(era=era)
     m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
     m.load_paper_tape()
     return m
@@ -41,8 +41,8 @@ def at(name: str, start: int) -> Machine:
     return m
 
 
-def run_boot(name: str, steps: int) -> Machine:
-    m = boot(name)
+def run_boot(name: str, steps: int, era: int | None = None) -> Machine:
+    m = boot(name, era)
     m.run(steps)
     return m
 
@@ -69,6 +69,41 @@ def test_a_gating_counts(n: int) -> None:
     m = run_boot(f"a-gating-1961-{n:02d}", 200_000)
     assert m.halt is Halt.HTR
     assert m.cc == 0o10
+
+
+def test_a_gating_20_needs_1961_machine() -> None:
+    """Program 20 obeys a full order stored at 77777 (era 1961).
+
+    On the BMO machine 77777 is the 15-bit FT, so it halts at once. On the
+    1961 machine it counts once, returns through 77777 to 4, then stores
+    the count (77777) there and stops at it on the next arrival.
+    """
+    m = run_boot("a-gating-1961-20", 200_000)
+    assert m.halt is Halt.HTR
+    assert m.steps < 70_000
+    old = run_boot("a-gating-1961-20", 200_000, era=1961)
+    assert old.halt is Halt.HTR
+    assert old.steps > 2 * 0o77770
+    assert old.mem[0o77777] == 0o77777
+    assert not old.typewriter
+
+
+# Programs 36-39 count "X" (36, 37) and "P2" (38, 39) at 77774 and 77775.
+@pytest.mark.parametrize(
+    ("n", "era", "counted"),
+    [
+        (36, 1961, X),
+        (38, 1961, P2),
+        (36, None, P2),
+        (38, None, X),
+    ],
+)
+def test_a_gating_counts_x_and_p2(
+    n: int, era: int | None, counted: int
+) -> None:
+    m = run_boot(f"a-gating-1961-{n:02d}", 200_000, era=era)
+    assert m.halt is Halt.HTR
+    assert m.special[counted - SPECIAL_BASE] == m.b[1] == 0o77777
 
 
 def test_class0_test_types_nothing() -> None:
@@ -309,7 +344,9 @@ ADDER_WORD_30 = 0o060120000400000010
 ADDER_WORD_30_FIXED = 0o060120002400000010
 
 
-def adder_chain(word_30: int = ADDER_WORD_30) -> Machine:
+def adder_chain(
+    word_30: int = ADDER_WORD_30, era: int | None = None
+) -> Machine:
     """Both adder test tapes on one reader tape, booted."""
     frames = []
     for name in ["adder-test-1961-matrix", "adder-test-1961"]:
@@ -318,7 +355,7 @@ def adder_chain(word_30: int = ADDER_WORD_30) -> Machine:
             assert ws[0o30 - origin] == ADDER_WORD_30
             ws[0o30 - origin] = word_30
         frames += self_loading_tape(origin, ws[:-1], ws[-1])
-    m = Machine()
+    m = Machine(era=era)
     m.reader.mount(frames)
     m.load_paper_tape()
     return m
@@ -338,6 +375,14 @@ def test_adder_chain_as_typed() -> None:
     assert m.u == 1  # the SYD difference: one bit
     assert len(m.printer.lines) == 1
     assert m.printer.lines[0].startswith("E  OR")
+
+
+def test_adder_chain_prints_error_on_1961_machine() -> None:
+    """``ORU-> @242`` ORs (242), not 242, on the 1961 machine."""
+    m = adder_chain(era=1961)
+    m.run(200_000)
+    assert m.halt is Halt.HTR
+    assert [line.rstrip() for line in m.printer.lines] == ["ERROR"]
 
 
 def test_adder_chain_word_30_fixed() -> None:

@@ -219,17 +219,52 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
 ## Differences in the 1961 programs
 
 The 1961 hardware tests in the operating notes were written for the machine
-before BMO (January 1962). The emulator follows BMO; these programs show
-where the earlier machine differed:
+before BMO (January 1962). By default the emulator follows BMO; these
+programs show where the earlier machine differed. With `era=1961` (`r1 run
+--era 1961`) the emulator follows the 1961 machine on all three (see
+*Machine era* below):
 
 - X and P2 are at 77774 and 77775 (BMO: P2 = 77774, X = 77775). The 1961
   A-gating tests "COUNT X" and "COUNT P2" use the swapped addresses.
 - 77777 was apparently ordinary memory: A-gating test 20 stores a full
-  start order there and obeys it. In the emulator 77777 is the 15-bit FT
-  register, so test 20 halts at once.
+  start order there and obeys it. Under BMO 77777 is the 15-bit FT
+  register, so test 20 halts at once. Under 1961 it counts once, returns
+  through 77777, and stops there on its second pass, when the word at 77777
+  is the count. The 1961 programs disagree among themselves here: tests 42
+  and 43 count "FT" at 77777, and 43 (count down) only ends equal to B1 if
+  FT is 15 bits. Under 1961 it ends with a full-word count.
 - Class 5 store orders with the immediate bit (`ORU→ @242` in the adder
-  test) expect the contents of 242, not the literal. The emulator ORs the
-  literal, so its ERROR matrix gets stray bits.
+  test) expect the contents of 242, not the literal. Under BMO the
+  emulator ORs the literal, so its ERROR matrix gets stray bits; under 1961
+  it prints `ERROR`.
+
+## Machine era
+
+The R1 was a research machine: orders, registers, devices and memory were
+added and removed over its life, so manuals from different years need not
+agree. `Machine(era=YEAR)` (and `r1 run --era YEAR`) gives the machine as
+the sources say it was in that year. With no era the machine is the most
+compatible superset: BMO plus every later addition, with all of memory;
+where eras conflict it follows BMO. The rules are in
+`src/r1_emulator/era.py`:
+
+| Rule | Years | Source |
+|---|---|---|
+| X at 77774, P2 at 77775 | before 1962 | 1961 A-gating tests 36-39 |
+| 77777 is memory, not FT | before 1962 | 1961 A-gating test 20 |
+| Class 5 immediate takes (M) | before 1962 | 1961 adder test |
+| Magnetic tape orders | from 1963 | BMO Class 6 supplement, July 1963 |
+| Memory to 17777 (8K) | before 1966 | Iliffe 2017 |
+| Memory to 57777 (24K) | from 1966 | Iliffe 2017; SPIREL 1967-68 |
+
+- An address beyond the era's memory hangs the machine (`Halt.HANG`).
+  **INFERRED**: no source says what an 8K R1 did with a larger address.
+- The orders AL68 lists as added after 1962 are not dated individually, so
+  they exist in every era.
+- No era rule settles open question 20: the 1964 library programs (MERGE,
+  HISTOGRAM, LOG2, PEVAL) need BMO's sign extension and B-modified
+  indirect words, and nothing in the 1966-68 sources says the 24K machine
+  changed either.
 
 ## Test programs
 

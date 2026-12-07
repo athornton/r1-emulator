@@ -66,7 +66,14 @@ def disasm(path: str) -> int:
     return 0
 
 
-def run(path: str, start: int | None, steps: int, *, trace: bool) -> int:
+def run(
+    path: str,
+    start: int | None,
+    steps: int,
+    *,
+    trace: bool,
+    era: int | None = None,
+) -> int:
     """Load a listing, run it, and print the final state and output.
 
     Parameters
@@ -81,6 +88,9 @@ def run(path: str, start: int | None, steps: int, *, trace: bool) -> int:
         Maximum number of orders to obey.
     trace
         Whether to print a trace of every order obeyed.
+    era
+        Year whose machine to emulate (see `r1_emulator.era.Era`); `None`
+        for the most compatible superset.
 
     Returns
     -------
@@ -88,7 +98,7 @@ def run(path: str, start: int | None, steps: int, *, trace: bool) -> int:
         Exit status.
     """
     words = octfile.load(path)
-    m = Machine()
+    m = Machine(era=era)
     if trace:
         m.trace = []
     if start is None:
@@ -145,12 +155,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     r.add_argument("--steps", type=int, default=1_000_000)
     r.add_argument("--trace", action="store_true")
+    r.add_argument(
+        "--era",
+        type=int,
+        metavar="YEAR",
+        help="emulate the machine as it was in YEAR (e.g. 1961); "
+        "default is the most compatible superset",
+    )
     args = p.parse_args(argv)
     if args.cmd == "asm":
         return assemble(args.file, args.output, symbols=args.symbols)
     if args.cmd == "disasm":
         return disasm(args.file)
-    return run(args.file, args.start, args.steps, trace=args.trace)
+    return run(
+        args.file, args.start, args.steps, trace=args.trace, era=args.era
+    )
 
 
 if __name__ == "__main__":
