@@ -160,12 +160,12 @@ markers must already be on the tape (MARK writes them):
   sub-block, and `SMZ,MTU @B1` searches for the low 8 bits of B1 as a
   15-bit ones' complement number (77776 -> 376, 77775 -> 375, ...). Before
   each sub-block MAIN searches forward for its marker.
-- A sub-block is BLKLEN = 10000 (octal) words of memory, starting at
-  BOTNO = 10: 10-10007, 10010-20007, 20010-30007, 30010-40007,
-  40010-50007 and 50010-57377 (cut at TOPNO = 57377, 7370 words). So a
-  full block is six sub-blocks, after markers 376-371. SL1 (SL 40000) is
-  turned on for the last sub-block. MAIN never looks for 370; if MARK
-  writes 376...370, the 370 ends the block.
+- Sub-blocks end on BLKLEN = 10000 (octal) boundaries, starting at
+  BOTNO = 10 (NEXEND starts at BLKLEN-1 = 7777): 10-7777, 10000-17777,
+  20000-27777, 30000-37777, 40000-47777 and 50000-57377 (cut at TOPNO =
+  57377, 7400 words). So a full block is six sub-blocks, after markers
+  376-371. SL1 (SL 40000) is turned on for the last sub-block. MAIN
+  never looks for 370; MARK never writes it (see `mt-mark.md`).
 - On tape each sub-block is its words followed by one checksum word:
   the write writes length + 1 words from the sub-block's first address,
   with the checksum (from CKSUM, in T4) put temporarily into the word

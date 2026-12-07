@@ -142,7 +142,8 @@ code (both start with NEXEND = BLKLEN-1 = 7777). The table in
 `mt-main.md` that gives 10-10007, 10010-20007, ... is wrong.
 
 In the emulator a full 40-block tape is 787168 items (decimal): 32
-blocks of 24599 = 5 markers and 192 + 56 words for the system programs,
+blocks of 24599 = 3 markers (201, 377, n) and 192 + 56 words for the
+system programs,
 6 sub-block markers, 24 330 markers and 24318 data and checksum words.
 
 ### Block count and B1

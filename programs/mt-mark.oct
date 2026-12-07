@@ -4,9 +4,10 @@
 # PDF page 48; the source (mt-mark.ap1, assembled 1/03/68 10.08) is on
 # pages 46-47 and the symbol table on pages 48-49.  ORG 57300, 54 (octal)
 # words at 57300-57353, then the HTR @MARK start word at 57354.
-# Entry: 57300 MARK.  It marks a blank tape on unit 2: 201, MAIN, 377,
-# CALL, then blocks 1-40 (octal), each block-number marker, then
-# sub-blocks under markers 376-370.  See mt-mark.md.
+# Entry: 57300 MARK.  It marks a blank tape on unit 2.  For each block
+# 1-40 (octal): 201, MAIN, 377, CALL, the block-number marker, then six
+# sub-blocks under markers 376-371, each followed by four 330 markers.
+# See mt-mark.md.
 #
 # The octal was typed from the scan independently of the source; the
 # comments are the source lines.  The unit 3 copy (page 23) agrees word
