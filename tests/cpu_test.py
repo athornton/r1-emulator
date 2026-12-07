@@ -211,3 +211,33 @@ def test_fetch_from_special_register_is_still_sign_extended() -> None:
     m.start(0o100)
     m.run(100)
     assert m.u == short_to_word(0o57712)
+
+
+def test_replace_address_keeps_rest_of_word() -> None:
+    # AL68 p.8: RPA (21601, assembled with the immediate bit) -- "Address
+    # portion of (U) replaces address portion of word at location M".
+    # CALL's WRITE entry (MT System, 1968, 57703) puts its return address
+    # into SAP2 with "21600-> -@SAP2".
+    m = Machine()
+    m.mem[0o57] = from_octal("00 00000 00 0000 00023")
+    m.u = from_octal("00 00000 00 0000 01001")
+    m.load_words(
+        0o100,
+        [from_octal("01 21601 00 5000 00057"), from_octal(HALT)],  # RPA -@57
+    )
+    m.start(0o100)
+    m.run(100)
+    assert m.mem[0o57] == from_octal("00 00000 00 0000 01001")
+
+
+def test_replace_address_into_a_full_word() -> None:
+    m = Machine()
+    m.mem[0o200] = from_octal("12 34567 12 3456 71234")
+    m.u = from_octal("77 77777 77 7777 54321")
+    m.load_words(
+        0o100,
+        [from_octal("01 21601 00 4000 00200"), from_octal(HALT)],  # RPA @200
+    )
+    m.start(0o100)
+    m.run(100)
+    assert m.mem[0o200] == from_octal("12 34567 12 3456 54321")

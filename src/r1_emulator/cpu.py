@@ -823,6 +823,15 @@ class Machine:
             self.atr = f.op3
         option = f.op4 & 3
         double = bool(f.op4 & 4)
+        if mask and option == 1 and f.im & 4:
+            # The "replace" orders RPE, RPM, RPL, RPR, RPA, RPI (AL68
+            # p.8), assembled with the immediate bit: the selected part of
+            # (U) replaces that part of the word at M, the rest of which
+            # is kept.  The MT System's CALL (57703) and MAIN (57477,
+            # 57501, 57646) use RPA.  INFERRED for how the hardware did it.
+            kept = self.read(self.m) & mask
+            self.write(self.m, (self.u & ~mask) | kept, self.atr)
+            return
         self.u = (self.u & ~mask) | (self.s & mask)
         if not double:
             self._store(option, self.u, self.atr)
