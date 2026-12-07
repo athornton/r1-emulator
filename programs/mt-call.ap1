@@ -1,0 +1,90 @@
+# AP1 source for mt-call.oct.  `r1 asm programs/mt-call.ap1` reassembles
+# it to that listing word for word (tests/asm_test.py).
+#
+# Rice Magnetic Tape System CALL program, unit 2.  Assembled 8/09/68
+# 16.47 (the listing prints the year as 65), from sources/102726236.pdf,
+# PDF pages 41-42 (source), 43 (octal) and 44 (symbol table).  ORG 57700.
+# See mt-call.md.
+
+        ORG     57700
+             REM         TAPE SYSTEM CALL PROGRAM
+             REM         MAGNETIC TAPE UNIT
+MTU          EQU         200
+             REM         READ ENTRY (ENTER BY TSR)
+             TRA         @READ
+             REM         WRITE CALL
+             STO         @SU
+        Z    BAU         P2
+             21600->     -@SAP2
+             TRA         @SAVE
+        Z    TSR         @RDMTP,U->B3
+             TRA         @WRTIN
+             REM         READ CALL
+READ         STO         @SU
+        PF   STO         @SAP2
+             TRA         @SAVE
+        Z    TSR         @RDMTP,U->B3
+             TRA         @READIN
+             REM         TAPE CALL SEQUENCE
+RDMTP        MTU,SMZ,BCK @MANMRK
+             MTU,SMZ     @MANMRK
+             ILF         @RMTE
+             SFT         @MAIN
+             RDZ,MTU     @MAINLN
+        -Z   LDR         -@RMTE
+             IF(NUL)SKP  IL
+             TRA         @PF
+        B3   IF(NEG)SKP  @TRYS
+        -|Z| SMZ,BCK,MTU @MANMRK,U->B3
+             TRA         @RDMTP,B3+1
+             REM         SAVE ALL FAST REGISTERS
+SAVE    R    STO         @SR
+        T4   STO         @ST4
+        T5   STO         @ST5
+        T6   STO         @ST6
+        B1   STO         @SAB1
+        B2   STO         @SAB2
+        B3   STO         @SAB3
+        B4   STO         @SAB4
+        B5   STO         @SAB5
+        B6   STO         @SAB6
+        PF   STO         @SAPF
+             SB6         @SASPR
+             CLA+2       SL,B6+1
+             CLA+2       IL,B6+1
+             CLA+2       ML,B6+1
+             CLA+2       TL,B6+1
+             CLA+2       X,B6+1
+             CLA+2       TT,B6+1
+             CLA+2       FT
+        Z    STO         @CONTRL
+             SLF         @77777
+             ILF         @77777
+             MLF         @77777
+             TLF         @77777
+             TRA         @*P2
+             REM         CONSTANTS
+CONTRL       EQU         63
+MAIN         EQU         57400
+MAINLN       EQU         300
+READIN       EQU         57677
+RMTE         EQU         00400
+SAB1         EQU         41
+SAB2         EQU         42
+SAB3         EQU         43
+SAB4         EQU         44
+SAB5         EQU         45
+SAB6         EQU         46
+SAPF         EQU         47
+SAP2         EQU         57
+SASPR        EQU         50
+SR           EQU         40
+ST4          EQU         60
+ST5          EQU         61
+ST6          EQU         62
+SU           EQU         65
+TRYS         EQU         5
+WRTIN        EQU         57676
+MANMRK       EQU         201
+             HTR         Z
+             END

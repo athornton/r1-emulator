@@ -173,6 +173,29 @@ def test_operation(op: str, code: str, im: str) -> None:
     assert octal[12] == im
 
 
+@pytest.mark.parametrize(
+    ("op", "code"),
+    [
+        ("SMZ,MTU+40", "66340"),
+        ("SMZ,MTU", "66300"),
+        ("MTU,SMZ,BCK", "66340"),
+        ("SMZ,BCK,MTU", "66340"),
+        ("RDZ,MTU", "65300"),
+    ],
+)
+def test_op_combined_with_equ_symbol(op: str, code: str) -> None:
+    # The MT System programs name the tape unit with MTU EQU 300.
+    octal = one(f"MTU EQU 300\n {op} @377")
+    assert octal[3:8] == code
+
+
+def test_op_symbol_must_be_combined_and_absolute() -> None:
+    with pytest.raises(AssemblyError, match="unknown MTU"):
+        one("MTU EQU 300\n MTU @377")
+    with pytest.raises(AssemblyError, match="unknown L"):
+        assemble(" ORG\nL    CLA  5\n     SMZ,L  @377\n END\n")
+
+
 def test_tag() -> None:
     prog = assemble(" ORG 100\n CLA 5 TG2\n END\n")
     assert prog.tags == {0o100: 2}
@@ -286,6 +309,12 @@ def test_dec_and_oct() -> None:
         float_word(-2.0),
     ]
     assert w[4:] == [0o17, 0o060000000000000000, int_to_word(-3), 0xFF]
+
+
+def test_oct_z_is_a_zero_word() -> None:
+    # MT System MAIN begins with "OCT Z".
+    prog = assemble(" ORG 100\n OCT Z\n OCT 7\n END\n")
+    assert [prog.words[0o100], prog.words[0o101]] == [0, 7]
 
 
 def test_bcd_and_rem() -> None:

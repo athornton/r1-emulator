@@ -15,6 +15,8 @@ fetch "$B/102726208-05-01-acc.pdf" 102726208.pdf            # Operating notes (t
 fetch "$B/102726210-05-07-acc.pdf" 102726210-05-07.pdf      # Programming memo 6
 fetch "$B/102726230-05-01-acc.pdf" 102726230.pdf            # Math subroutine listings
 fetch "$B/102726235-05-01-acc.pdf" 102726235.pdf            # I/O library listings
+fetch "$B/102726215-05-08-acc.pdf" 102726215-05-08.pdf      # Magnetic tape, 1967
+fetch "$B/102726236-05-01-acc.pdf" 102726236.pdf            # Magnetic tape system listings, 1966-68
 fetch "https://softwarepreservation.computerhistory.org/Rice_Computer_Project/Iliffe_John/Rice%20Technical%20Guide.v2.pdf" techguide.pdf
 for f in sources/*.pdf; do pdftotext -layout "$f" "${f%.pdf}.txt" 2>/dev/null || true; done
 echo "sources/ ready"

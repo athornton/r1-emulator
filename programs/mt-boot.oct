@@ -1,0 +1,23 @@
+# Rice Magnetic Tape System BOOT, unit 2.  Source 1/20/66 16.26, octal
+# 1/20/66 16.26, from sources/102726236.pdf, PDF page 51 (source) and 52
+# (octal; symbol table MTU = 200, L1 = 57401).  ORG 57400, 13 words,
+# loaded from paper tape.  It searches tape unit 2 back to marker 377,
+# reads 70 (octal) words, CALL, into 57700-57767, retrying until
+# IL7 (the tape error light) stays off, then enters CALL at 57700 with
+# PF = 23.  See mt-boot.md.
+#
+# The octal was typed from the scan independently of the source; the
+# comments are the source lines.
+57400  01 66240 00 4000 00377  ;     SMZ,MTU+40 @377
+57401  01 66200 00 4000 00377  ; L1  SMZ,MTU @377
+57402  01 43007 77 4000 57700  ;     SFT 57700,I->PF
+57403  47 42005 77 4000 00400  ; PF  ILF 400,I->PF
+57404  01 65200 02 4000 00070  ;     RDZ,MTU @70,U->R
+57405  47 50314 57 0000 77771  ; PF  AND IL,R->PF
+57406  01 01050 00 4000 57401  ;     IF(NZE)TRA L1
+57407  01 50440 00 0000 00004  ;     LT4 4
+57410  01 50450 00 0000 00005  ;     LT5 5
+57411  01 50460 00 0000 00006  ;     LT6 6
+57412  01 50470 00 0000 00000  ;     LT7 Z
+57413  47 40007 40 4000 00023  ; PF  SPF 23,U->CC
+57414  01 01000 00 4000 57400  ;     TRA 57400

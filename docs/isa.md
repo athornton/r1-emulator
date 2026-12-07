@@ -9,6 +9,9 @@ guessed. Sources:
   revision, CHM 102726215-05-04. Covers orders added after 1962.
 - **Listings**: assembler output in *Operating notes*, CHM 102726208. It shows
   each source line next to its assembled octal, so it pins down encodings.
+- **Magnetic Tape**: the 1967 *Magnetic Tape* manual, CHM 102726215-05-08.
+- **MT listing**: *Magnetic tape system design notes and program listing*
+  (AP1 source and octal of MAIN, CALL, MARK and BOOT, 1966-68), CHM 102726236.
 - **Iliffe 2017**: *Rice Computer Project: Technical Guide*.
 
 Run `scripts/fetch_sources.sh` to download these into `sources/` (not committed).
@@ -59,7 +62,7 @@ The cycle is FETCH (CC advances), SETU, SETS, OPN, then AUX. BMO VII-1/2.
 | 3 | BMO | No operation. |
 | 4 B/lights/shifts | BMO VII-13..15, AL68 p.10-12 | TSR, set/add B, lights, P2/X/TT/FT, DMR/DML, logical shifts with spill connections, BCT, TFU, ERM. |
 | 5 logic | BMO VII-16..18, AL68 p.13 | OP1–OP4 micro-orders run in sequence. AND = 50314 (complement U and S, OR, complement U). SYD/SYS use extract through R. |
-| 6 I/O | BMO VII-19..21 | Paper tape read/punch of triads and hexads, typewriter, line printer. **Magnetic tape is not implemented yet** (it halts). |
+| 6 I/O | BMO VII-19..21, 1963 supplement (PDF pp. 46-47), AL68 p.15-16 | Paper tape read/punch of triads and hexads, typewriter, line printer, and magnetic tape (write, write marker, read, search, rewind; four units). Tape is an in-memory `MagTape`. No timing. See open questions 12-17. |
 | 7 analog | AL68 p.17 | Store options only. WAT and the A-D orders have no effect. |
 
 Traps (ML3 with TL1–13, trap addresses 11–17), repeat mode (ML2) and its four
@@ -152,6 +155,67 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
 11. **Timing** is not modelled. The machine was asynchronous; only DLY/WAT and
    the interval timer would need it.
 
+12. **Tape items carry tags (INFERRED).** A tape holds markers (8 bits) and
+   words (54 bits and the 2 tag bits). A read stores the tags back with the
+   word. The documents do not say, but a SPIREL memory load is full of tagged
+   codewords, and the MT System could not restore it otherwise. The 1967
+   manual's tape format (p. 5) lists no tag items.
+13. **Writing replaces in place (INFERRED).** A write of n words replaces the
+   n items after the position (before it, if backward) and extends the tape at
+   its end. A marker write replaces one item. MAIN's programmed WRITE
+   rewrites a block of a tape MARK has already laid out, and needs the block
+   positions not to move.
+14. **Reads stop at a marker; track B skips them (INFERRED).** The 1963
+   supplement says reading past the end of a block on clock track A "is not
+   meaningful"; the emulator stops the read at the marker, leaves the rest of
+   the count unstored and leaves the position before the marker. Clock track B
+   (OP4 bit 2) reads straight through markers, as the supplement says it can
+   "read successive data blocks with one instruction". A search forward
+   leaves the position just after the marker, backward just before it. BOOT
+   (`SMZ,MTU+40 @377`, then `SMZ,MTU @377`, then `RDZ,MTU @70`) relies on
+   that. The momentary forward option (search OP4 bit 2) has no effect.
+15. **Tape orders do no OP4 store (INFERRED for writes).** OP4 carries the
+   read options (no store, track B) and the search options (rewind,
+   momentary forward), so tape orders skip the store the other Class 6
+   orders do. AUX still works: BOOT's read uses `U->R`. The supplement leaves
+   OP4 undefined for writes.
+16. **Tape hang cases (INFERRED).** These stop the machine with `Halt.HANG`
+   and a detail: a search that runs off either end without finding the
+   marker, a read or write with no tape mounted on the unit, a write to a unit
+   set to NOT WRITE, and a backward write past the load point.
+17. **IL7 is the tape error light (INFERRED), never turned on.** BOOT
+   turns IL7 (octal 400) off before a read and retries if it is on
+   afterwards, so the emulator leaves it off: no tape faults are modelled.
+   The tape search lights (IL10-13) are never left on either, because every
+   order completes at once.
+18. **Indirect address from a special register (INFERRED).** When indirect
+   addressing fetches its 24 bits from a special register (77770-77777),
+   the register's plain 15 bits are used: IA = 0 and BM = 0, not the
+   sign-extended word a fetch to S gives (BMO VII-5). Ordinary fetches to S
+   stay sign-extended. Needed by the MT System's returns `TRA @*P2` with
+   P2 >= 40000: CALL 57757 (end of SAVE) and MAIN 57557 (RESTOR).
+19. **Replace orders keep the rest of the word (AL68 p.8; mechanism
+   INFERRED).** RPA (21601) and RPE, RPM, RPL, RPR and RPI replace only the
+   named part of the word at M, here the address part (last 15 bits) for
+   RPA, and leave the rest of that word. Without the immediate bit, RPA is
+   BNA then store to M: it replaces the address part and leaves U holding
+   the new word. With the immediate bit (the MT System only) the emulator
+   replaces the part at M and leaves U unchanged (**INFERRED**). CALL's
+   WRITE entry (57703, `21600-> -@SAP2`) needs this, so that MAIN's
+   `TRA @*SAP2` return works. The code's gate is class 2 with a part-word
+   mask, store option 1 (to M) and the immediate bit, so a hand-written
+   bring order with an immediate bit and a store to M would be caught too;
+   no program does that.
+   RWT's "keep M's tag" is still not modelled.
+20. **Open: saved B registers at 40000 or more.** CALL's SAVE stores B1-B6,
+   PF and P2 with `Bi STO @SABi`, sign-extended (BMO VII-5), and MAIN's RESTOR
+   reloads them with `SBi @*SABi`. A saved value of 40000 or more has IA and
+   BM set once widened, so the restore goes astray (a programmed WRITE made
+   with B4 = 57400 hangs). No source says how the hardware avoided this, so
+   the emulator is left as is. `tests/mt_system_test.py` has a strict xfail
+   (`test_programmed_write_keeps_b_register_above_40000`) that records it.
+   The tests use small register values.
+
 ## Differences in the 1961 programs
 
 The 1961 hardware tests in the operating notes were written for the machine
@@ -201,3 +265,15 @@ program addresses its own words as `CC+n`.
   from a generated self-loading tape and matches an independent model for all
   four tag values on random words (`tests/tree_test.py`). Breaking the SYD
   extract makes that test fail.
+
+## The MT System
+
+`programs/mt-boot`, `mt-call`, `mt-main` and `mt-mark` (`.ap1`, `.oct`, `.md`)
+are the 1966-68 Rice Magnetic Tape System, transcribed from the listing
+CHM 102726236. `tests/mt_system_test.py` runs it end to end on a `MagTape`:
+MARK lays out a tape, a programmed WRITE dumps a memory load, a programmed
+READ restores it, the manual READ goes to SPIREL's entry, and BOOT finds
+CALL. The tests use unit 2: the transcribed programs are the unit-2 copies
+(the unit-3 CALL in the listing is incomplete). MAIN is self-loaded before
+CALL. MARK writes no 370 marker and four 330 markers per sub-block, unlike the
+1967 drawing; see `programs/mt-mark.md`.

@@ -1,0 +1,24 @@
+# AP1 source for mt-boot.oct.  `r1 asm programs/mt-boot.ap1` reassembles
+# it to that listing word for word (tests/asm_test.py).
+#
+# Rice Magnetic Tape System BOOT: reads CALL from magnetic tape unit 2
+# into 57700-57777.  Assembled 1/20/66 16.26, from
+# sources/102726236.pdf, PDF page 51 (source) and 52 (octal, 1/20/66
+# 16.26).  ORG 57400; loaded from paper tape.  See mt-boot.md.
+
+        ORG     57400
+MTU          EQU         200
+             SMZ,MTU+40  @377
+L1           SMZ,MTU     @377
+             SFT         57700,I->PF
+        PF   ILF         400,I->PF
+             RDZ,MTU     @70,U->R
+        PF   AND         IL,R->PF
+             IF(NZE)TRA  L1
+             LT4         4
+             LT5         5
+             LT6         6
+             LT7         Z
+        PF   SPF         23,U->CC
+             TRA         57400
+             END

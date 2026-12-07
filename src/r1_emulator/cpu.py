@@ -20,7 +20,14 @@ from enum import Enum
 from typing import TYPE_CHECKING, NoReturn
 
 from . import isa
-from .devices import Printer, TapePunch, TapeReader
+from .devices import (
+    MagTape,
+    Printer,
+    TapeError,
+    TapePunch,
+    TapeReader,
+    TapeWord,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -66,6 +73,7 @@ IL_TAG = {1: light(1), 2: light(2), 3: light(3)}
 IL_MOV = light(4)
 IL_EOV = light(5)
 IL_DIVCHK = light(6)
+IL_TAPE_ERROR = light(7)
 ML_NOROUND = light(1)
 ML_REPEAT = light(2)
 ML_TRAP = light(3)
@@ -121,6 +129,7 @@ class Machine:
     reader: TapeReader = field(default_factory=TapeReader)
     punch: TapePunch = field(default_factory=TapePunch)
     printer: Printer = field(default_factory=Printer)
+    mag_tapes: dict[int, MagTape] = field(default_factory=dict)
     typewriter: list[str] = field(default_factory=list)
     steps: int = 0
     trace: list[str] | None = None
@@ -403,6 +412,16 @@ class Machine:
             value ^= MANT_MASK
         return value
 
+    def _indirect_word(self, addr: int) -> int:
+        """Return the 24 address bits of an indirect word.  A special register
+        gives its plain 15 bits, not the sign-extended word an ordinary
+        fetch sees: the MT System's ``TRA @*P2`` returns (1968) need this
+        for P2 >= 40000.  INFERRED.
+        """
+        if addr >= SPECIAL_BASE:
+            return self.special[addr - SPECIAL_BASE]
+        return self.read(addr) & ADDR24_MASK
+
     def _resolve(self, ia: int, bm: int, m: int) -> int:
         """Field 4 address formation (BMO VII-5)."""
         for _ in range(100_000):
@@ -411,7 +430,7 @@ class Machine:
                     m = oc_add(m, self.b[reg], SHORT_BITS)
             if not ia:
                 return m
-            ind = self.read(m) & ADDR24_MASK
+            ind = self._indirect_word(m)
             ia, bm, m = ind >> 23, (ind >> 15) & 0o377, ind & SHORT_MASK
         self.halt = Halt.INDIRECT_LOOP
         raise _AbortError
@@ -433,7 +452,7 @@ class Machine:
             self.i = (self.i & ~SHORT_MASK) | m
             if not ia:
                 break
-            ind = self.read(m) & ADDR24_MASK
+            ind = self._indirect_word(m)
             self.i = (self.i & ~ADDR24_MASK) | ind
             ia, bm, m = ind >> 23, (ind >> 15) & 0o377, ind & SHORT_MASK
         else:
@@ -804,6 +823,19 @@ class Machine:
             self.atr = f.op3
         option = f.op4 & 3
         double = bool(f.op4 & 4)
+        if mask and option == 1 and f.im & 4:
+            # The "replace" orders RPE, RPM, RPL, RPR, RPA, RPI (AL68
+            # p.8), in the immediate forms the MT System hand-codes
+            # (`21600-> -@SAP2` at CALL 57703; `21601 -@NEXBLK/-@NEXEND`
+            # at MAIN 57477, 57501, 57646): the selected part of (U)
+            # replaces that part of the word at M, the rest of which is
+            # kept.  Ordinary RPA (21601, IM 0, as in the SPIREL listings,
+            # e.g. programs/spirel-226-sort.oct:18) already replaces via
+            # the bring-then-store path.  INFERRED for how the hardware
+            # did it.
+            kept = self.read(self.m) & mask
+            self.write(self.m, (self.u & ~mask) | kept, self.atr)
+            return
         self.u = (self.u & ~mask) | (self.s & mask)
         if not double:
             self._store(option, self.u, self.atr)
@@ -1010,10 +1042,78 @@ class Machine:
             self.printer.order(self, f.op2, f.op3)
         elif f.op1 == 7:
             pass  # oscilloscope plot / film advance: no visible effect yet
+        elif f.op1 in (4, 5, 6):
+            self._mag_tape(f)
         else:
             self.halt = Halt.UNIMPLEMENTED
-            self.halt_detail = f"magnetic tape order {f.op:05o}"
+            self.halt_detail = f"class 6 order {f.op:05o}"
             raise _AbortError
+
+    def mount_mag_tape(self, unit: int, tape: MagTape) -> None:
+        self.mag_tapes[unit] = tape
+
+    def _mag_tape(self, f: isa.Fields) -> None:
+        """Write (OP1 4), read (5) and search/rewind (6) on tape unit OP2."""
+        if f.op1 == 6 and f.op4 & 2 and not f.op4 & 1:
+            return  # momentary forward: BMO p.47 says OP2 is ignored
+        unit = f.op2 & 3
+        tape = self.mag_tapes.get(unit)
+        if tape is None:
+            self._hang(f"no magnetic tape mounted on unit {unit}")
+        backward = bool(f.op3 & 4)
+        try:
+            if f.op1 == 6:
+                if f.op4 & 1:
+                    tape.rewind()
+                else:
+                    marker = self.s & 0o377
+                    if not tape.search(marker, backward=backward):
+                        self._hang(f"marker {marker:03o} not found on tape")
+                return
+            if f.op1 == 4:
+                self._tape_write(f, tape, backward=backward)
+            else:
+                self._tape_read(f, tape, backward=backward)
+        except TapeError as e:
+            self._hang(f"magnetic tape: {e}")
+
+    def _tape_write(
+        self, f: isa.Fields, tape: MagTape, *, backward: bool
+    ) -> None:
+        if tape.not_write:
+            self._hang("write to a tape unit set to NOT WRITE")
+        if f.op3 & 2:
+            tape.write_marker(self.s & 0o377, backward=backward)
+            return
+        n = self.m
+        tt = self.lights(TT)
+        first = (tt - n + 1) & SHORT_MASK if backward else tt
+        tape.write_words(
+            [
+                TapeWord(
+                    self.mem[(first + k) & SHORT_MASK],
+                    self.tags[(first + k) & SHORT_MASK],
+                )
+                for k in range(n)
+            ],
+            backward=backward,
+        )
+        self.set_lights(TT, tt - n if backward else tt + n)
+
+    def _tape_read(
+        self, f: isa.Fields, tape: MagTape, *, backward: bool
+    ) -> None:
+        got = tape.read_words(
+            self.m, backward=backward, through_markers=bool(f.op4 & 2)
+        )
+        if f.op4 & 4:
+            return  # no store: the tape only moves
+        ft = self.lights(FT)
+        k = len(got)
+        first = (ft - k + 1) & SHORT_MASK if backward else ft
+        for j, item in enumerate(got):
+            self.write((first + j) & SHORT_MASK, item.word, item.tag)
+        self.set_lights(FT, ft - k if backward else ft + k)
 
     def _read_tape(self, width: int, *, no_tape_flag: bool) -> None:
         """RTR / RHX (BMO VII-19): read frames until a 1 spills from U."""

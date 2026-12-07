@@ -59,6 +59,101 @@ class TapePunch:
         self.frames.append(frame & 0o177)
 
 
+class TapeError(Exception):
+    """Raised when a tape operation runs off the load point."""
+
+
+@dataclass(frozen=True)
+class Marker:
+    """A marker on the tape, written by WMK and found by SMK (0-377 octal)."""
+
+    value: int
+
+
+@dataclass(frozen=True)
+class TapeWord:
+    """A 42-bit word with its tag bits, as written on tape."""
+
+    word: int
+    tag: int = 0
+
+
+@dataclass
+class MagTape:
+    """In-memory magnetic tape: markers and words, and the head position.
+
+    ``position`` is the gap between items, so 0 is the load point and
+    ``len(items)`` is the end of the written tape.
+    """
+
+    items: list[Marker | TapeWord] = field(default_factory=list)
+    position: int = 0
+    not_write: bool = False
+
+    def rewind(self) -> None:
+        self.position = 0
+
+    def _write(self, new: list[Marker | TapeWord], *, backward: bool) -> None:
+        n = len(new)
+        if backward:
+            if self.position - n < 0:
+                raise TapeError("write backward past the load point")
+            self.items[self.position - n : self.position] = new
+            self.position -= n
+        else:
+            self.items[self.position : self.position + n] = new
+            self.position += n
+
+    def write_words(self, words: list[TapeWord], *, backward: bool) -> None:
+        self._write(list(words), backward=backward)
+
+    def write_marker(self, value: int, *, backward: bool) -> None:
+        self._write([Marker(value & 0o377)], backward=backward)
+
+    def read_words(
+        self, n: int, *, backward: bool, through_markers: bool = False
+    ) -> list[TapeWord]:
+        """Read up to n words, returned front to back."""
+        out: list[TapeWord] = []
+        step = -1 if backward else 1
+        while len(out) < n:
+            index = self.position - 1 if backward else self.position
+            if not 0 <= index < len(self.items):
+                break
+            item = self.items[index]
+            if isinstance(item, Marker):
+                if not through_markers:
+                    break
+            else:
+                out.append(item)
+            self.position += step
+        if backward:
+            out.reverse()
+        return out
+
+    def search(self, value: int, *, backward: bool) -> bool:
+        """Move past the next marker with this value; False if none."""
+        target = Marker(value & 0o377)
+        if backward:
+            while self.position > 0:
+                self.position -= 1
+                if self.items[self.position] == target:
+                    return True
+            return False
+        while self.position < len(self.items):
+            self.position += 1
+            if self.items[self.position - 1] == target:
+                return True
+        return False
+
+    def markers(self) -> list[tuple[int, int]]:
+        return [
+            (i, item.value)
+            for i, item in enumerate(self.items)
+            if isinstance(item, Marker)
+        ]
+
+
 @dataclass
 class Printer:
     """Line printer (BMO VII-21, AL68 p.14-15).

@@ -1,6 +1,6 @@
 """Unit tests drawn from the worked examples in the manuals."""
 
-from r1_emulator.cpu import IL, IL_MOV, ML, ML_REPEAT, Halt, Machine
+from r1_emulator.cpu import IL, IL_MOV, ML, ML_REPEAT, P2, Halt, Machine
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.word import (
     float_value,
@@ -8,6 +8,7 @@ from r1_emulator.word import (
     from_octal,
     int_to_word,
     mant_to_int,
+    short_to_word,
 )
 
 
@@ -184,3 +185,59 @@ def test_self_loading_tape_boot() -> None:
     assert m.run(1000) is Halt.HTR  # runs into the zero word after the program
     assert [m.mem[0o100 + k] for k in range(5)] == words
     assert m.cc == 0o101  # word 1 at START is an unconditional HTR
+
+
+def test_indirect_through_special_register_uses_15_bits() -> None:
+    # CALL's and MAIN's returns are "TRA @*P2" (MT System, 1968).  Read as
+    # a full word, a special register is sign-extended (BMO IX-6), which
+    # for P2 >= 40000 would set IA and every BM bit in the indirect word.
+    # As an indirect address it must give its plain 15 bits.  INFERRED.
+    m = Machine()
+    m.set_lights(P2, 0o57712)
+    m.load_words(0o100, [from_octal("01 01000 00 4400 77774")])  # TRA @*P2
+    m.load_words(0o57712, [from_octal(HALT)])
+    m.start(0o100)
+    assert m.run(100) is Halt.HTR
+    assert m.cc == 0o57713
+
+
+def test_fetch_from_special_register_is_still_sign_extended() -> None:
+    m = Machine()
+    m.set_lights(P2, 0o57712)
+    m.load_words(
+        0o100,
+        [from_octal("01 21700 00 0000 77774"), from_octal(HALT)],  # CLA P2
+    )
+    m.start(0o100)
+    m.run(100)
+    assert m.u == short_to_word(0o57712)
+
+
+def test_replace_address_keeps_rest_of_word() -> None:
+    # AL68 p.8: RPA -- "Address portion of (U) replaces address portion
+    # of word at location M".  This test uses the MT System's immediate form.
+    # CALL's WRITE entry (MT System, 1968, 57703) puts its return address
+    # into SAP2 with "21600-> -@SAP2".
+    m = Machine()
+    m.mem[0o57] = from_octal("00 00000 00 0000 00023")
+    m.u = from_octal("00 00000 00 0000 01001")
+    m.load_words(
+        0o100,
+        [from_octal("01 21601 00 5000 00057"), from_octal(HALT)],  # RPA -@57
+    )
+    m.start(0o100)
+    m.run(100)
+    assert m.mem[0o57] == from_octal("00 00000 00 0000 01001")
+
+
+def test_replace_address_into_a_full_word() -> None:
+    m = Machine()
+    m.mem[0o200] = from_octal("12 34567 12 3456 71234")
+    m.u = from_octal("77 77777 77 7777 54321")
+    m.load_words(
+        0o100,
+        [from_octal("01 21601 00 4000 00200"), from_octal(HALT)],  # RPA @200
+    )
+    m.start(0o100)
+    m.run(100)
+    assert m.mem[0o200] == from_octal("12 34567 12 3456 54321")

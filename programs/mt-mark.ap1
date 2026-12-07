@@ -1,0 +1,84 @@
+# AP1 source for mt-mark.oct.  `r1 asm programs/mt-mark.ap1` reassembles
+# it to that listing word for word (tests/asm_test.py).
+#
+# Rice Magnetic Tape System MARK program, unit 2.  Assembled 1/03/68
+# 10.08 (the listing prints the year as 65, and the first page has the
+# 5 overwritten in pencil), from sources/102726236.pdf, PDF pages 46-47
+# (source), 48 (octal) and 48-49 (symbol table).  ORG 57300.  See
+# mt-mark.md.
+#
+# Where the listing has an arrow it is written `->`, `@` is the
+# listing's `a`, and the blanks the listing has after commas in ADDR are
+# dropped.  The listing prints B2-1 as `B2=1`.
+
+        ORG     57300
+             REM         TAPE SYSTEM MARK PROGRAM
+             REM         MAGNETIC TAPE UNIT
+MTU          EQU         200
+MARK         TRA         @SAVE
+             CLA         @EXIT
+             STO         @SAP2
+        Z    STO         @SU
+             SB1         @LOBLK
+WRITE        WMZ,MTU     @201
+        B1   STO         @BLKNO
+             STT         @MAIN
+             WDZ,MTU     @MAINLN
+             WMZ,MTU     @377
+             STT         @CALL
+             WDZ,MTU     @CALLEN
+             WMZ,MTU     @B1
+             SB3         @376
+             REM         MAIN WRITE LOOP
+        Z    BAU         @BOTNO
+             STO         @NEXBLK
+        Z    BAU         @BLKLEN-1
+             STO         @NEXEND
+WRTLP        WMZ,MTU     @B3,B3-1
+        Z    BAU         @TOPNO,U->T4
+             IF(NNZ)SKP  NEXEND
+             TRA         @CKER
+        T4   STO         @NEXEND
+             SLN         @40000
+CKER         CLA         NEXBLK,U->B5
+             BUS         NEXEND,U->B4
+             TSR         @CKSUM,B4+1
+        I    ADD         NEXEND,U->B4
+        T4   LDR->       B4,R->T4
+             STT         @B5
+             WDZ,MTU     @B2
+        T4   STO,WTG     @B4
+             SB2,ERM     @MARKS
+             WMZ,MTU     @LOTMRK,B2-1
+             IF(SLF)SKP  @40000
+             TRA         @OUT
+        B4   21601       -@NEXBLK
+             ADD         @BLKLEN-1
+             21601       -@NEXEND
+             TRA         @WRTLP
+OUT          SLF         @40000
+        B1   IF(POS)SKP  @HIBLK,B1+1
+             TRA         @WRITE
+        Z    TRA         @CALL,U->T7
+             REM         CONSTANTS
+BLKLEN       EQU         10000
+BLKNO        EQU         57673
+BOTNO        EQU         10
+CALL         EQU         57700
+CALLEN       EQU         70
+CKSUM        EQU         57675
+EXIT         EQU         23
+HIBLK        EQU         40
+LOBLK        EQU         1
+LOTMRK       EQU         330
+MAIN         EQU         57400
+MAINLN       EQU         300
+MARKS        EQU         4
+NEXBLK       EQU         57403
+NEXEND       EQU         57674
+SAP2         EQU         57
+SAVE         EQU         57727
+SU           EQU         65
+TOPNO        EQU         57377
+             HTR         @MARK
+             END

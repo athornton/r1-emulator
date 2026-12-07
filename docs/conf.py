@@ -1,5 +1,8 @@
 from documenteer.conf.guide import *
 
+# The superpowers plans and specs are working notes, not part of the site.
+exclude_patterns = [*globals().get("exclude_patterns", []), "superpowers/**"]
+
 # This is not a Rubin Observatory project: replace documenteer's Rubin logo,
 # favicon, colours, "Rubin docs" link and lsst.io analytics.
 html_theme_options["logo"] = {

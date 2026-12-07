@@ -1,0 +1,276 @@
+# AP1 source for mt-main.oct.  `r1 asm programs/mt-main.ap1` reassembles
+# it to that listing word for word (tests/asm_test.py).
+#
+# Rice Magnetic Tape System MAIN program, unit 2.  Assembled 8/06/68
+# 14.57 (the listing prints the year as 65; page 6 is stamped 14.58),
+# from sources/102726236.pdf, PDF pages 29-34 (source), 35-38 (octal)
+# and 38-39 (symbol table).  ORG 57400.  See mt-main.md.
+#
+# Where the listing has an arrow it is written `->`, `@` is the
+# listing's `a`, and the blanks the listing has after commas in ADDR are
+# dropped.  The listing prints B1-1 and B4-1 as `B1=1`, `B4=1` in places.
+
+        ORG     57400
+             REM         MAIN TAPE SYSTEM PROGRAM
+             REM         MAGNETIC TAPE UNIT
+MTU          EQU         200
+             OCT         Z
+NO           OCT         000007421700255200
+ARROW        OCT         002522222222222222
+NEXBLK       OCT         0
+             REM         WRITE PROGRAM
+             REM         MANUAL ENTRY
+WRITIN  T7   IF(PNZ)TRA  @PEWP-1,CC+1
+             SMZ,MTU,BCK @*BLKNO,CC+1
+BACKER       CLA         ARROW,U->T4
+             ILF         @77777
+BACK         ILN         @*BLKNO,R->Z
+             HTR         @ONWD,U->T5
+             REM         FETCH TO RETURN
+             TRA         @RESTOR
+             TRA         @*SAP2
+WRBOOT       CLA         @23
+             STO         SAP2
+        Z    BAU         -@SCHLIT
+             AND->       SAIL,R->Z
+ONWD    T5   IF(NUL)SKP  T4
+        T5   STO         @CONTRL,CC+1
+        Z    STO         @CONTRL
+             SLF         40000
+             CLA         SL,U->T7
+HMMM         IF(NUL)TRA  @HMMM,CC+1
+             LT7         IL
+             CLA         @LOC
+             LDR->       SAP2
+        R    STO         @SPSV,CC+1
+             REM         PROGRAMMED ENTRY
+PEWP    Z    STO         @CONTRL
+             SPF         @SETBLK
+             REM         SEARCH FOR DESIRED BLOCK
+SEARCH  T7   IF(PNZ)SKP  @HIBLK
+        T7   IF(POS)SKP  @LOBLK
+             TRA         @NOBLKX
+        T7   IF(POS)SKP  BLKNO
+             SMZ,BCK,MTU T7
+             SMZ,MTU     T7
+        T7   STO         @BLKNO
+             REM         INITIALIZE FOR FIRST SUB-BLOCK
+        Z    BAU         @BOTNO,R->Z
+             STO         @NEXBLK,R->B1
+        Z    BAU         @BLKLEN-1,B1-1
+             STO         @NEXEND
+        Z    TRA         @PF,U->PF
+             REM         SET UP FOR SUB-BLOCK WRITE
+SETBLK  Z    SMZ,MTU     @B1,U->B3
+        Z    BAU         @TOPNO,U->T4
+             IF(NNZ)SKP  NEXEND
+             TRA         @CKER
+        T4   STO         @NEXEND
+             SLN         @40000
+             REM         CHECKSUM NEXT SUB-BLOCK
+CKER    Z    BAU         NEXBLK,U->B5
+             BUS         NEXEND,U->B4
+             TSR         @CKSUM,B4+1
+        I    ADD         NEXEND,U->B4
+             REM         WRITE AND CHECK SUB-BLOCK
+WRITE   T4   LDR->       B4,PF+1
+             STT         @B5,R->T4
+        PF   WDZ,MTU     @B2,B3+1
+             SMZ,BCK,MTU @B1
+             SMZ,MTU     @B1
+        T4   LDR->       B4,R->T4
+             ILF         @RMTE
+             RDZ,NST,MTU @B2
+        Z    LDR         -@RMTE
+             IF(NUL)SKP  IL
+             TRA         @WRITER
+             REM         CHECK FOR LAST SUB=BLOCK
+             IF(SLF)SKP  @40000
+             TRA         @EX
+             REM         INITIALIZE FOR NEXT SUB-BLOCK WRITE
+        B4   21601       -@NEXBLK,B1-1
+             ADD         @BLKLEN-1
+             21601       -@NEXEND
+             TRA         @SETBLK
+             REM         CHECKSUM (B4) WORDS BEGINNING
+             REM         AT (B5) + T4.  (B2) AT EXIT
+             REM         = (B4) +1.
+CKSUM        SB6         @1,B5-1
+        B5   RWT         CHECK,B5+1
+             MLN         @ATRBAR
+        Z    SB2,ERM     @B4+1
+CHECK        SYD         (B5+1)+B6,B4-1
+             MLF         @ATRBAR
+             TRA         @PF,U->T4
+             REM         WRITE ERROR ROUTINE
+WRITER  B3   IF(NNZ)SKP  @TRYS
+             TRA         @WRITEX
+             SMZ,BCK,MTU @B1
+             SMZ,MTU     @B1
+             TRA         @WRITE,PF-1
+             REM         NO SUCH BLOCK EXIT
+NOBLKX  -I   TRA         @RESTOR,U->T7
+             TRA         @*SAP2,CC+1
+             REM         NORMAL WRITE EXIT
+EX      Z    SLF         @40000,U->T7
+             TRA         @RESTOR
+             TRA         @*SAP2,CC+1
+             REM         UNABLE TO WRITE EXIT
+WRITEX       LT7         -@2
+             TRA         @RESTOR
+             TRA         *SAP2,CC+1
+             REM         RESTORE ALL FAST REGISTERS
+RESTOR       SLF         @77777
+             ILF         @77777
+             MLF         @77777
+             TLF         @77777
+             SB6         @SASPR
+             SLN         @*B6,B6+1
+             ILN         @*B6,B6+1
+             MLN         @*B6,B6+1
+             TLN         @*B6,B6+1
+             STX         @*B6,B6+1
+             STT         @*B6,B6+1
+             SFT         @*B6
+             LDR         SR
+             LDU         SU
+             LT4         ST4
+             LT5         ST5
+             LT6         ST6
+             SB1         @*SAB1
+             SB2         @*SAB2
+             SB3         @*SAB3
+             SB4         @*SAB4
+             SB5         @*SAB5
+             SB6         @*SAB6
+             SPF         @*SAPF
+             TRA         @*P2
+             REM         MANUAL WRITE (AND READ) EXIT
+LOC          NOP         Z
+        T7   IF(POS)TRA  @*SPSV
+        S    STO         @SAP2
+             TRA         @SAVE
+             SLF         @77777
+             ILF         @77777
+        T7   IF(ZER)SKP  -@1
+             CLA         NO,CC+1
+             TRA         @BACKER
+             TRA         BACKER-1,U->T4
+             REM         READ PROGRAM
+             REM         MANUAL ENTRY READ
+READIN  T7   IF(PNZ)TRA  @PERP
+HEWEGO       CLA         ARROW,U->T4
+HALT         ILF         @77777
+             ILN         @*BLKNO
+             HTR         GO,U->T5
+             REM         FETCH TO EXIT
+             TRA         @RESTOR
+             TRA         @PF
+GO           IF(SLF)SKP  40000
+             TRA         WRBOOT
+             CLA         SL,U->T7
+HERE         IF(NUL)TRA  @HERE,CC+1
+             LT7         IL
+             CLA         @REDOUT
+             LDR->       SAP2
+        R    STO         @SPSV
+             REM         PROGRAMMED ENTRY READ
+PERP         TSR         @SEARCH
+             REM         SET UP TO READ SUB=BLOCK
+SETUP   Z    SMZ,MTU     @B1,U->B3
+        Z    BAU         @TOPNO,U->T4
+             IF(NNZ)SKP  NEXEND
+             TRA         @READER
+        T4   STO         @NEXEND
+             SLN         @40000
+             REM         READ SUB=BLOCK
+READER  Z    BAU         NEXBLK,U->B5
+             BUS         NEXEND,U->B4
+THERE        ILF         @RMTE
+             MLN         @RMTEBR
+             SFT         @B5,PF+1
+        PF   RDZ,MTU     @B4+2,B3+1     ; (57625) pencilled in the margin
+             MLF         @RMTEBR,B4+1
+             REM         CHECK FOR RMTE
+        Z    LDR         -@RMTE
+             IF(NUL)SKP  IL
+             TRA         @READRR
+             REM         CHECKSUM THE LAST SUB-BLOCK
+CHEKS        TSR         @CKSUM,B4+1
+        T4   IF(NUL)TRA  @TEST,B2-1
+             REM         CHECKSUM ERROR ROUTINE
+        B2   SMZ,BCK,MTU @B1,U->B4
+             SMZ,MTU     @B1
+        B3   IF(POS)SKP  @LASTRY,B4-1
+             TRA         @THERE,B4-1
+             SLF         @77777
+             CLA         NO
+             51000       @HALT,I->CC
+             REM         INITIALIZE FOR NEXT SUB-BLOCK READ
+NORMAL  Z    BAU         @B2+B5,B1-1
+             STO         @NEXBLK
+             ADD         @BLKLEN-1
+             21601       -@NEXEND
+             TRA         @SETUP
+             REM         CHECK FOR LAST SUB=BLOCK
+TEST         IF(SLN)SKP  @40000
+             TRA         @NORMAL,B2-1
+             REM         NORMAL READ EXIT
+        Z    TRA         RESTOR,U->T7
+             LT7         CONTRL
+        T7   IF(ZER)TRA  CC+1
+             TSR         @*XCWD
+        Z    SPF         @*SAPF,U->T7
+             CLA         SU
+             TRA         @*SAP2
+             REM         READ ERROR ROUTINE
+READRR  B3   IF(NNZ)SKP  @TRYS
+             TRA         @CHEKS
+             SMZ,BCK,MTU @B1
+             SMZ,MTU     @B1
+             TRA         @THERE,B4-1
+             REM         MANUAL READ ERROR EXIT
+REDOUT       CLA         SPSV
+             STO         @SAP2
+             TRA         @SAVE
+             SLF         @77777
+             TRA         @HEWEGO
+             REM         CONSTANTS
+ATRBAR       EQU         04000
+BLKLEN       EQU         10000
+BLKNO        OCT         0
+BOTNO        EQU         10
+CONTRL       EQU         63
+HIBLK        EQU         40             ; pencilled "/..." after 40, see the .md
+LASTRY       EQU         10
+LOBLK        EQU         1
+NEXEND       OCT         0
+RMTE         EQU         00400
+RMTEBR       EQU         00400
+SAB1         EQU         41
+SAB2         EQU         42
+SAB3         EQU         43
+SAB4         EQU         44
+SAB5         EQU         45
+SAB6         EQU         46
+SAIL         EQU         51
+SAPF         EQU         47
+SAP2         EQU         57
+SASPR        EQU         50
+SAVE         EQU         57727
+SCHLIT       EQU         00170
+SPSV         EQU         64
+SR           EQU         40
+ST4          EQU         60
+ST5          EQU         61
+ST6          EQU         62
+SU           EQU         65
+TOPNO        EQU         57377
+TRYS         EQU         5
+XCWD         EQU         126
+             REM         ENTRY POINTS
+             TRA         @CKSUM
+             TRA         @WRITIN
+             TRA         @READIN
+             HTR         Z
+             END
