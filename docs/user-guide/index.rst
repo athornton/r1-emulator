@@ -12,6 +12,7 @@ Run a transcribed listing with the :command:`r1` command:
    r1 run programs/tree.oct --trace
 
 ``r1 run`` builds a self-loading paper tape from the listing and boots it with the console LOAD switch, unless ``--start`` gives an octal start address.
+``--era YEAR`` emulates the machine as it was in that year, one of 1961, 1962, 1963, 1966 and 1968 (``--era 1961`` for the 1961 hardware tests); without it the machine is the most compatible superset (see "Machine era" in :doc:`/isa`).
 See :doc:`/isa` for the machine as emulated and :doc:`/transcribing` for the listing format.
 
 Assembling

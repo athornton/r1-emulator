@@ -78,8 +78,8 @@ obeys a program-executed 60020 like the console LOAD.
   53, not `ERROR`. Words 13 and 17 of the first tape are typed as
   `015001100400000242` (ORU→ with the immediate bit). The emulator ORs
   the literal 242 into U, not the contents of 242, as BMO says for an
-  immediate address; the 1961 machine evidently used the contents. Not
-  changed.
+  immediate address; the 1961 machine evidently used the contents. With
+  `--era 1961` the emulator does too, and the line is `ERROR`.
 
 ## Uncertain readings
 
