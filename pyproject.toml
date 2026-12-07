@@ -39,6 +39,7 @@ dev = [
     "coverage[toml]",
     "pytest",
     "pytest-cov",
+    "pytest-xdist",
     "uv",
 ]
 docs = [
