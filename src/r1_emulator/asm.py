@@ -951,6 +951,8 @@ def _number_word(op: str, item: str) -> int:
     neg = text.startswith("-")
     text = text.lstrip("+-")
     if op == "OCT":
+        if text == "Z":  # the zero register: a zero word (MT System MAIN)
+            return 0
         if not _OCTAL.fullmatch(text) or len(text) > 18:
             raise ValueError(item)
         value = int(text, 8)

@@ -311,6 +311,12 @@ def test_dec_and_oct() -> None:
     assert w[4:] == [0o17, 0o060000000000000000, int_to_word(-3), 0xFF]
 
 
+def test_oct_z_is_a_zero_word() -> None:
+    # MT System MAIN begins with "OCT Z".
+    prog = assemble(" ORG 100\n OCT Z\n OCT 7\n END\n")
+    assert [prog.words[0o100], prog.words[0o101]] == [0, 7]
+
+
 def test_bcd_and_rem() -> None:
     prog = assemble(" ORG 100\n REM ignored\n BCD AB 12\n END\n")
     assert list(prog.words) == [0o100]
