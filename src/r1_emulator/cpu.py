@@ -20,7 +20,14 @@ from enum import Enum
 from typing import TYPE_CHECKING, NoReturn
 
 from . import isa
-from .devices import Printer, TapePunch, TapeReader
+from .devices import (
+    MagTape,
+    Printer,
+    TapeError,
+    TapePunch,
+    TapeReader,
+    TapeWord,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -66,6 +73,7 @@ IL_TAG = {1: light(1), 2: light(2), 3: light(3)}
 IL_MOV = light(4)
 IL_EOV = light(5)
 IL_DIVCHK = light(6)
+IL_TAPE_ERROR = light(7)
 ML_NOROUND = light(1)
 ML_REPEAT = light(2)
 ML_TRAP = light(3)
@@ -121,6 +129,7 @@ class Machine:
     reader: TapeReader = field(default_factory=TapeReader)
     punch: TapePunch = field(default_factory=TapePunch)
     printer: Printer = field(default_factory=Printer)
+    mag_tapes: dict[int, MagTape] = field(default_factory=dict)
     typewriter: list[str] = field(default_factory=list)
     steps: int = 0
     trace: list[str] | None = None
@@ -1010,10 +1019,78 @@ class Machine:
             self.printer.order(self, f.op2, f.op3)
         elif f.op1 == 7:
             pass  # oscilloscope plot / film advance: no visible effect yet
+        elif f.op1 in (4, 5, 6):
+            self._mag_tape(f)
         else:
             self.halt = Halt.UNIMPLEMENTED
             self.halt_detail = f"magnetic tape order {f.op:05o}"
             raise _AbortError
+
+    def mount_mag_tape(self, unit: int, tape: MagTape) -> None:
+        self.mag_tapes[unit] = tape
+
+    def _mag_tape(self, f: isa.Fields) -> None:
+        """Write (OP1 4), read (5) and search/rewind (6) on tape unit OP2."""
+        unit = f.op2 & 3
+        tape = self.mag_tapes.get(unit)
+        if tape is None:
+            self._hang(f"no magnetic tape mounted on unit {unit}")
+        backward = bool(f.op3 & 4)
+        try:
+            if f.op1 == 6:
+                if f.op4 & 1:
+                    tape.rewind()
+                elif f.op4 & 2:
+                    pass  # momentary forward: no effect on an in-memory tape
+                else:
+                    marker = self.s & 0o377
+                    if not tape.search(marker, backward=backward):
+                        self._hang(f"marker {marker:03o} not found on tape")
+                return
+            if f.op1 == 4:
+                self._tape_write(f, tape, backward=backward)
+            else:
+                self._tape_read(f, tape, backward=backward)
+        except TapeError as e:
+            self._hang(f"magnetic tape: {e}")
+
+    def _tape_write(
+        self, f: isa.Fields, tape: MagTape, *, backward: bool
+    ) -> None:
+        if tape.not_write:
+            self._hang("write to a tape unit set to NOT WRITE")
+        if f.op3 & 2:
+            tape.write_marker(self.s & 0o377, backward=backward)
+            return
+        n = self.m
+        tt = self.lights(TT)
+        first = (tt - n + 1) & SHORT_MASK if backward else tt
+        tape.write_words(
+            [
+                TapeWord(
+                    self.mem[(first + k) & SHORT_MASK],
+                    self.tags[(first + k) & SHORT_MASK],
+                )
+                for k in range(n)
+            ],
+            backward=backward,
+        )
+        self.set_lights(TT, tt - n if backward else tt + n)
+
+    def _tape_read(
+        self, f: isa.Fields, tape: MagTape, *, backward: bool
+    ) -> None:
+        got = tape.read_words(
+            self.m, backward=backward, through_markers=bool(f.op4 & 2)
+        )
+        if f.op4 & 4:
+            return  # no store: the tape only moves
+        ft = self.lights(FT)
+        k = len(got)
+        first = (ft - k + 1) & SHORT_MASK if backward else ft
+        for j, item in enumerate(got):
+            self.write((first + j) & SHORT_MASK, item.word, item.tag)
+        self.set_lights(FT, ft - k if backward else ft + k)
 
     def _read_tape(self, width: int, *, no_tape_flag: bool) -> None:
         """RTR / RHX (BMO VII-19): read frames until a 1 spills from U."""
