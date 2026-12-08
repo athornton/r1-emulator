@@ -158,6 +158,22 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    runs dry. With `reader_waits` the machine halts as "waiting for paper
    tape" in the middle of the read order, keeping the partial word in U and
    R; placing tape re-enters the order at OPN and carries on through AUX.
+   While it waits, OPN stays primed and CONTINUE does nothing.
+
+   **Field control** (BMO XII-6/7). The cycle runs a field at a time when
+   any field switch is not down: it stops (`Halt.FIELD_STOP`) with a field
+   primed when that field's switch is up or neutral, and the field's push
+   button executes it. After AUX, SETU is primed if repeat mode carries on
+   (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
+   executes it. LOAD PAPER TAPE primes OPN ("an execution sequence is
+   started in OPN", BMO XII-5) and, like CONTINUE and placing tape, carries
+   the order on to its end unless a field switch stops it. **INFERRED**:
+   priming a field abandons the rest of the cycle in progress (registers
+   keep what the completed fields left; a waiting HTR or tape read is
+   abandoned and the machine stops); the field executed next begins an
+   order; LOAD clears CTR with I; a FETCH primed in repeat mode obeys I
+   again without fetching, as the whole-order cycle always has; a native
+   stand-in runs as the FETCH field.
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and

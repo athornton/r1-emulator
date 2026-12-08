@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, NoReturn
 
 from . import isa
@@ -92,6 +92,24 @@ class Switch(Enum):
     DOWN = "down"
 
 
+class Field(IntEnum):
+    """A field of the instruction cycle, in order of execution (BMO XII-6).
+
+    BMO numbers them F0 (FETCH), F1 (SETU), F4 (SETS), F2 (OPN) and
+    F3 (AUX); the values here are the order the console lights show.
+    """
+
+    FETCH = 0
+    SETU = 1
+    SETS = 2
+    OPN = 3
+    AUX = 4
+
+
+# The fields as plain names, for the cycle's inner loop.
+_FETCH, _SETU, _SETS, _OPN, _AUX = Field
+
+
 class Halt(Enum):
     """Why the machine stopped (or `RUNNING` if it has not)."""
 
@@ -104,6 +122,7 @@ class Halt(Enum):
     INDIRECT_LOOP = "indirect address loop"
     UNIMPLEMENTED = "unimplemented order"
     STEP_LIMIT = "step limit"
+    FIELD_STOP = "stopped at field switch"
 
 
 class _AbortError(Exception):
@@ -142,6 +161,14 @@ class Machine:
     trap_switch: Switch = Switch.DOWN
     trap_point: int = 0  # 0 none, else the trap light 1-4 (BMO XII-8)
     bell: int = 0  # rings so far (continue switch up); the page plays it
+    # Field control (BMO XII-6/7): a switch per field, all down for
+    # automatic running; the field to execute next, and the one executing
+    # while `step_field` runs it (None otherwise).
+    field_switches: list[Switch] = field(
+        default_factory=lambda: [Switch.DOWN] * len(Field)
+    )
+    primed: Field = Field.FETCH
+    executing: Field | None = None
     # Console toggles force light bits on or off (BMO IX-6, XII-3); masks
     # for SL IL ML TL, zero while every toggle is neutral.
     forced_on: list[int] = field(default_factory=lambda: [0] * 4)
@@ -173,6 +200,7 @@ class Machine:
     _s_from_memory_tag: int | None = None
     _orig_i: int = 0
     _next_from_u: bool = False
+    _in_order: bool = False  # an order has begun and not yet ended
     _rules: EraRules = field(default_factory=EraRules)
 
     def __post_init__(self) -> None:
@@ -349,17 +377,20 @@ class Machine:
     # ------------------------------------------------------------ console
 
     def load_paper_tape(self) -> None:
-        """Press the console LOAD PAPER TAPE switch (BMO XII-5)."""
+        """Press the console LOAD PAPER TAPE switch (BMO XII-5).
+
+        U, I and CC are cleared, the read order 60020 is put in I, and "an
+        execution sequence is started in OPN": the order is primed at OPN
+        and carried on, as `run` would, to the end of AUX.
+        """
+        self.prime(Field.OPN)
         self.u = 0
         self.b[0] = 0
         self.i = LOAD_ORDER
+        self.ctr = 0  # I's control tag, cleared with I (INFERRED)
         self.halt = Halt.RUNNING
-        self._next_from_u = False
-        try:
-            self._run_from_opn()
-        except _AbortError:
-            return
-        self._take_next_from_u()
+        self._begin_order()
+        self._finish_order()
 
     def _take_next_from_u(self) -> None:
         """After a read order with ERM (e.g. the LOAD order 60020), the next
@@ -390,18 +421,23 @@ class Machine:
         if self.halt is not Halt.READER_WAIT:
             return
         self.halt = Halt.RUNNING
-        with contextlib.suppress(_AbortError):
-            self._opn(isa.decode(self.i))
-            if self.halt is not Halt.RUNNING:
-                raise _AbortError
-            self._aux_and_after()
+        self._finish_order()
 
     def start(self, address: int) -> None:
+        """Start a new order at ``address``: FETCH is primed."""
+        self.prime(Field.FETCH)
         self.b[0] = address & SHORT_MASK
         self.halt = Halt.RUNNING
 
     def press_continue(self) -> None:
-        """Continue after an HTR halt: (M) -> CC, then finish the order."""
+        """Continue after an HTR halt: (M) -> CC, then finish the order.
+
+        After any other stop the machine runs on from the primed field.
+        While the reader waits for tape it does nothing: `place_tape`
+        resumes the waiting order.
+        """
+        if self.halt is Halt.READER_WAIT:
+            return
         self.trap_point = 0
         if self.halt is not Halt.HTR or self._pending_target is None:
             self.halt = Halt.RUNNING
@@ -410,8 +446,7 @@ class Machine:
         self._pending_target = None
         self.halt = Halt.RUNNING
         self.set_cc(target)
-        with contextlib.suppress(_AbortError):
-            self._aux_and_after()
+        self._finish_order()
 
     def press_trap(self) -> None:
         """Press the console TRAP button (BMO XII-7).
@@ -426,19 +461,43 @@ class Machine:
     def reset(self) -> None:
         """Press the console RESET switch (BMO XII-5): turn off all control
         flip-flops and stop.  Registers, lights and memory are untouched.
-        Pressing CONTINUE afterwards resumes at CC (INFERRED).
+        FETCH is primed, so CONTINUE afterwards resumes at CC (INFERRED).
         """
-        self._pending_target = None
+        self.prime(Field.FETCH)
         self._pending_trap = None
         self.repeat_active = False
-        self._next_from_u = False
         self.trap_point = 0
         self.halt = Halt.HTR
+
+    def prime(self, field: Field) -> None:
+        """Prime ``field``: raise its switch and return it to neutral.
+
+        There is only ever one primed field, so priming abandons the rest
+        of the cycle in progress; the registers keep whatever the completed
+        fields left in them.  The next field executed begins an order (it
+        counts in `steps`).  A halt and transfer waiting for CONTINUE, or a
+        read waiting for tape, is abandoned with the cycle: the machine is
+        left stopped (`Halt.HTR`).  INFERRED (no source describes priming
+        mid-cycle).
+        """
+        self.primed = field
+        self._in_order = False
+        self._pending_target = None
+        self._next_from_u = False
+        if self.halt is Halt.READER_WAIT:
+            self.halt = Halt.HTR
 
     def run(self, max_steps: int = 1_000_000) -> Halt:
         """Run until the machine halts.  Use start(), press_continue() or
         load_paper_tape() to set it running first.
+
+        With every field switch down, orders run whole (`step`).  Otherwise
+        the cycle runs a field at a time and stops (`Halt.FIELD_STOP`) with
+        the field primed when it reaches one whose switch is not down
+        (BMO XII-7).  ``max_steps`` counts orders begun either way.
         """
+        if any(s is not Switch.DOWN for s in self.field_switches):
+            return self._run_fields(max_steps)
         n = 0
         while self.halt is Halt.RUNNING:
             if n >= max_steps:
@@ -448,11 +507,102 @@ class Machine:
             n += 1
         return self.halt
 
-    # ------------------------------------------------------------ cycle
+    def _run_fields(self, max_steps: int) -> Halt:
+        n = 0
+        while self.halt is Halt.RUNNING:
+            if self.field_switches[self.primed] is not Switch.DOWN:
+                self.halt = Halt.FIELD_STOP
+                break
+            if not self._in_order:
+                if n >= max_steps:
+                    self.halt = Halt.STEP_LIMIT
+                    break
+                n += 1
+            self.step_field()
+        return self.halt
 
-    def step(self) -> None:
+    def _finish_order(self) -> None:
+        """Carry the order in progress on to its end, as `run` would."""
+        while self._in_order and self.halt is Halt.RUNNING:
+            if self.field_switches[self.primed] is not Switch.DOWN:
+                self.halt = Halt.FIELD_STOP
+                return
+            self.step_field()
+
+    # ------------------------------------------------------------ cycle
+    #
+    # One method per field (BMO VII-1/2, XII-6).  Each executes its field,
+    # then primes the next one and returns True, or ends the order: it
+    # primes the field the next order starts at and returns False.  An
+    # order abandoned by _AbortError (a hang, an arithmetic tag trap, an
+    # empty reader...) ends with FETCH primed; a read waiting for tape
+    # leaves OPN primed so that `place_tape` re-enters it; an HTR halt
+    # leaves AUX primed for `press_continue`.
+
+    def _begin_order(self) -> None:
         self.steps += 1
         self._repeat_exit = False
+        self._in_order = True
+
+    def _abandon(self) -> bool:
+        self._in_order = False
+        self.primed = _FETCH
+        return False
+
+    def step(self) -> None:
+        """Execute one order: the primed field (normally FETCH, or SETU
+        when repeat mode carries on) through AUX.
+        """
+        if not self._in_order:  # _begin_order, inline for speed
+            self.steps += 1
+            self._repeat_exit = False
+            self._in_order = True
+        primed = self.primed
+        if primed is _FETCH:
+            if not self._fetch_field():
+                return
+            primed = _SETU
+        if primed is _SETU:
+            if not self._setu_field():
+                return
+            primed = _SETS
+        if primed is _SETS:
+            if not self._sets_field():
+                return
+            primed = _OPN
+        if primed is _OPN and not self._opn_field():
+            return
+        self._aux_field()
+
+    def step_field(self) -> None:
+        """Execute the primed field and prime the next: the field's push
+        button, or its switch depressed (BMO XII-6/7).
+        """
+        if not self._in_order:
+            self._begin_order()
+        primed = self.executing = self.primed
+        try:
+            if primed is _FETCH:
+                self._fetch_field()
+            elif primed is _SETU:
+                self._setu_field()
+            elif primed is _SETS:
+                self._sets_field()
+            elif primed is _OPN:
+                self._opn_field()
+            else:
+                self._aux_field()
+        finally:
+            self.executing = None
+
+    def _fetch_field(self) -> bool:
+        """FETCH (F0): bring the next order to I and advance CC.
+
+        A pending trap transfer is fetched instead, and a native stand-in
+        runs here as the whole order.  In repeat mode I is obeyed again
+        without a fetch, as it always has been by `step` (INFERRED for a
+        FETCH primed by hand).
+        """
         if (
             self._pending_trap is None
             and not self.repeat_active
@@ -460,7 +610,8 @@ class Machine:
         ):
             with contextlib.suppress(_AbortError):
                 self.native[self.cc](self)
-            return
+            self._in_order = False
+            return False
         if self._pending_trap is not None:
             self.i = TRAP_ORDER | self._pending_trap
             self._pending_trap = None
@@ -469,7 +620,7 @@ class Machine:
             try:
                 self.i = self.read(self.cc)
             except _AbortError:
-                return
+                return self._abandon()
             self.ctr = self.tags[self.cc] if self.is_memory(self.cc) else 0
             self.b[0] = (self.b[0] + 1) & SHORT_MASK
             if self.light_on(ML, ML_REPEAT):
@@ -480,18 +631,15 @@ class Machine:
             # Trap point 1: control tag after fetching I (TL 4-6).
             if self.ctr and self._trap_enabled(light(3 + self.ctr)):
                 self._trap(0o10 + self.ctr, 1)
-                return
-        try:
-            self._execute()
-        except _AbortError:
-            return
+                return self._abandon()
+        self.primed = _SETU
+        return True
 
-    def _execute(self) -> None:
-        f = isa.decode(self.i)
-        self._orig_i = self.i
-        self._setu(f)
-        self._sets()
-        f = isa.decode(self.i)
+    def _sets_field(self) -> bool:
+        try:
+            self._sets()
+        except _AbortError:
+            return self._abandon()
         # Trap point 2: arithmetic tag after SETS, before OPN (TL 1-3).
         # "Arithmetic tag trapping takes place on the basis of the bits in
         # ATR" (BMO IX-7), not only when S has just come from memory; the
@@ -499,30 +647,9 @@ class Machine:
         tag = self.atr
         if tag and self._trap_enabled(light(tag)):
             self._trap(0o14 + tag, 2)
-            raise _AbortError
-        self._opn(f)
-        if self.halt is not Halt.RUNNING:
-            raise _AbortError
-        self._aux_and_after()
-
-    def _run_from_opn(self) -> None:
-        f = isa.decode(self.i)
-        self._opn(f)
-        self._aux(f)
-
-    def _aux_and_after(self) -> None:
-        f = isa.decode(self.i)
-        self._aux(f)
-        # Trap points 3 and 4: after AUX (TL 7-13).
-        if self.ctr and self._trap_enabled(light(6 + self.ctr)):
-            self._trap(0o10 + self.ctr, 3)
-        elif self._status_trap():
-            self._trap(0o14, 4)
-        if self._repeat_exit:
-            self.turn_off(ML, ML_REPEAT)
-            self.repeat_active = False
-        if self._next_from_u:
-            self._take_next_from_u()
+            return self._abandon()
+        self.primed = _OPN
+        return True
 
     def _trap_enabled(self, tl_mask: int) -> bool:
         return self.light_on(ML, ML_TRAP) and self.light_on(TL, tl_mask)
@@ -553,18 +680,28 @@ class Machine:
 
     # ---------------------------------------------------- fields 1 and 4
 
-    def _setu(self, f: isa.Fields) -> None:
-        if not f.setu_if & 4 and f.setu_f == 0 and f.setu_if & 2:
-            # |Z| and -|Z| give the integers +1 and -1 (AL68 p.21).
-            self.u = oc_from_int(-1 if f.setu_if & 1 else 1, MANT_BITS)
-            return
-        if f.setu_if & 4:
-            value = short_to_word(self.b[f.setu_f])
-        elif self.tflag(f.setu_f):
-            value = self.read(self._resolve24(self.a[f.setu_f]))  # INFERRED
-        else:
-            value = self.read(f.setu_f)
-        self.u = self._inflect(value, f.setu_if & 2, f.setu_if & 1)
+    def _setu_field(self) -> bool:
+        """SETU (F1): set U from the register the SETU field names."""
+        self._orig_i = self.i
+        f = isa.decode(self.i)
+        try:
+            if not f.setu_if & 4 and f.setu_f == 0 and f.setu_if & 2:
+                # |Z| and -|Z| give the integers +1 and -1 (AL68 p.21).
+                self.u = oc_from_int(-1 if f.setu_if & 1 else 1, MANT_BITS)
+            else:
+                if f.setu_if & 4:
+                    value = short_to_word(self.b[f.setu_f])
+                elif self.tflag(f.setu_f):
+                    value = self.read(
+                        self._resolve24(self.a[f.setu_f])
+                    )  # INFERRED
+                else:
+                    value = self.read(f.setu_f)
+                self.u = self._inflect(value, f.setu_if & 2, f.setu_if & 1)
+        except _AbortError:
+            return self._abandon()
+        self.primed = _SETS
+        return True
 
     @staticmethod
     def _inflect(value: int, absolute: int, negate: int) -> int:
@@ -649,31 +786,63 @@ class Machine:
 
     # ------------------------------------------------------------ field 3
 
-    def _aux(self, f: isa.Fields) -> None:
+    def _aux_field(self) -> bool:
+        """AUX (F3), then trap points 3 and 4; ends the order."""
+        f = isa.decode(self.i)
         of, reg = f.aux_of, f.aux_f
-        if of in (0, 1):
-            value = self.u if of == 0 else self.r
-            if reg == 0:
-                if of == 1:
-                    self.r = 0  # R->Z clears R (AL68 p.21)
-            elif self.tflag(reg):
-                self.write(
-                    self._resolve24(self.a[reg]), value, self.atr
-                )  # INFERRED
+        try:
+            if of in (0, 1):
+                value = self.u if of == 0 else self.r
+                if reg == 0:
+                    if of == 1:
+                        self.r = 0  # R->Z clears R (AL68 p.21)
+                elif self.tflag(reg):
+                    self.write(
+                        self._resolve24(self.a[reg]), value, self.atr
+                    )  # INFERRED
+                else:
+                    self.a[reg] = value
+            elif of in (2, 3, 6):
+                inc = {
+                    2: 1,
+                    3: self.special[X - SPECIAL_BASE],
+                    6: SHORT_MASK - 1,
+                }[of]
+                new = oc_add(self.b[reg], inc, SHORT_BITS)
+                if oc_is_zero(new, SHORT_BITS):
+                    self._repeat_exit = True
+                self._set_b(reg, new)
             else:
-                self.a[reg] = value
-            return
-        if of in (2, 3, 6):
-            inc = {2: 1, 3: self.special[X - SPECIAL_BASE], 6: SHORT_MASK - 1}[
-                of
-            ]
-            new = oc_add(self.b[reg], inc, SHORT_BITS)
-            if oc_is_zero(new, SHORT_BITS):
-                self._repeat_exit = True
-            self._set_b(reg, new)
-            return
-        value = {4: self.u & SHORT_MASK, 5: self.r & SHORT_MASK, 7: self.m}[of]
-        self._set_b(reg, value)
+                self._set_b(
+                    reg,
+                    {
+                        4: self.u & SHORT_MASK,
+                        5: self.r & SHORT_MASK,
+                        7: self.m,
+                    }[of],
+                )
+        except _AbortError:
+            return self._abandon()
+        # Trap points 3 and 4: after AUX (TL 7-13).
+        if self.ctr and self._trap_enabled(light(6 + self.ctr)):
+            self._trap(0o10 + self.ctr, 3)
+        elif self._status_trap():
+            self._trap(0o14, 4)
+        if self._repeat_exit:
+            self.turn_off(ML, ML_REPEAT)
+            self.repeat_active = False
+        if self._next_from_u:
+            self._take_next_from_u()
+        self._in_order = False
+        if (
+            self.repeat_active
+            and self._pending_trap is None
+            and self.light_on(ML, ML_REPEAT)
+        ):
+            self.primed = _SETU  # repeat mode: no fetch
+        else:
+            self.primed = _FETCH
+        return False
 
     def _set_b(self, reg: int, value: int) -> None:
         if reg == 0:
@@ -683,18 +852,17 @@ class Machine:
 
     # ------------------------------------------------------------ field 2
 
-    def _opn(self, f: isa.Fields) -> None:
-        handler = (
-            self._class0,
-            self._class1,
-            self._class2,
-            lambda f: None,
-            self._class4,
-            self._class5,
-            self._class6,
-            self._class7,
-        )[f.cls]
-        handler(f)
+    def _opn_field(self) -> bool:
+        """OPN (F2): the operation, by class."""
+        try:
+            f = isa.decode(self.i)
+            self._OPN[f.cls](self, f)
+        except _AbortError:
+            if self.halt is Halt.READER_WAIT:
+                return False  # OPN stays primed: place_tape re-enters it
+            return self._abandon()
+        self.primed = _AUX
+        return self.halt is Halt.RUNNING  # HTR: AUX waits for CONTINUE
 
     def _store(self, option: int, value: int, tag: int = 0) -> None:
         """Store options in OP4: 1 -> M, 2 -> (B6), 3 -> M+(B6)."""
@@ -1338,6 +1506,21 @@ class Machine:
     def _class7(self, f: isa.Fields) -> None:
         # WAT and the A-D orders have no effect without the analog hardware.
         self._store(f.op4 & 3, self.u, self.atr)
+
+    def _class3(self, f: isa.Fields) -> None:
+        pass  # class 3 is unassigned: no operation
+
+    # OPN (field 2) by class, as plain functions of (self, fields).
+    _OPN = (
+        _class0,
+        _class1,
+        _class2,
+        _class3,
+        _class4,
+        _class5,
+        _class6,
+        _class7,
+    )
 
     # ------------------------------------------------------------ debugging
 
