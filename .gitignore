@@ -128,3 +128,6 @@ dmypy.json
 
 # Scanned source documents (fetched by scripts/fetch_sources.sh)
 sources/
+
+# Brainstorming mockups and plan-execution scratch
+.superpowers/
