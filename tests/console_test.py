@@ -473,3 +473,15 @@ def test_power_on_keeps_memory() -> None:
     assert (m.i, m.atr, m.ctr) == (0, 0, 0)
     assert m.halt is Halt.HTR
     assert m.primed is Field.FETCH
+
+
+def test_read_in_with_forced_toggle_does_not_shift_forced_bits() -> None:
+    m, tw = Machine(), Typewriter()
+    m.set_toggle(SL, 15, Switch.UP)  # bit 1 of the register forced on
+    tw.press_read_in()
+    tw.select(m, "SL")
+    _type(m, tw, "00000")
+    assert m.lights(SL) == 0o00001
+    tw.select(m, "SL")
+    _type(m, tw, "12340")
+    assert m.lights(SL) == 0o12341

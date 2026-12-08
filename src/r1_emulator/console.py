@@ -1,4 +1,4 @@
-"""Console typewriter, portable keyboard, clear switches, power (BMO XII-1 to 4).
+"""Console typewriter, keyboard, clear switches, power (BMO XII-1 to 4).
 
 Pure state and logic with no I/O: the front panel page drives it.
 """
@@ -107,6 +107,9 @@ class Typewriter:
     read_in: bool = False
     selected: str | None = None
     carriage: int = -1
+    # Digits typed so far, kept here so forced toggle bits that set_lights
+    # applies to the register are never read back and shifted.
+    typed: int = 0
 
     def press_read_in(self) -> None:
         """Depress the red Read-in button."""
@@ -135,6 +138,7 @@ class Typewriter:
             write_register(machine, mnemonic, 0)
             self.paper.append(Line(head, red=True))
             self.carriage = 0
+            self.typed = 0
         else:
             value = read_register(machine, mnemonic)
             text = f"{head}{value:0{_digits(mnemonic)}o}"
@@ -157,8 +161,8 @@ class Typewriter:
         if self.carriage < 0:
             return
         mnemonic = self.selected
-        value = (read_register(machine, mnemonic) << 3) | digit
-        write_register(machine, mnemonic, value)
+        self.typed = (self.typed << 3) | digit
+        write_register(machine, mnemonic, self.typed)
         self.carriage += 1
         if self.carriage == _digits(mnemonic):
             line.text += " " * NOTE_TAB
