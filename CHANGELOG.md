@@ -6,6 +6,24 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.2.0'></a>
+## 0.2.0 (2026-12-08)
+
+### New features
+
+- Operate the R1 from a web browser: `r1 panel [FILE]` serves a virtual operator's station, with the console (lights, toggles, field control, power, CLEAR and LOAD PAPER TAPE) and a desk of typewriter, reader, punch, line printer and magnetic tape units, with a throttle to the real machine's speed. One browser operates and others watch. `--listen`, `--tls-cert`/`--tls-key` and `--access-key` allow serving it on the Internet; `--era` and `--mag-tape` work as for `r1 run`, and the tapes are saved on Ctrl-C or SIGTERM. Field switches prime their field (up, then neutral), and a field button runs on through the fields whose switches are down. So that a program left running cannot exhaust memory, the panel keeps the last 10,000 lines of paper and stops the machine when the punch is full or a magnetic tape runs out.
+- The console's switches work on `r1_emulator.cpu.Machine`: forced SL, IL, ML and TL toggles, field-by-field execution, the trap and continue switches, and a reader that waits for tape when `reader_waits` is set (`r1 run` still reports an empty reader).
+- Emulate magnetic tape: the write, write marker, read, search and rewind orders of Class 6, on four in-memory tape units (`MagTape`). Tape items carry tags; writes replace in place; tape errors and timing are not modelled.
+- Save magnetic tapes between runs: `r1_emulator.tapefile` reads and writes a plain-text tape file format (`.r1tape`, markers and tagged words, with repeat counts), and `r1 run --mag-tape UNIT=PATH[:ro]` mounts one on a unit and saves it back after the run unless it is read-only (NOT WRITE).
+- Add the Rice Magnetic Tape System of 1966-68 (BOOT, CALL, MAIN and MARK) as `programs/mt-*.ap1` and `.oct`, transcribed from CHM 102726236. `tests/mt_system_test.py` runs it end to end: marking a tape, programmed and manual writes and reads, and BOOT finding CALL.
+- Add `Machine(era=Era.Y1961)` (and the other `Era` members 1962, 1963, 1966 and 1968) and `r1 run --era YEAR` to emulate the machine as it was in a given year. Before 1962 X and P2 swap addresses, 77777 is ordinary memory and Class 5 immediate orders take (M), so the 1961 A-gating test 20 and adder test run as their notes describe; magnetic tape exists from 1963; memory is 8K before 1966 and 24K after. The default is the most compatible superset, unchanged from before.
+- The assembler accepts EQU symbols in combined operation names (such as `SMZ,MTU,BCK`) and `OCT Z`.
+
+### Bug fixes
+
+- An indirect address fetched from a special register (77770-77777) now gives its plain 15 bits, not the sign-extended word. The MT System's `TRA @*P2` returns need this.
+- Replace orders written with the immediate bit (as the MT System's CALL and MAIN do) now replace only the named part of the word at M; ordinary RPA was already correct.
+
 <a id='changelog-0.1.1'></a>
 ## 0.1.1 (2026-12-04)
 
