@@ -2,6 +2,7 @@
 
 import pytest
 
+from r1_emulator.console import Line, Typewriter, clear, power_on
 from r1_emulator.cpu import (
     IL,
     ML,
@@ -9,13 +10,14 @@ from r1_emulator.cpu import (
     ML_TRAP,
     SL,
     TL,
+    Field,
     Halt,
     Machine,
     Switch,
     light,
 )
 from r1_emulator.devices import TapeReader, self_loading_tape
-from r1_emulator.word import from_octal
+from r1_emulator.word import SHORT_MASK, from_octal
 from tests.programs_test import boot, words
 
 HALT = "01 00000 00 4000 00000"
@@ -303,3 +305,171 @@ def test_append_keeps_unread() -> None:
     r.append([9])
     assert r.frames == [2, 3, 9]
     assert r.pos == 0
+
+
+# ---------------------------------------------------------------- Task 5:
+# typewriter, portable keyboard, clear switches, power (BMO XII-1 to 4)
+
+
+def _type(m: Machine, tw: Typewriter, text: str) -> None:
+    for ch in text:
+        tw.key(m, int(ch))
+
+
+def test_read_in_short_register() -> None:
+    m, tw = Machine(), Typewriter()
+    m.b[3] = 0o77777
+    tw.press_read_in()
+    assert tw.read_in
+    tw.select(m, "B3")
+    assert m.b[3] == 0
+    assert tw.paper[-1].red
+    assert tw.paper[-1].text == "B3".ljust(13)  # tab across 13 positions
+    assert tw.carriage == 0
+    _type(m, tw, "123")
+    assert m.b[3] == 0o123
+    assert tw.carriage == 3
+    _type(m, tw, "45")
+    assert m.b[3] == 0o12345
+    assert tw.carriage == -1
+
+
+def test_read_in_cc_does_not_touch_p2() -> None:
+    m, tw = Machine(), Typewriter()
+    m.special[4] = 0o11111
+    tw.press_read_in()
+    tw.select(m, "CC")
+    _type(m, tw, "00123")
+    assert m.cc == 0o123
+    assert m.special[4] == 0o11111
+
+
+def test_read_in_long_register_fills_as_typed() -> None:
+    m, tw = Machine(), Typewriter()
+    tw.press_read_in()
+    tw.select(m, "U")
+    assert tw.paper[-1].text == "U"
+    seen = []
+    for n, ch in enumerate("123456701234567012", 1):
+        tw.key(m, int(ch))
+        seen.append(m.u)
+        assert tw.carriage == (n if n < 18 else -1)
+    assert seen[0] == 0o1
+    assert seen[1] == 0o12
+    assert m.u == 0o123456701234567012
+
+
+def test_read_in_then_notes_do_not_change_register() -> None:
+    m, tw = Machine(), Typewriter()
+    tw.press_read_in()
+    tw.select(m, "T4")
+    _type(m, tw, "000000000000000007")
+    assert m.a[4] == 7
+    _type(m, tw, "654")
+    assert m.a[4] == 7
+    assert tw.paper[-1].text == "T4" + "000000000000000007" + " " * 5 + "654"
+    assert tw.carriage == -1
+
+
+def test_read_out_types_value_black() -> None:
+    m, tw = Machine(), Typewriter()
+    m.a[2] = 0o123
+    m.b[1] = 0o777
+    tw.press_read_out()
+    assert not tw.read_in
+    tw.select(m, "R")
+    assert tw.paper[-1] == Line("R" + f"{0o123:018o}", red=False)
+    tw.select(m, "B1")
+    assert tw.paper[-1] == Line("B1".ljust(13) + "00777", red=False)
+    assert tw.carriage == -1
+    assert m.a[2] == 0o123
+
+
+def test_program_output_is_black() -> None:
+    tw = Typewriter()
+    tw.program_output("000000000000000012")
+    assert tw.paper == [Line("000000000000000012", red=False)]
+
+
+def test_keyboard_selects_u() -> None:
+    m, tw = Machine(), Typewriter()
+    m.u = 5
+    tw.keyboard(m, "U")
+    assert tw.read_in
+    assert tw.selected == "U"
+    assert m.u == 0
+    _type(m, tw, "17")
+    assert m.u == 0o17
+    tw.keyboard(m, "CC")
+    assert tw.selected == "CC"
+    tw.keyboard(m, "I")
+    assert tw.selected == "I"
+    with pytest.raises(ValueError, match="keyboard"):
+        tw.keyboard(m, "R")
+
+
+def test_clear_groups() -> None:
+    m = Machine()
+
+    def dirty() -> None:
+        m.a[:] = [7] * 8
+        m.b[:] = [7] * 8
+        m.special[:] = [7] * 8
+        m.i = m.atr = m.ctr = 7
+        m.mem[5] = 9
+        m.tags[5] = 3
+
+    dirty()
+    clear(m, "URS")
+    assert m.a == [7, 0, 0, 0, 7, 7, 7, 7]
+    assert m.b == [7] * 8
+    dirty()
+    clear(m, "T")
+    assert m.a == [7, 7, 7, 7, 0, 0, 0, 0]
+    dirty()
+    clear(m, "B")
+    assert m.b == [0] * 8
+    assert m.a == [7] * 8
+    dirty()
+    clear(m, "SPECIAL")
+    assert m.special == [0] * 8
+    assert (m.i, m.atr, m.ctr) == (0, 0, 0)
+    assert m.b == [7] * 8
+    assert m.mem[5] == 9
+    dirty()
+    clear(m, "MEMORY")
+    assert m.mem[5] == 0
+    assert m.tags[5] == 0
+    assert m.a == [7] * 8
+    with pytest.raises(ValueError, match="group"):
+        clear(m, "NOPE")
+
+
+def test_clear_respects_forced_toggle() -> None:
+    m = Machine()
+    m.set_toggle(SL, 3, Switch.UP)
+    m.set_toggle(IL, 1, Switch.DOWN)
+    m.set_lights(IL, SHORT_MASK)
+    clear(m, "SPECIAL")
+    assert m.light_on(SL, light(3))
+    assert m.lights(IL) == 0
+
+
+def test_power_on_keeps_memory() -> None:
+    m = Machine()
+    m.mem[100] = 0o123
+    m.tags[100] = 2
+    m.u = 5
+    m.b[2] = 4
+    m.i = 6
+    m.atr = 7
+    m.ctr = 8
+    m.halt = Halt.RUNNING
+    power_on(m)
+    assert m.mem[100] == 0o123
+    assert m.tags[100] == 2
+    assert m.u == 0
+    assert m.b[2] == 0
+    assert (m.i, m.atr, m.ctr) == (0, 0, 0)
+    assert m.halt is Halt.HTR
+    assert m.primed is Field.FETCH

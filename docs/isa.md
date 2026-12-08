@@ -252,6 +252,13 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    the emulator is left as is. `tests/mt_system_test.py` has a strict xfail
    (`test_programmed_write_keeps_b_register_above_40000`) that records it.
    The tests use small register values.
+21. **Console power-up and typewriter layout (INFERRED).** BMO XII-4 gives
+   no power-up sequence beyond the on/off lights. `console.power_on` clears
+   the registers, I, ATR and CTR as the clear switches do, keeps memory and
+   tags, then resets: halted with FETCH primed. The typewriter's exact tab
+   widths are also a choice: a short register's mnemonic is padded to
+   column 13 ("tab across 13 positions"), and five spaces follow a completed
+   load before any notes.
 
 ## Differences in the 1961 programs
 
