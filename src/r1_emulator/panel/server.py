@@ -572,6 +572,9 @@ class _Handler(BaseHTTPRequestHandler):
             "Content-Disposition", 'attachment; filename="punched.tape"'
         )
         self.send_header("Content-Length", str(len(body)))
+        # The page sends this back with tear_punch, so that only the frames
+        # it downloaded are thrown away.
+        self.send_header("X-Punch-Frames", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 

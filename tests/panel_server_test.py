@@ -187,6 +187,18 @@ def test_watcher_action_refused(site: Site) -> None:
     c2.close()
 
 
+def test_punch_download_says_how_many_frames(site: Site) -> None:
+    status, body, resp = site.request("GET", "/punch", None, ALICE)
+    assert (status, body, resp.getheader("X-Punch-Frames")) == (200, b"", "0")
+    # The runner thread is not started here, so this thread may drive it.
+    for frame in (0o17, 0o20, 0o21):
+        site.runner.machine.punch.punch(frame)
+    site.runner.publish()
+    status, body, resp = site.request("GET", "/punch", None, ALICE)
+    assert body == bytes([0o17, 0o20, 0o21])
+    assert resp.getheader("X-Punch-Frames") == "3"
+
+
 def test_take_control_after_operator_leaves(site: Site) -> None:
     c1, r1 = site.events(ALICE)
     read_event(r1)

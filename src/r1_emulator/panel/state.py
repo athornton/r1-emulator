@@ -201,9 +201,14 @@ class Key:
 
 @dataclass(frozen=True)
 class TearPunch:
-    """Tear off the punched tape and put it in the reader or throw it away."""
+    """Tear off the punched tape and put it in the reader or throw it away.
+
+    ``frames``, if given, tears off only the first that many frames (the
+    ones a download of ``GET /punch`` held); later frames stay in the punch.
+    """
 
     to: str
+    frames: int | None = None
 
 
 @dataclass(frozen=True)
@@ -352,7 +357,9 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
     elif kind == "key":
         action = Key(f.integer("digit", 0, 7))
     elif kind == "tear_punch":
-        action = TearPunch(f.choice("to", TEAR_TO))
+        to = f.choice("to", TEAR_TO)
+        frames = f.integer("frames", 0) if "frames" in f.data else None
+        action = TearPunch(to, frames)
     elif kind == "throttle":
         action = Throttle(f.boolean("real"))
     else:

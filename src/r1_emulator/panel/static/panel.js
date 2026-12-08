@@ -22,6 +22,10 @@
   // while the server catches up.
   const SETTLE_MS = 400;
 
+  const WATCHING_TEXT =
+    "Someone else is operating this R1, so you can watch but not give it any input.";
+  const FREE_TEXT = "Nobody is operating this R1.";
+
   let snap = null; // the latest snapshot
   let operator = false;
   let lastBell = null;
@@ -426,6 +430,7 @@
     operator = isOperator;
     document.body.classList.toggle("watcher", !isOperator);
     $("#banner").hidden = isOperator;
+    $("#banner-text").textContent = free ? FREE_TEXT : WATCHING_TEXT;
     $("#take-control").hidden = isOperator || !free;
     for (const c of $$("#reader-file, #tear-reader, #tear-download")) {
       c.disabled = !isOperator;
@@ -442,6 +447,7 @@
     showTapes(s);
     showMagTapes(s.mag_tapes);
     showNote();
+    // Ring when the count rises; a lower count is a restarted server.
     if (lastBell !== null && s.bell > lastBell) ding();
     lastBell = s.bell;
   }
@@ -476,12 +482,14 @@
         tell("There is no punched tape to tear off.", 4000);
         return;
       }
+      // Throw away only what was downloaded; the punch may have gone on.
+      const frames = Number(r.headers.get("X-Punch-Frames") ?? tape.size);
       const a = el("a");
       a.href = URL.createObjectURL(tape);
       a.download = "punched.tape";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      send({ type: "tear_punch", to: "discard" });
+      send({ type: "tear_punch", to: "discard", frames });
     });
 
     // The device drawer on small screens.
@@ -506,6 +514,7 @@
     });
     events.addEventListener("error", () => {
       document.body.classList.add("offline");
+      lastBell = null; // the first state after reconnecting never rings
       tell("The line to the machine room is down; trying again.", 0);
       if (events.readyState === EventSource.CLOSED) {
         // Refused (too many viewers, say): the browser will not retry.

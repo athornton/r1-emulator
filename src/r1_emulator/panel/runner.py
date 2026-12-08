@@ -443,19 +443,31 @@ class Runner(threading.Thread):
             self._was_running = False
             return
         if isinstance(action, TearPunch):
-            frames, m.punch.frames = m.punch.frames, []
+            n = len(m.punch.frames) if action.frames is None else action.frames
+            torn, m.punch.frames = m.punch.frames[:n], m.punch.frames[n:]
             if action.to == "reader":
-                m.place_tape(frames)
+                m.place_tape(torn)
+            with self._punched_lock:
+                self._punched = bytes(m.punch.frames)
             self._seen = self._devices()
+            return
+        # Switches are physical: they keep their place with the power off
+        # and take effect when it comes on.
+        if isinstance(
+            action,
+            Toggle | FieldSwitch | ContinueSwitch | TrapSwitch | ManyOne,
+        ):
+            self._apply_switch(action)
             return
         if not st.power or self._powering_from is not None:
             return
         self._apply_powered(action)
 
-    def _apply_powered(self, action: Action) -> None:  # noqa: C901, PLR0912, PLR0915
+    def _apply_switch(
+        self,
+        action: Toggle | FieldSwitch | ContinueSwitch | TrapSwitch | ManyOne,
+    ) -> None:
         m = self.machine
-        st = self.state
-        tw = st.typewriter
         match action:
             case Toggle(reg, n, pos):
                 m.set_toggle(SPECIAL_BASE + LIGHT_REGISTERS.index(reg), n, pos)
@@ -467,17 +479,25 @@ class Runner(threading.Thread):
                     and m.primed is f
                 ):
                     m.halt = Halt.RUNNING
+            case ContinueSwitch(pos):
+                m.continue_switch = pos
+            case TrapSwitch(pos):
+                m.trap_switch = pos
+            case ManyOne(pos):
+                self.state.many_one = pos
+
+    def _apply_powered(self, action: Action) -> None:  # noqa: C901, PLR0912
+        m = self.machine
+        st = self.state
+        tw = st.typewriter
+        match action:
             case FieldButton(f):
                 # BMO XII-6: the button works when the field's switch is
                 # neutral, and executes the field if it is primed.
                 if m.primed is f and m.field_switches[f] is not Switch.DOWN:
                     m.step_field()
-            case ContinueSwitch(pos):
-                m.continue_switch = pos
             case ContinueButton():
                 m.press_continue()
-            case TrapSwitch(pos):
-                m.trap_switch = pos
             case TrapButton():
                 m.press_trap()
             case Clear(group, _):
@@ -501,8 +521,6 @@ class Runner(threading.Thread):
                     printer.lines.append("".join(printer.current).rstrip())
                     printer.current = None
                 st.page_breaks.append(len(printer.lines))
-            case ManyOne(pos):
-                st.many_one = pos
             case ReadIn():
                 tw.press_read_in()
             case ReadOut():
@@ -513,7 +531,16 @@ class Runner(threading.Thread):
                 tw.keyboard(m, reg)
             case Key(digit):
                 tw.key(m, digit)
-            case Power() | Throttle() | TearPunch():
+            case (
+                Power()
+                | Throttle()
+                | TearPunch()
+                | Toggle()
+                | FieldSwitch()
+                | ContinueSwitch()
+                | TrapSwitch()
+                | ManyOne()
+            ):
                 pass  # applied in `_apply`
 
     def _power(self) -> None:

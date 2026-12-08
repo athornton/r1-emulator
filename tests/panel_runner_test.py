@@ -137,20 +137,45 @@ def test_brightness_is_fraction_lit() -> None:
     assert lit["off"] == [0.0]
 
 
-def test_actions_ignored_when_off() -> None:
+def test_buttons_ignored_when_off() -> None:
     runner, m, _ = make()
-    act(runner, type="toggle", reg="SL", light=3, pos="up")
     act(runner, type="load")
-    act(runner, type="trap_switch", pos="neutral")
+    act(runner, type="reset")
+    act(runner, type="keyboard", reg="U")
     runner.pump(5)
-    assert m.toggle(SL, 3) is Switch.NEUTRAL
-    assert m.trap_switch is Switch.DOWN
     assert m.halt is Halt.HTR
+    assert not runner.state.typewriter.read_in
     assert m.steps == 0
     lit = lamps(runner)
     assert lit["off"] == [1.0]
     assert all(v == 0.0 for k, ls in lit.items() if k != "off" for v in ls)
     assert runner.state.snapshot()["power"] is False
+
+
+def test_switches_kept_when_off_and_apply_at_power_on() -> None:
+    runner, m, _ = make()
+    act(runner, type="toggle", reg="SL", light=3, pos="up")
+    act(runner, type="field_switch", field="OPN", pos="neutral")
+    act(runner, type="continue_switch", pos="up")
+    act(runner, type="trap_switch", pos="neutral")
+    act(runner, type="many_one", pos="down")
+    runner.pump(5)
+    sw = runner.state.snapshot()["switches"]
+    assert sw["toggles"]["SL"][2] == "up"
+    assert sw["fields"]["OPN"] == "neutral"
+    assert (sw["continue"], sw["trap"], sw["many_one"]) == (
+        "up",
+        "neutral",
+        "down",
+    )
+    assert lamps(runner)["SL"] == [0.0] * 15  # dark while off
+    power_up(runner)
+    assert m.toggle(SL, 3) is Switch.UP
+    assert m.light_on(SL, light(3))
+    assert m.field_switches[Field.OPN] is Switch.NEUTRAL
+    assert m.continue_switch is Switch.UP
+    assert m.trap_switch is Switch.NEUTRAL
+    assert lamps(runner)["SL"][2] == 1.0
 
 
 def test_power_on_sequence_then_power_on_clears() -> None:
@@ -191,6 +216,23 @@ def test_tear_punch_to_reader() -> None:
     snap = runner.state.snapshot()
     assert snap["reader_frames_left"] == 6
     assert snap["punch_frames"] == 0
+
+
+def test_tear_punch_discards_only_the_frames_taken() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    act(runner, type="feed_tape", held_ms=50)
+    runner.pump(1)
+    runner.publish()
+    taken = runner.punched()
+    assert len(taken) == 3
+    m.punch.punch(0o17)  # punched after the download
+    act(runner, type="tear_punch", to="discard", frames=len(taken))
+    runner.pump(1)
+    assert m.punch.frames == [0o17]
+    runner.publish()
+    assert runner.punched() == bytes([0o17])
+    assert runner.state.snapshot()["punch_frames"] == 1
 
 
 def test_feed_tape_punches_at_least_one_frame() -> None:
@@ -427,6 +469,8 @@ def test_snapshot_shape_is_json() -> None:
         ({"type": "keyboard", "reg": "B1"}, "reg"),
         ({"type": "key", "digit": 8}, "digit"),
         ({"type": "tear_punch", "to": "bin"}, "to"),
+        ({"type": "tear_punch", "to": "discard", "frames": -1}, "frames"),
+        ({"type": "tear_punch", "to": "discard", "frames": "3"}, "frames"),
         ({"type": "throttle", "real": 1}, "real"),
         ({"type": "feed_tape", "held_ms": -1}, "held_ms"),
         ({"type": "power", "extra": 1}, "extra"),
@@ -466,6 +510,8 @@ def test_parse_action_accepts() -> None:
         {"type": "keyboard", "reg": "U"},
         {"type": "key", "digit": 0},
         {"type": "tear_punch", "to": "discard"},
+        {"type": "tear_punch", "to": "discard", "frames": 0},
+        {"type": "tear_punch", "to": "reader", "frames": 12},
         {"type": "throttle", "real": False},
     ]:
         parse_action(data)
