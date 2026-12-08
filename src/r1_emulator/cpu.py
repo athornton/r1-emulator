@@ -410,6 +410,13 @@ class Machine:
         """The reader ran out in the middle of an order (INFERRED)."""
         return self.halt is Halt.READER_WAIT
 
+    @property
+    def continue_light(self) -> bool:
+        """The console continue light: an HTR halt whose transfer waits
+        for CONTINUE (BMO XII-7).
+        """
+        return self.halt is Halt.HTR and self._pending_target is not None
+
     def place_tape(self, frames: list[int]) -> None:
         """Put tape in the reader behind what is left.
 
