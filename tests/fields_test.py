@@ -361,3 +361,30 @@ def test_start_primes_fetch() -> None:
     assert _primed(m) is Field.FETCH
     assert m.run() is Halt.HTR
     assert m.u == 0
+
+
+def _htr_halted() -> Machine:
+    m = Machine()
+    m.load_words(0o100, [from_octal("01 00000 00 4000 00300")])
+    m.start(0o100)
+    assert m.run() is Halt.HTR
+    return m
+
+
+def _whole(m: Machine) -> tuple[object, ...]:
+    return (*_state(m), m.executing, m.r, m.s, m.ctr, m.atr, m.repeat_active)
+
+
+@pytest.mark.parametrize("push", [Machine.step, Machine.step_field])
+def test_htr_halt_ignores_step_until_continue(
+    push: Callable[[Machine], None],
+) -> None:
+    ref = _htr_halted()
+    ref.press_continue()
+    m = _htr_halted()
+    before = _whole(m)
+    push(m)
+    assert _whole(m) == before
+    m.press_continue()
+    assert _whole(m) == _whole(ref)
+    assert (m.cc, m.primed) == (0o300, Field.FETCH)

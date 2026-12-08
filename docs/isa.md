@@ -173,7 +173,14 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    abandoned and the machine stops); the field executed next begins an
    order; LOAD clears CTR with I; a FETCH primed in repeat mode obeys I
    again without fetching, as the whole-order cycle always has; a native
-   stand-in runs as the FETCH field.
+   stand-in runs as the FETCH field; whether the next order starts at SETU
+   (repeat) or FETCH is decided at the end of AUX, so forcing ML REPEAT off
+   with a toggle between orders still skips the next fetch; DBL goes back
+   to the I that SETU last saw, which after a hand-primed SETS or OPN may
+   be an older order's; while halted on an HTR with the continue light on,
+   neither the field buttons nor a whole-order step do anything: only
+   CONTINUE completes the order (BMO XII-7, "the normal cycle is
+   re-entered when the continue button is pressed").
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and

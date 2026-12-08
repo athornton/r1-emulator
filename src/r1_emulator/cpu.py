@@ -477,8 +477,10 @@ class Machine:
         fields left in them.  The next field executed begins an order (it
         counts in `steps`).  A halt and transfer waiting for CONTINUE, or a
         read waiting for tape, is abandoned with the cycle: the machine is
-        left stopped (`Halt.HTR`).  INFERRED (no source describes priming
-        mid-cycle).
+        left stopped (`Halt.HTR`).  The I a double-length order (DBL)
+        goes back to is the one SETU last saw, so after priming SETS or OPN
+        by hand it may be an older order's.  INFERRED (no source describes
+        priming mid-cycle).
         """
         self.primed = field
         self._in_order = False
@@ -552,7 +554,12 @@ class Machine:
     def step(self) -> None:
         """Execute one order: the primed field (normally FETCH, or SETU
         when repeat mode carries on) through AUX.
+
+        Does nothing while halted on an HTR with the continue light on:
+        only CONTINUE completes that order (BMO XII-7).  INFERRED.
         """
+        if self._pending_target is not None and self.halt is Halt.HTR:
+            return
         if not self._in_order:  # _begin_order, inline for speed
             self.steps += 1
             self._repeat_exit = False
@@ -577,7 +584,12 @@ class Machine:
     def step_field(self) -> None:
         """Execute the primed field and prime the next: the field's push
         button, or its switch depressed (BMO XII-6/7).
+
+        Does nothing while halted on an HTR with the continue light on, as
+        `step` (INFERRED).
         """
+        if self._pending_target is not None and self.halt is Halt.HTR:
+            return
         if not self._in_order:
             self._begin_order()
         primed = self.executing = self.primed
@@ -859,7 +871,7 @@ class Machine:
             self._OPN[f.cls](self, f)
         except _AbortError:
             if self.halt is Halt.READER_WAIT:
-                return False  # OPN stays primed: place_tape re-enters it
+                return False  # OPN stays primed for place_tape (INFERRED)
             return self._abandon()
         self.primed = _AUX
         return self.halt is Halt.RUNNING  # HTR: AUX waits for CONTINUE
