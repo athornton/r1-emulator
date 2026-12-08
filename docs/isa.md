@@ -145,8 +145,9 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    word just fetched as operand. BMO IX-7; the 11/15/64 TAG TEST
    (`programs/tag-test-1964.oct`) runs clean only with this.
     **Console trap switch** (BMO XII-7/8): down transfers at once (the
-   default); neutral halts (`Halt.TRAP_HALT`) with the trapping light and
-   trap light 1-4 on until the TRAP button. Control flow at each trap point
+   default); neutral halts (`Halt.TRAP_HALT`) with the console's trapping light
+   (a console lamp, lit while halted; not ML#3, which the trap turns off as
+   BMO IX describes) and trap light 1-4 on until the TRAP button. Control flow at each trap point
    is unchanged by the halt (an arithmetic tag trap still abandons the
    order). Switch up behaves like neutral, **INFERRED**. Continue up halts
    on HTR as neutral does and rings a bell (**INFERRED**). RESET turns off

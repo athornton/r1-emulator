@@ -375,6 +375,7 @@ class Machine:
 
     def press_continue(self) -> None:
         """Continue after an HTR halt: (M) -> CC, then finish the order."""
+        self.trap_point = 0
         if self.halt is not Halt.HTR or self._pending_target is None:
             self.halt = Halt.RUNNING
             return

@@ -185,3 +185,28 @@ def test_reset_forgets_pending_halt_and_transfer() -> None:
     assert _field(m, "_pending_target") is None
     m.press_continue()
     assert _halt(m) is Halt.RUNNING
+
+
+@pytest.mark.parametrize("point", [3, 4])
+def test_htr_order_never_reaches_a_trap_halt(point: int) -> None:
+    # Regression guard: HTR is set in OPN, and an order whose OPN halts is
+    # abandoned before AUX, so trap points 3 and 4 cannot overwrite the HTR
+    # halt and strand _pending_target.
+    m = Machine(trap_switch=Switch.NEUTRAL)
+    ctr = 1 if point == 3 else 0
+    m.load_words(0o100, [from_octal(HALT)], [ctr])
+    m.set_lights(TL, light(7 if point == 3 else 10))
+    m.turn_on(ML, ML_TRAP)
+    m.start(0o100)
+    assert m.run() is Halt.HTR
+    assert m.trap_point == 0
+    assert _field(m, "_pending_target") is not None
+    m.press_continue()
+    assert _field(m, "_pending_target") is None
+
+
+def test_press_continue_from_trap_halt_clears_trap_point() -> None:
+    m = _trap_machine(1, Switch.NEUTRAL)
+    assert m.run() is Halt.TRAP_HALT
+    m.press_continue()
+    assert m.trap_point == 0
