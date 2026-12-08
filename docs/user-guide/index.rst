@@ -55,7 +55,7 @@ It starts a small web server, prints its URL and opens it in your browser:
    r1 panel --era 1963 --mag-tape 2=systems.r1tape --no-browser
 
 ``FILE``, if given, is a listing (``.oct``) that is placed in the reader but not run.
-``--era`` and ``--mag-tape`` mean what they mean for ``r1 run``, and writable tapes are saved when you press Ctrl-C.
+``--era`` and ``--mag-tape`` mean what they mean for ``r1 run``, and writable tapes are saved when you press Ctrl-C or the process is sent SIGTERM (as ``systemd`` or ``docker stop`` do); either way it exits with status 0.
 You can also choose a listing from the browser's machine at the reader, and place another behind the one still there.
 A listing becomes a tape exactly as ``r1 run`` makes it.
 
@@ -67,18 +67,29 @@ A stop the real R1 never had (an unimplemented order, say) freezes the lights an
 
 The toggles for the SL, IL, ML and TL lights are neutral in the middle, and hold a light on (up) or off (down) whatever the program does.
 The field control switches (FETCH, SETU, SETS, OPN, AUX) are down for normal running.
-Raising one, or leaving it neutral, stops the cycle when that field is primed, and its push button then executes the field, so you can step through an order a field at a time.
+Raising one, or leaving it neutral, stops the cycle when that field is primed.
+Raising a switch and then lowering it to neutral primes its field, which is how BMO starts a program by hand.
+With a field's switch neutral its push button executes the primed field; depressing the switch does too.
+Either way the cycle then carries on through the fields whose switches are down and stops at the next primed field whose switch is up or neutral, so with only AUX neutral each press of AUX runs one order, and with every switch neutral each press steps one field.
 The continue switch is neutral to halt on HTR; up also rings a bell.
 The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
 
-The throttle on the desk chooses between full speed and the real machine's: about 10 us to read the electrostatic memory, 20 us to write it, and the printer's 300 lines a minute.
+The throttle on the desk chooses between full speed and the real machine's.
+At real speed an order costs two memory reads and five register accesses of 1 us: a read takes 10 us in the electrostatic memory of the eras before 1966, 2 us in the RCA core memory of 1966 and 1967, and 1 us in the Ampex memory of 1968 and later, which is also the default.
+The printer runs at 300 lines a minute; the typewriter, reader and punch at estimated rates.
 At the punch, tearing off tape either downloads it or moves it into the reader.
+
+So that a program left running cannot fill the host's memory, the panel keeps the last 10,000 lines of printer and typewriter paper.
+The punch holds up to 1,300,000 frames, as much as the reader takes: when it is full the machine stops with a note on the desk; tear off the tape and press CONTINUE.
+A magnetic tape holds up to 2,097,152 words and markers, an estimate of a reel; a program that writes past the end stops with a note "end of tape", and what it wrote past the end is lost.
+Tearing tape into a reader that cannot take it all leaves the tape on the punch, with a note.
 
 One browser operates at a time and everyone else watches, with every switch and key inert and a note saying who has the machine.
 Control is free to take, with a "take control" button, when the operator disconnects or has been idle for ten minutes.
 
 By default the server listens on 127.0.0.1 and a free port.
 ``--listen HOST:PORT`` (or ``:PORT``) chooses the address, and ``--listen 0.0.0.0:8443`` lets other machines in.
+An IPv6 address goes in brackets: ``--listen [::1]:8443``.
 To put it on the Internet, serve HTTPS with a certificate you supply, and consider an access key:
 
 .. code-block:: sh

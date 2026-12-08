@@ -166,12 +166,34 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    hardware. The trap switch up behaves like neutral. Emulator-only stops
    (unimplemented order, indirect loop, missing memory, no mag tape) stop
    the machine with the lights frozen and a note on the desk; RESET or
-   CLEAR recovers.
+   CLEAR recovers. A failure inside the emulator itself stops the machine
+   the same way, with the note "the emulator failed".
+
+   The panel bounds what a program can pile up, since nothing else stops
+   a program left running (`r1 run` has its step limit): printer and
+   typewriter paper keep their last 10,000 lines. **INFERRED**: the punch
+   holds at most 1,300,000 frames (as much as the reader takes); when it
+   is full the machine stops (halted as by RESET, so CONTINUE resumes)
+   with the note "the punch is full: tear off the tape", and frames
+   punched past the limit are lost. **INFERRED**: a magnetic tape holds at
+   most 2^21 items, an estimate of a reel; a write past that end stops the
+   machine the same way with the note "end of tape on unit N", and the
+   items past the end are lost.
 
    **Field control** (BMO XII-6/7). The cycle runs a field at a time when
    any field switch is not down: it stops (`Halt.FIELD_STOP`) with a field
-   primed when that field's switch is up or neutral, and the field's push
-   button executes it. After AUX, SETU is primed if repeat mode carries on
+   primed when that field's switch is up or neutral. Raising a field's
+   switch and lowering it to neutral primes that field ("it is sufficient
+   to prime manually the execution of one field", BMO XII-6). The field's
+   push button executes the primed field only with its switch neutral
+   (BMO XII-7: "when the switch is neutral"); depressing the switch
+   executes it too. **INFERRED** (carry-on): after a button press, or a
+   switch depressed with its field primed, the cycle carries on through
+   the fields whose switches are down and stops at the next primed field
+   whose switch is up or neutral, as "fully automatic execution once the
+   cycle has been entered" suggests; a stop the executed field makes
+   itself (HTR, trap, reader wait) stands, and from a trap halt or an
+   emulator stop the button executes its field alone. After AUX, SETU is primed if repeat mode carries on
    (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
    executes it. LOAD PAPER TAPE primes OPN ("an execution sequence is
    started in OPN", BMO XII-5) and, like CONTINUE and placing tape, carries
