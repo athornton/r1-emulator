@@ -208,6 +208,10 @@ class PanelServer(ThreadingHTTPServer):
         control: Control,
         context: ssl.SSLContext | None,
     ) -> None:
+        # The host decides IPv4 or IPv6 (``::1`` from ``--listen [::1]:N``).
+        self.address_family = socket.getaddrinfo(
+            address[0], address[1], type=socket.SOCK_STREAM
+        )[0][0]
         super().__init__(address, _Handler)
         self.runner = runner
         self.access_key = access_key
@@ -540,15 +544,18 @@ class _Handler(BaseHTTPRequestHandler):
         self._no_content()
 
     def _reader(self, client: str) -> None:
-        body = self._body(READER_LIMIT)
-        if body is None:
-            return
+        # Take the lock before reading the body, so that only one upload
+        # at a time is held in memory.
         if not self.server.uploading.acquire(blocking=False):
+            self.close_connection = True  # its body is left unread
             self._text(
                 HTTPStatus.SERVICE_UNAVAILABLE, "another upload is busy"
             )
             return
         try:
+            body = self._body(READER_LIMIT)
+            if body is None:
+                return
             try:
                 frames = tape_from_listing(body.decode())
             except ValueError as exc:  # UnicodeDecodeError too
@@ -606,19 +613,28 @@ class _Handler(BaseHTTPRequestHandler):
         sent: tuple[bool, bool] | None = None
         last_write = time.monotonic()
         while not server.closing.is_set():
-            new, snapshot = server.runner.state.wait_for_snapshot(
+            # The snapshot is encoded once for every stream; this stream's
+            # own two keys are spliced in before its closing brace.
+            new, data = server.runner.state.wait_for_encoded(
                 version, _POLL_SECONDS
             )
             who = (control.is_operator(client), control.is_free())
             if new > version or who != sent:
                 version = new
                 sent = who
-                event = dict(snapshot)
-                event["you"] = "operator" if who[0] else "watcher"
-                event["control_free"] = who[1]
+                own = json.dumps(
+                    {
+                        "you": "operator" if who[0] else "watcher",
+                        "control_free": who[1],
+                    },
+                    separators=(",", ":"),
+                ).encode()
+                comma = b"," if data != b"{}" else b""
                 self.wfile.write(
                     b"event: state\ndata: "
-                    + json.dumps(event, separators=(",", ":")).encode()
+                    + data[:-1]
+                    + comma
+                    + own[1:]
                     + b"\n\n"
                 )
                 self.wfile.flush()

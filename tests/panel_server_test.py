@@ -157,8 +157,23 @@ def test_events_stream_snapshot(site: Site) -> None:
     assert event["control_free"] is False
     assert "lamps" in event
     assert "you" not in site.runner.state.snapshot()  # shared dict untouched
+    site.runner.machine.punch.punch(0o17)  # a change: a new snapshot
     site.runner.publish()
-    assert read_event(resp)["you"] == "operator"
+    event = read_event(resp)
+    assert (event["you"], event["punch_frames"]) == ("operator", 1)
+    c.close()
+
+
+def test_unchanged_snapshot_is_not_sent_again(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "HEARTBEAT_SECONDS", 0.2)
+    c, resp = site.events(ALICE)
+    read_event(resp)
+    site.runner.publish()  # nothing changed
+    while not (line := resp.readline()).strip():
+        pass
+    assert line == b": keep-alive\n"
     c.close()
 
 
@@ -560,3 +575,44 @@ def test_thread_start_failure_keeps_serving(
         assert (
             site.server._connections._value == server_module.CONNECTION_LIMIT
         )
+
+
+def test_busy_upload_refused_before_its_body_is_read(site: Site) -> None:
+    c, r = site.events(ALICE)
+    read_event(r)
+    with site.server.uploading:  # another upload is being expanded
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            s.sendall(
+                b"POST /reader HTTP/1.1\r\nHost: x\r\nCookie: r1client="
+                + ALICE.encode()
+                + b"\r\nContent-Length: 4000000\r\n\r\n"
+            )  # and no body: the answer must not wait for one
+            data = s.recv(1000)
+    assert b" 503 " in data
+    assert b"another upload is busy" in data
+    c.close()
+
+
+def test_listens_on_ipv6(clock: Clock) -> None:
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        pytest.skip("no IPv6 loopback here")
+    server = serve(Runner(Machine(), PanelState()), "::1", 0, clock=clock)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.url.startswith("http://[::1]:")
+        c = http.client.HTTPConnection(
+            "::1", server.server_address[1], timeout=5
+        )
+        c.request("GET", "/")
+        assert c.getresponse().status == 200
+        c.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
