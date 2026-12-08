@@ -589,7 +589,9 @@ def test_busy_upload_refused_before_its_body_is_read(site: Site) -> None:
                 + ALICE.encode()
                 + b"\r\nContent-Length: 4000000\r\n\r\n"
             )  # and no body: the answer must not wait for one
-            data = s.recv(1000)
+            data = b""
+            while chunk := s.recv(1000):  # the body may come separately
+                data += chunk
     assert b" 503 " in data
     assert b"another upload is busy" in data
     c.close()

@@ -1,4 +1,4 @@
-"""Command line: ``r1 asm``, ``r1 disasm`` and ``r1 run`` and ``r1 panel``."""
+"""Command line: ``r1 asm``, ``r1 disasm``, ``r1 run``, and ``r1 panel``."""
 
 from __future__ import annotations
 
