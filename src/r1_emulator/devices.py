@@ -41,6 +41,11 @@ class TapeReader:
         self.frames = list(frames)
         self.pos = 0
 
+    def append(self, frames: list[int]) -> None:
+        """Add frames behind those not yet read, discarding those read."""
+        self.frames = self.frames[self.pos :] + list(frames)
+        self.pos = 0
+
     def next_frame(self) -> int | None:
         if self.pos >= len(self.frames):
             return None

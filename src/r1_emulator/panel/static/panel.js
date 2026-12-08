@@ -1,0 +1,533 @@
+// The R1 operator's station in the browser.
+//
+// The server streams the panel's state (`state` events: the runner's
+// snapshot plus "you" and "control_free"); every control here POSTs an
+// action to /action, whose vocabulary is `parse_action` in state.py.  The
+// page keeps nothing of its own: switches are drawn from the snapshot.
+"use strict";
+
+(() => {
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const el = (tag, cls) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    return e;
+  };
+
+  // BMO XII-4: the memory clear switch must be held about a second.  A
+  // shorter press does nothing, as on the real switch.
+  const MEMORY_CLEAR_MS = 1000;
+  const HELD_MS_LIMIT = 60000; // the server refuses a longer hold
+  // A switch the operator has just moved keeps its new position this long
+  // while the server catches up.
+  const SETTLE_MS = 400;
+
+  const WATCHING_TEXT =
+    "Someone else is operating this R1, so you can watch but not give it any input.";
+  const FREE_TEXT = "Nobody is operating this R1.";
+
+  let snap = null; // the latest snapshot
+  let operator = false;
+  let lastBell = null;
+
+  // ---------------------------------------------------------- building
+
+  const lamps = {}; // lamp group name -> [{glow, v}], light #1 first
+
+  function buildLamps() {
+    for (const box of $$("[data-lamps]")) {
+      const list = [];
+      for (const n of box.dataset.groups.split(",").map(Number)) {
+        const grp = el("span", "grp");
+        for (let k = 0; k < n; k++) {
+          const lamp = el("i", "lamp");
+          const glow = el("b");
+          lamp.append(glow);
+          grp.append(lamp);
+          list.push({ glow, v: -1 });
+        }
+        box.append(grp);
+      }
+      lamps[box.dataset.lamps] = list;
+    }
+  }
+
+  function buildToggles() {
+    // Fifteen toggles under each light register, in five triads.
+    for (const row of $$("[data-toggles]")) {
+      for (let g = 0; g < 5; g++) {
+        const grp = el("span", "grp");
+        for (let k = 1; k <= 3; k++) {
+          const t = el("span", "tog");
+          t.dataset.switch = "toggle";
+          t.dataset.reg = row.dataset.toggles;
+          t.dataset.light = String(3 * g + k);
+          t.append(el("i"));
+          grp.append(t);
+        }
+        row.append(grp);
+      }
+    }
+    for (const t of $$(".tog:not([data-pos])")) t.dataset.pos = "neutral";
+  }
+
+  function buildRegisterButtons() {
+    // The typewriter's white register buttons; "-" is an unlabelled
+    // engineering button, drawn but connected to nothing.
+    for (const box of $$("[data-regs]")) {
+      for (const reg of box.dataset.regs.split(" ")) {
+        const cell = el("span", "regbtn");
+        const pb = el("span", "pb");
+        const name = el("span", "engraved");
+        if (reg !== "-") {
+          pb.dataset.press = "select";
+          pb.dataset.reg = reg;
+          name.textContent = reg;
+        } else {
+          pb.dataset.press = "none";
+        }
+        cell.append(pb, name);
+        box.append(cell);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------- actions
+
+  // Each control names its action in data-switch, data-press or data-hold.
+  const SWITCHES = {
+    toggle: (t, pos) => ({
+      type: "toggle", reg: t.dataset.reg, light: Number(t.dataset.light), pos,
+    }),
+    field_switch: (t, pos) => ({ type: "field_switch", field: t.dataset.field, pos }),
+    continue_switch: (t, pos) => ({ type: "continue_switch", pos }),
+    trap_switch: (t, pos) => ({ type: "trap_switch", pos }),
+    many_one: (t, pos) => ({ type: "many_one", pos }),
+  };
+  const PRESSES = {
+    power: () => ({ type: "power" }),
+    field_button: (t) => ({ type: "field_button", field: t.dataset.field }),
+    continue_button: () => ({ type: "continue_button" }),
+    trap_button: () => ({ type: "trap_button" }),
+    reset: () => ({ type: "reset" }),
+    load: () => ({ type: "load" }),
+    advance_printer: () => ({ type: "advance_printer" }),
+    read_in: () => ({ type: "read_in" }),
+    read_out: () => ({ type: "read_out" }),
+    select: (t) => ({ type: "select", reg: t.dataset.reg }),
+    keyboard: (t) => ({ type: "keyboard", reg: t.dataset.reg }),
+    throttle: () => ({ type: "throttle", real: !(snap && snap.real_speed) }),
+    none: () => null,
+  };
+  // Sent on release, with how long the switch was held.
+  const HOLDS = {
+    clear: (t, ms) =>
+      t.dataset.group === "MEMORY" && ms < MEMORY_CLEAR_MS
+        ? null
+        : { type: "clear", group: t.dataset.group, held_ms: ms },
+    feed_tape: (t, ms) => ({ type: "feed_tape", held_ms: ms }),
+  };
+  const keyAction = (digit) => ({ type: "key", digit });
+
+  // Actions go one at a time, so typed digits arrive in order.
+  let queue = Promise.resolve();
+
+  function post(path, body, json) {
+    const headers = json ? { "Content-Type": "application/json" } : {};
+    return fetch(path, { method: "POST", headers, body });
+  }
+
+  function send(action) {
+    if (!operator || !action) return queue;
+    queue = queue
+      .then(() => post("/action", JSON.stringify(action), true))
+      .then(async (r) => {
+        if (!r.ok && r.status !== 403) {
+          console.warn("The R1 refused", action, (await r.text()).trim());
+        }
+      })
+      .catch(() => {}); // the event stream shows a lost connection
+    return queue;
+  }
+
+  // ---------------------------------------------------------- pointer
+
+  // Hold a control down until the pointer lets go; `released` gets the
+  // milliseconds it was held.
+  function engage(t, ev, released) {
+    if (t.setPointerCapture) t.setPointerCapture(ev.pointerId);
+    t.classList.add("pressed");
+    const spring = t.classList.contains("spring");
+    if (spring) t.dataset.pos = "down";
+    const t0 = performance.now();
+    const end = () => {
+      t.removeEventListener("pointerup", end);
+      t.removeEventListener("pointercancel", end);
+      t.classList.remove("pressed");
+      if (spring) t.dataset.pos = "neutral";
+      if (released) released(Math.round(performance.now() - t0));
+    };
+    t.addEventListener("pointerup", end);
+    t.addEventListener("pointercancel", end);
+  }
+
+  function flash(t) {
+    if (!t) return;
+    t.classList.add("pressed");
+    setTimeout(() => t.classList.remove("pressed"), 110);
+  }
+
+  document.addEventListener("pointerdown", (ev) => {
+    wakeAudio();
+    if (!operator || ev.button !== 0) return;
+    const t = ev.target.closest("[data-switch], [data-press], [data-hold], [data-digit]");
+    if (!t) return;
+    ev.preventDefault();
+    const d = t.dataset;
+    if (d.switch) {
+      // Top of the toggle: up; middle band: neutral; bottom: down.
+      const r = t.getBoundingClientRect();
+      const y = (ev.clientY - r.top) / r.height;
+      const pos = y < 0.36 ? "up" : y > 0.64 ? "down" : "neutral";
+      t.dataset.pos = pos;
+      t.settle = performance.now() + SETTLE_MS;
+      send(SWITCHES[d.switch](t, pos));
+    } else if (d.press) {
+      engage(t, ev);
+      if (d.press === "read_in" || d.press === "keyboard" || d.press === "read_out") {
+        readInPressed = d.press !== "read_out";
+        readInPressedUntil = performance.now() + SETTLE_MS;
+      }
+      if (t.id === "throttle") {
+        t.dataset.pos = snap && snap.real_speed ? "down" : "up";
+        t.settle = performance.now() + SETTLE_MS;
+      }
+      send(PRESSES[d.press](t));
+    } else if (d.hold) {
+      engage(t, ev, (ms) =>
+        send(HOLDS[d.hold](t, Math.min(ms, HELD_MS_LIMIT))));
+    } else {
+      engage(t, ev);
+      send(keyAction(Number(d.digit)));
+    }
+  });
+
+  // ---------------------------------------------------------- keyboard
+
+  // Read-in as last shown, or as just pressed here (the lamp follows a
+  // frame or two later, and a quick typist should not lose a digit).
+  let readInPressed = null;
+  let readInPressedUntil = 0;
+  const readInLit = () =>
+    performance.now() < readInPressedUntil
+      ? readInPressed
+      : !!snap && snap.lamps.read_in[0] > 0.5;
+
+  document.addEventListener("keydown", (ev) => {
+    wakeAudio();
+    if (!operator || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.target.closest("input, textarea, select")) return;
+    if (!/^[0-7]$/.test(ev.key) || !readInLit()) return;
+    ev.preventDefault();
+    flash($(`.tw-keys [data-digit="${ev.key}"]`));
+    send(keyAction(Number(ev.key)));
+  });
+
+  // ---------------------------------------------------------- bell
+
+  let audio = null;
+
+  // Browsers start sound only after a gesture on the page.
+  function wakeAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!audio && Ctx) audio = new Ctx();
+    if (audio && audio.state === "suspended") audio.resume();
+  }
+
+  // A small struck bell: a few inharmonic partials, each dying away.
+  function ding() {
+    if (!audio || audio.state !== "running") return;
+    const t = audio.currentTime;
+    const out = audio.createGain();
+    out.gain.value = 0.22;
+    out.connect(audio.destination);
+    for (const [freq, level, decay] of [[1318, 1, 1.6], [3163, 0.4, 0.7], [5290, 0.15, 0.35]]) {
+      const osc = audio.createOscillator();
+      const env = audio.createGain();
+      osc.frequency.value = freq;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(level, t + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      osc.connect(env).connect(out);
+      osc.start(t);
+      osc.stop(t + decay + 0.05);
+    }
+  }
+
+  // ---------------------------------------------------------- drawing
+
+  function showLamps(values) {
+    for (const [name, list] of Object.entries(lamps)) {
+      const vs = values[name] || [];
+      list.forEach((lamp, k) => {
+        const v = vs[k] || 0;
+        if (Math.abs(v - lamp.v) < 0.01) return;
+        // A filament heats quickly and cools slowly; a lamp lit a small
+        // fraction of the frame still shows a glow.
+        lamp.glow.style.transitionDuration = v > lamp.v ? "40ms" : "170ms";
+        lamp.glow.style.opacity = Math.pow(v, 0.6).toFixed(3);
+        lamp.v = v;
+      });
+    }
+  }
+
+  function switchPos(t, sw) {
+    const d = t.dataset;
+    switch (d.switch) {
+      case "toggle": return sw.toggles[d.reg][Number(d.light) - 1];
+      case "field_switch": return sw.fields[d.field];
+      case "continue_switch": return sw.continue;
+      case "trap_switch": return sw.trap;
+      case "many_one": return sw.many_one;
+      default: return "neutral";
+    }
+  }
+
+  function showSwitches(s) {
+    const now = performance.now();
+    for (const t of $$("[data-switch]")) {
+      if (!(t.settle > now)) t.dataset.pos = switchPos(t, s.switches);
+    }
+    const th = $("#throttle");
+    if (!(th.settle > now)) th.dataset.pos = s.real_speed ? "up" : "down";
+  }
+
+  // Redraw a paper only when its text changed; follow the newest line
+  // unless the reader has scrolled back.
+  function redraw(box, key, fill) {
+    if (box.drawn === key) return;
+    box.drawn = key;
+    const follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    box.replaceChildren(...fill());
+    if (follow) box.scrollTop = box.scrollHeight;
+  }
+
+  function showTypewriter(lines) {
+    const caret = readInLit();
+    redraw($("#tw-paper"), JSON.stringify(lines) + caret, () => {
+      const out = lines.map((l) => {
+        const line = el("div", l.red ? "line red" : "line");
+        line.textContent = l.text;
+        return line;
+      });
+      if (caret) {
+        if (!out.length) out.push(el("div", "line red"));
+        out[out.length - 1].append(el("span", "caret"));
+      }
+      return out;
+    });
+  }
+
+  function showPrinter(lines) {
+    redraw($("#printer-paper"), lines.join("\n"), () =>
+      lines.map((text) => {
+        if (text === "\f") return el("div", "pg");
+        const line = el("div");
+        line.textContent = text || " ";
+        return line;
+      }),
+    );
+  }
+
+  // Paper tape runs ten frames to the inch.
+  function tapeLength(frames) {
+    const inches = frames / 10;
+    if (inches < 12) return `${Math.max(1, Math.round(inches))} in`;
+    return `${Math.round(inches / 12)} ft`;
+  }
+  const tapeScale = (frames) => Math.min(1, Math.log10(1 + frames) / 6);
+
+  let readerName = "";
+
+  function showTapes(s) {
+    const left = s.reader_frames_left;
+    $("#reader-spool").style.setProperty("--fill", `${6 + 15 * tapeScale(left)}px`);
+    $("#reader-tape").style.width = left ? "70%" : "0";
+    $("#reader-info").textContent = left
+      ? `${readerName || "A tape"} in the reader: ${tapeLength(left)} to go`
+      : "The reader is empty.";
+    if (!left) readerName = "";
+    const punched = s.punch_frames;
+    $("#punch-tape").style.width = punched ? `${8 + 90 * tapeScale(punched)}%` : "0";
+    $("#punch-info").textContent = punched
+      ? `${tapeLength(punched)} of tape punched`
+      : "No tape punched.";
+  }
+
+  const tapePositions = {};
+
+  function showMagTapes(tapes) {
+    const box = $("#mt-units");
+    const units = Object.keys(tapes);
+    if (box.drawn !== units.join()) {
+      box.drawn = units.join();
+      box.replaceChildren();
+      if (!units.length) {
+        const none = el("div", "mt-empty");
+        none.textContent = "No tapes are mounted.";
+        box.append(none);
+      }
+      for (const u of units) {
+        const unit = el("div", "mt-unit");
+        unit.dataset.unit = u;
+        const reels = el("div", "mt-reels");
+        reels.append(el("div", "reel"), el("div", "reel"));
+        const name = el("span", "engraved");
+        name.textContent = `UNIT ${u}`;
+        unit.append(reels, name);
+        box.append(unit);
+      }
+    }
+    for (const u of units) {
+      const { items, position } = tapes[u];
+      const unit = box.querySelector(`[data-unit="${u}"]`);
+      const [supply, takeup] = $$(".reel", unit);
+      const wound = items ? Math.min(1, position / items) : 0;
+      const pack = (f) => `${items ? 7 + 14 * f : 6}px`;
+      supply.style.setProperty("--pack", pack(1 - wound));
+      takeup.style.setProperty("--pack", pack(wound));
+      if (u in tapePositions && tapePositions[u] !== position) {
+        supply.classList.add("spin");
+        takeup.classList.add("spin");
+        clearTimeout(unit.stop);
+        unit.stop = setTimeout(() => {
+          supply.classList.remove("spin");
+          takeup.classList.remove("spin");
+        }, 500);
+      }
+      tapePositions[u] = position;
+    }
+  }
+
+  // The note card: the emulator's own stops, or a word from the desk.
+  let deskWord = "";
+  let deskWordUntil = 0;
+
+  function tell(text, ms = 8000) {
+    deskWord = text;
+    deskWordUntil = ms ? performance.now() + ms : Infinity;
+    showNote();
+  }
+
+  function showNote() {
+    const word = performance.now() < deskWordUntil ? deskWord : "";
+    const text = (snap && snap.note) || word;
+    const note = $("#note");
+    note.hidden = !text;
+    note.textContent = text;
+  }
+
+  function setOperator(isOperator, free) {
+    operator = isOperator;
+    document.body.classList.toggle("watcher", !isOperator);
+    $("#banner").hidden = isOperator;
+    $("#banner-text").textContent = free ? FREE_TEXT : WATCHING_TEXT;
+    $("#take-control").hidden = isOperator || !free;
+    for (const c of $$("#reader-file, #tear-reader, #tear-download")) {
+      c.disabled = !isOperator;
+    }
+  }
+
+  function render(s) {
+    snap = s;
+    setOperator(s.you === "operator", s.control_free);
+    showLamps(s.lamps);
+    showSwitches(s);
+    showTypewriter(s.typewriter);
+    showPrinter(s.printer);
+    showTapes(s);
+    showMagTapes(s.mag_tapes);
+    showNote();
+    // Ring when the count rises; a lower count is a restarted server.
+    if (lastBell !== null && s.bell > lastBell) ding();
+    lastBell = s.bell;
+  }
+
+  // ---------------------------------------------------------- desk
+
+  function wireDesk() {
+    $("#take-control").addEventListener("click", () => post("/take-control", ""));
+
+    $("#reader-file").addEventListener("change", async (ev) => {
+      const file = ev.target.files[0];
+      ev.target.value = "";
+      if (!file || !operator) return;
+      const r = await post("/reader", await file.text());
+      if (r.ok) {
+        readerName = file.name;
+      } else if (r.status !== 403) {
+        tell(`The reader would not take ${file.name}: ${(await r.text()).trim()}`);
+      }
+    });
+
+    $("#tear-reader").addEventListener("click", () =>
+      send({ type: "tear_punch", to: "reader" }),
+    );
+
+    $("#tear-download").addEventListener("click", async () => {
+      if (!operator) return;
+      await queue;
+      const r = await fetch("/punch");
+      const tape = r.ok ? await r.blob() : null;
+      if (!tape || !tape.size) {
+        tell("There is no punched tape to tear off.", 4000);
+        return;
+      }
+      // Throw away only what was downloaded; the punch may have gone on.
+      const frames = Number(r.headers.get("X-Punch-Frames") ?? tape.size);
+      const a = el("a");
+      a.href = URL.createObjectURL(tape);
+      a.download = "punched.tape";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      send({ type: "tear_punch", to: "discard", frames });
+    });
+
+    // The device drawer on small screens.
+    for (const tab of $$(".tabs [data-tab]")) {
+      tab.addEventListener("click", () => {
+        for (const b of $$(".tabs [data-tab]")) b.classList.toggle("on", b === tab);
+        for (const d of $$(".dev")) d.classList.toggle("shown", d.id === tab.dataset.tab);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------- stream
+
+  function connect() {
+    const events = new EventSource("/events");
+    events.addEventListener("state", (ev) => {
+      if (document.body.classList.contains("offline")) {
+        document.body.classList.remove("offline");
+        tell("", 0);
+      }
+      render(JSON.parse(ev.data));
+    });
+    events.addEventListener("error", () => {
+      document.body.classList.add("offline");
+      lastBell = null; // the first state after reconnecting never rings
+      tell("The line to the machine room is down; trying again.", 0);
+      if (events.readyState === EventSource.CLOSED) {
+        // Refused (too many viewers, say): the browser will not retry.
+        setTimeout(connect, 5000);
+      }
+    });
+  }
+
+  buildLamps();
+  buildToggles();
+  buildRegisterButtons();
+  wireDesk();
+  connect();
+})();

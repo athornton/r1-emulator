@@ -22,6 +22,7 @@ The emulator is built from the documents in the Computer History Museum's
 - `r1 asm FILE` assembles AP1, the R1 assembly language of 1966, into a listing. It reproduces 25 transcribed listings word for word.
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
 - Magnetic tape: the write, read, search and rewind orders on four tape units, and the Rice Magnetic Tape System of 1966–68 (BOOT, CALL, MAIN, MARK) running on them. `r1 run --mag-tape UNIT=PATH` mounts a tape file (`.r1tape`) and saves it back after the run.
+- `r1 panel [FILE]` serves a virtual operator's station, the console and the desk below it, to a web browser; see the user guide.
 - SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
 The analog orders are not done.
@@ -31,6 +32,7 @@ The analog orders are not done.
 uv run r1 disasm programs/tree.oct
 uv run r1 run programs/tree.oct --trace
 uv run r1 asm programs/spirel-237-log2.ap1
+uv run r1 panel programs/tree.oct
 ```
 
 `programs/*.oct` are listings transcribed from the scans: an octal address, the word in listing groups, and the source line as a comment.

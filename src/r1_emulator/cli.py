@@ -1,9 +1,14 @@
-"""Command line: ``r1 asm``, ``r1 disasm`` and ``r1 run``."""
+"""Command line: ``r1 asm``, ``r1 disasm``, ``r1 run``, and ``r1 panel``."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import secrets
+import signal
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 from typing import NamedTuple
 
@@ -11,6 +16,9 @@ from . import asm, isa, octfile, tapefile
 from .cpu import Machine
 from .devices import MagTape, self_loading_tape
 from .era import Era
+from .panel.runner import QueueFull, Runner
+from .panel.server import PanelServer, serve, tape_from_listing
+from .panel.state import PanelState
 from .word import to_octal
 
 
@@ -94,6 +102,27 @@ def parse_mag_tape(spec: str) -> TapeMount:
     return TapeMount(int(unit_text), Path(path_text), read_only)
 
 
+def _mount_tapes(m: Machine, mounts: list[TapeMount]) -> None:
+    """Mount each tape file on its unit; a missing file is a blank tape."""
+    for mount in mounts:
+        tape = tapefile.load(mount.path) if mount.path.exists() else MagTape()
+        tape.not_write = mount.read_only
+        m.mount_mag_tape(mount.unit, tape)
+
+
+def _save_tapes(m: Machine, mounts: list[TapeMount]) -> None:
+    """Write back each tape that was not mounted read-only."""
+    for mount in mounts:
+        if not mount.read_only:
+            tapefile.save(m.mag_tapes[mount.unit], mount.path)
+
+
+def _listing_tape(words: dict[int, int]) -> list[int]:
+    """Return the self-loading tape ``r1 run`` makes from a listing."""
+    origin, block = octfile.contiguous(words)
+    return self_loading_tape(origin, block, block[-1])
+
+
 def run(
     path: str,
     start: int | None,
@@ -132,24 +161,18 @@ def run(
     words = octfile.load(path)
     m = Machine(era=era)
     mounts = mag_tapes or []
-    for mount in mounts:
-        tape = tapefile.load(mount.path) if mount.path.exists() else MagTape()
-        tape.not_write = mount.read_only
-        m.mount_mag_tape(mount.unit, tape)
+    _mount_tapes(m, mounts)
     if trace:
         m.trace = []
     if start is None:
-        origin, block = octfile.contiguous(words)
-        m.reader.mount(self_loading_tape(origin, block, block[-1]))
+        m.reader.mount(_listing_tape(words))
         m.load_paper_tape()
     else:
         for addr, word in words.items():
             m.mem[addr] = word
         m.start(start)
     halt = m.run(steps)
-    for mount in mounts:
-        if not mount.read_only:
-            tapefile.save(m.mag_tapes[mount.unit], mount.path)
+    _save_tapes(m, mounts)
     if m.trace:
         print("\n".join(m.trace))
     print(f"halted: {halt.value} {m.halt_detail}".rstrip())
@@ -158,6 +181,154 @@ def run(
         print(f"typewriter: {line}")
     for line in m.printer.lines:
         print(f"printer: {line}")
+    return 0
+
+
+def parse_listen(spec: str) -> tuple[str, int]:
+    """Parse ``HOST:PORT`` or ``:PORT`` (host 127.0.0.1) for ``--listen``.
+
+    ``HOST`` may be an IPv6 address in brackets; port 0 means a free port.
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If there is no port or it is not 0-65535.
+    """
+    host, sep, port_text = spec.rpartition(":")
+    host = host.removeprefix("[").removesuffix("]") or "127.0.0.1"
+    if not sep or not port_text.isdecimal() or int(port_text) > 65535:
+        msg = f"{spec!r}: use HOST:PORT or :PORT, with PORT 0-65535"
+        raise argparse.ArgumentTypeError(msg)
+    return host, int(port_text)
+
+
+def build_panel(
+    path: str | None,
+    *,
+    era: Era | None = None,
+    mag_tapes: list[TapeMount] | None = None,
+    listen: tuple[str, int] = ("127.0.0.1", 0),
+    certfile: str | None = None,
+    keyfile: str | None = None,
+    access_key: str | None = None,
+) -> tuple[Runner, PanelServer]:
+    """Build the machine, its runner and the bound server for ``r1 panel``.
+
+    Nothing is started. The machine is off, any mag tapes are mounted and
+    the listing, if one is given, waits in the reader (it is not loaded).
+
+    Parameters
+    ----------
+    path
+        Listing (``.oct``) to place in the reader, or `None`.
+    era
+        Era whose machine to emulate; `None` for the superset.
+    mag_tapes
+        Tape files to mount, as for `run`.
+    listen
+        Host and port to bind; port 0 picks a free one.
+    certfile, keyfile
+        PEM files to serve HTTPS, both or neither.
+    access_key
+        Key that requests must carry, or `None` for open access.
+
+    Returns
+    -------
+    tuple
+        The runner (not started) and the server (not serving).
+    """
+    m = Machine(era=era)
+    _mount_tapes(m, mag_tapes or [])
+    runner = Runner(m, PanelState())
+    if path is not None:
+        runner.place_tape(tape_from_listing(Path(path).read_text()))
+    server = serve(
+        runner,
+        *listen,
+        certfile=certfile,
+        keyfile=keyfile,
+        access_key=access_key,
+    )
+    return runner, server
+
+
+def panel(
+    path: str | None,
+    *,
+    era: Era | None = None,
+    mag_tapes: list[TapeMount] | None = None,
+    listen: tuple[str, int] = ("127.0.0.1", 0),
+    certfile: str | None = None,
+    keyfile: str | None = None,
+    access_key: str | None = None,
+    open_browser: bool = True,
+    stop: threading.Event | None = None,
+) -> int:
+    """Serve the front panel until stopped, then save the mag tapes.
+
+    Parameters
+    ----------
+    path, era, mag_tapes, listen, certfile, keyfile, access_key
+        As for `build_panel`.
+    open_browser
+        Whether to open the URL in the default browser.
+    stop
+        Event that ends the run; `None` means a private one, so only
+        Ctrl-C or SIGTERM ends it.
+
+    Returns
+    -------
+    int
+        Exit status: 1 if the listing or server could not be set up.
+    """
+    stop = threading.Event() if stop is None else stop
+    mounts = mag_tapes or []
+    try:
+        runner, server = build_panel(
+            path,
+            era=era,
+            mag_tapes=mounts,
+            listen=listen,
+            certfile=certfile,
+            keyfile=keyfile,
+            access_key=access_key,
+        )
+    except (OSError, ValueError, QueueFull) as exc:
+        print(f"r1 panel: {exc}", file=sys.stderr)
+        return 1
+    server_thread = threading.Thread(
+        target=server.serve_forever, name="r1-panel-server", daemon=True
+    )
+    # SIGTERM (systemd, kill, docker stop) ends the run as Ctrl-C does,
+    # saving the tapes; only the main thread may set a handler.
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = (
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        if on_main
+        else None
+    )
+    try:
+        print(f"R1 front panel at {server.url}", flush=True)
+        runner.start()
+        server_thread.start()
+        if open_browser:
+            with contextlib.suppress(Exception):
+                webbrowser.open(server.url)
+        stop.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if server_thread.is_alive():
+            server.shutdown()
+        server.server_close()
+        if runner.is_alive():
+            runner.stop()
+            runner.join()
+        if server_thread.is_alive():
+            server_thread.join()
+        _save_tapes(runner.machine, mounts)
+        if on_main:
+            signal.signal(signal.SIGTERM, previous)
     return 0
 
 
@@ -214,7 +385,61 @@ def main(argv: list[str] | None = None) -> int:
         "missing file is a blank tape; the tape is saved back after the "
         "run unless :ro (NOT WRITE)",
     )
+    pn = sub.add_parser("panel", help="operate the R1 from a web browser")
+    pn.add_argument(
+        "file", nargs="?", help="listing (.oct) to put in the reader"
+    )
+    pn.add_argument(
+        "--era",
+        type=int,
+        choices=[int(e) for e in Era],
+        metavar="YEAR",
+        help="emulate the machine as it was in YEAR (as for r1 run)",
+    )
+    pn.add_argument(
+        "--mag-tape",
+        type=parse_mag_tape,
+        action="append",
+        default=[],
+        metavar="UNIT=PATH[:ro]",
+        help="mount a tape file on unit 0-3 (as for r1 run); saved on exit "
+        "unless :ro",
+    )
+    pn.add_argument(
+        "--listen",
+        type=parse_listen,
+        default=("127.0.0.1", 0),
+        metavar="HOST:PORT",
+        help="address to serve on (default 127.0.0.1:0, a free port); "
+        ":PORT means 127.0.0.1",
+    )
+    pn.add_argument("--tls-cert", metavar="PEM", help="serve HTTPS")
+    pn.add_argument("--tls-key", metavar="PEM", help="key for --tls-cert")
+    pn.add_argument(
+        "--access-key",
+        action="store_true",
+        help="require a random key, which is put in the printed URL",
+    )
+    pn.add_argument(
+        "--no-browser", action="store_true", help="do not open a browser"
+    )
     args = p.parse_args(argv)
+    if args.cmd == "panel":
+        if (args.tls_cert is None) != (args.tls_key is None):
+            p.error("--tls-cert and --tls-key go together")
+        units = [mount.unit for mount in args.mag_tape]
+        if len(units) != len(set(units)):
+            p.error("--mag-tape: each unit can be mounted once")
+        return panel(
+            args.file,
+            era=None if args.era is None else Era(args.era),
+            mag_tapes=args.mag_tape,
+            listen=args.listen,
+            certfile=args.tls_cert,
+            keyfile=args.tls_key,
+            access_key=secrets.token_urlsafe(16) if args.access_key else None,
+            open_browser=not args.no_browser,
+        )
     if args.cmd == "asm":
         return assemble(args.file, args.output, symbols=args.symbols)
     if args.cmd == "disasm":

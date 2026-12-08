@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rice R1 operator's station</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js" defer></script>
+</head>
+<body class="watcher">
+
+<div id="banner" class="banner" hidden>
+  <span id="banner-text">Someone else is operating this R1, so you can watch but not give it any input.</span>
+  <button id="take-control" type="button" hidden>Take control</button>
+</div>
+
+<main class="station">
+
+<!-- The console, after BMO XII and its Fig. 5: lights and toggles on the
+     left, controls in the centre, register displays on the right. -->
+<div class="console-wrap">
+<section class="console" aria-label="Console">
+
+  <div class="bay left">
+    <div class="engraved bay-title">LIGHTS</div>
+    <div class="lightreg">
+      <div class="engraved caption">SENSE</div>
+      <div class="engraved rlabel">SL</div>
+      <div class="lamps" data-lamps="SL" data-groups="3,3,3,3,3"></div>
+      <div class="engraved onoff">1<br>0</div>
+      <div class="toggles" data-toggles="SL"></div>
+    </div>
+    <div class="lightreg">
+      <div class="engraved caption">INDICATOR</div>
+      <div class="engraved rlabel">IL</div>
+      <div class="lamps" data-lamps="IL" data-groups="3,3,3,3,3"></div>
+      <div class="engraved onoff">1<br>0</div>
+      <div class="toggles" data-toggles="IL"></div>
+    </div>
+    <div class="lightreg">
+      <div class="engraved caption">MODE</div>
+      <div class="engraved rlabel">ML</div>
+      <div class="lamps" data-lamps="ML" data-groups="3,3,3,3,3"></div>
+      <div class="engraved onoff">1<br>0</div>
+      <div class="toggles" data-toggles="ML"></div>
+    </div>
+    <div class="lightreg">
+      <div class="engraved caption">TRAPPING</div>
+      <div class="engraved rlabel">TL</div>
+      <div class="lamps" data-lamps="TL" data-groups="3,3,3,3,3"></div>
+      <div class="engraved onoff">1<br>0</div>
+      <div class="toggles" data-toggles="TL"></div>
+    </div>
+  </div>
+
+  <div class="bay centre">
+    <div class="crow">
+      <div class="unit">
+        <div class="pair">
+          <div class="lampcap"><div class="lamps" data-lamps="off" data-groups="1" data-colour="white"></div><span class="engraved">OFF</span></div>
+          <div class="lampcap"><div class="lamps" data-lamps="on" data-groups="1" data-colour="green"></div><span class="engraved">ON</span></div>
+        </div>
+        <span class="tog spring" data-press="power"><i></i></span>
+        <span class="engraved">TURN ON/OFF</span>
+      </div>
+      <div class="unit clears">
+        <span class="engraved">CLEAR</span>
+        <div class="pair">
+          <div class="sw"><span class="tog spring" data-hold="clear" data-group="URS"><i></i></span><span class="engraved">U,R,S</span></div>
+          <div class="sw"><span class="tog spring" data-hold="clear" data-group="T"><i></i></span><span class="engraved">T-REGS</span></div>
+          <div class="sw"><span class="tog spring" data-hold="clear" data-group="B"><i></i></span><span class="engraved">B-REGS</span></div>
+          <div class="sw"><span class="tog spring" data-hold="clear" data-group="SPECIAL"><i></i></span><span class="engraved">SPEC. REGS</span></div>
+          <div class="sw"><span class="tog spring" data-hold="clear" data-group="MEMORY"><i></i></span><span class="engraved">MEMORY</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="crow">
+      <div class="sw"><span class="tog" data-switch="many_one"><i></i></span><span class="engraved">MANY-ONE</span></div>
+      <div class="sw"><span class="tog spring" data-hold="feed_tape"><i></i></span><span class="engraved">FEED<br>PAPER TAPE</span></div>
+      <div class="sw"><span class="tog spring" data-press="advance_printer"><i></i></span><span class="engraved">ADVANCE<br>PRINTER PAPER</span></div>
+      <div class="sw"><span class="tog spring" data-press="reset"><i></i></span><span class="engraved">RESET<br>CONTROL</span></div>
+      <div class="sw"><span class="tog spring" data-press="load"><i></i></span><span class="engraved">LOAD<br>PAPER TAPE</span></div>
+    </div>
+    <div class="crow">
+      <div class="lampcap"><div class="lamps" data-lamps="memory_error" data-groups="1"></div><span class="engraved">UNCORRECTABLE<br>MEMORY ERROR</span></div>
+      <div class="lampcap"><div class="lamps" data-lamps="low_paper_tape" data-groups="1"></div><span class="engraved">LOW<br>PAPER TAPE</span></div>
+      <div class="traps">
+        <div class="lamps spread" data-lamps="trap_points" data-groups="1,1,1,1"></div>
+        <div class="trap-names"><span class="engraved">TRAP 1</span><span class="engraved">TRAP 2</span><span class="engraved">TRAP 3</span><span class="engraved">TRAP 4</span></div>
+      </div>
+    </div>
+    <div class="crow fieldrow">
+      <div class="fc">
+        <div class="lamps flat" data-lamps="primed" data-groups="1,1,1,1,1"></div>
+        <div class="lamps flat" data-lamps="executing" data-groups="1,1,1,1,1"></div>
+        <span class="tog" data-switch="field_switch" data-field="FETCH"><i></i></span>
+        <span class="tog" data-switch="field_switch" data-field="SETU"><i></i></span>
+        <span class="tog" data-switch="field_switch" data-field="SETS"><i></i></span>
+        <span class="tog" data-switch="field_switch" data-field="OPN"><i></i></span>
+        <span class="tog" data-switch="field_switch" data-field="AUX"><i></i></span>
+        <span class="pb" data-press="field_button" data-field="FETCH"></span>
+        <span class="pb" data-press="field_button" data-field="SETU"></span>
+        <span class="pb" data-press="field_button" data-field="SETS"></span>
+        <span class="pb" data-press="field_button" data-field="OPN"></span>
+        <span class="pb" data-press="field_button" data-field="AUX"></span>
+        <span class="engraved">FETCH<small>F0</small></span>
+        <span class="engraved">SETU<small>F1</small></span>
+        <span class="engraved">SETS<small>F4</small></span>
+        <span class="engraved">OPN<small>F2</small></span>
+        <span class="engraved">AUX<small>F3</small></span>
+      </div>
+      <div class="unit">
+        <div class="lamps" data-lamps="trapping" data-groups="1"></div>
+        <span class="tog" data-switch="trap_switch"><i></i></span>
+        <span class="pb" data-press="trap_button"></span>
+        <span class="engraved">TRAP</span>
+      </div>
+      <div class="unit">
+        <div class="lamps" data-lamps="continue" data-groups="1"></div>
+        <span class="tog" data-switch="continue_switch"><i></i></span>
+        <span class="pb" data-press="continue_button"></span>
+        <span class="engraved">CONTINUE</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="bay right">
+    <div class="dreg">
+      <div class="engraved rlabel">U</div>
+      <div class="lamps" data-lamps="U" data-groups="6,15,6,12,15"></div>
+    </div>
+    <div class="dreg">
+      <div class="engraved rlabel">I</div>
+      <div class="lamps" data-lamps="I" data-groups="6,15,6,12,15"></div>
+      <div class="engraved rlabel ctr">CTR</div>
+      <div class="lamps" data-lamps="CTR" data-groups="2"></div>
+    </div>
+    <div class="dreg cc">
+      <div class="engraved rlabel">CC</div>
+      <div class="lamps" data-lamps="CC" data-groups="3,3,3,3,3"></div>
+    </div>
+    <div class="dreg carriage" title="Typewriter carriage position">
+      <div class="engraved rlabel">TYPE</div>
+      <div class="lamps" data-lamps="carriage" data-groups="2,5,2,4,5,1"></div>
+    </div>
+  </div>
+
+</section>
+</div>
+
+<!-- The desk: everything else in the machine room within reach. -->
+<section class="desk" aria-label="Desk">
+
+  <div class="tw-unit" id="typewriter">
+    <div class="enamel tw-controls">
+      <div class="lampcap"><div class="lamps" data-lamps="read_in" data-groups="1" data-colour="red"></div></div>
+      <div class="rw">
+        <span class="pb red" data-press="read_in"></span><span class="engraved">READ IN</span>
+        <span class="pb green" data-press="read_out"></span><span class="engraved">READ OUT</span>
+      </div>
+      <div class="regbtns" data-regs="U R S T4 T5 T6 T7 CC B1 B2 B3 B4 B5 B6 PF SL IL ML TL P2 X TT FT I - - - -"></div>
+    </div>
+    <div class="typewriter">
+      <div class="platen"><div class="paper" id="tw-paper"></div></div>
+      <div class="tw-keys">
+        <span class="key" data-digit="0">0</span><span class="key" data-digit="1">1</span>
+        <span class="key" data-digit="2">2</span><span class="key" data-digit="3">3</span>
+        <span class="key" data-digit="4">4</span><span class="key" data-digit="5">5</span>
+        <span class="key" data-digit="6">6</span><span class="key" data-digit="7">7</span>
+      </div>
+      <div class="maker">INTERNATIONAL BUSINESS MACHINES</div>
+    </div>
+    <div class="enamel portable">
+      <span class="engraved">KEYBOARD</span>
+      <div class="pk-regs">
+        <span class="key" data-press="keyboard" data-reg="U">U</span>
+        <span class="key" data-press="keyboard" data-reg="I">I</span>
+        <span class="key" data-press="keyboard" data-reg="CC">CC</span>
+      </div>
+      <div class="pk-digits">
+        <span class="key" data-digit="7">7</span><span class="key" data-digit="6">6</span>
+        <span class="key" data-digit="5">5</span><span class="key" data-digit="4">4</span>
+        <span class="key" data-digit="3">3</span><span class="key" data-digit="2">2</span>
+        <span class="key" data-digit="1">1</span><span class="key" data-digit="0">0</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="corner">
+    <div class="enamel throttle">
+      <span class="tog" data-press="throttle" id="throttle"><i></i></span>
+      <span class="engraved">REAL SPEED</span>
+    </div>
+    <div class="note" id="note" hidden></div>
+  </div>
+
+  <nav class="tabs" aria-label="Devices">
+    <button type="button" data-tab="tapeio" class="on">Reader &amp; punch</button>
+    <button type="button" data-tab="printer">Printer</button>
+    <button type="button" data-tab="tapes">Mag tapes</button>
+  </nav>
+
+  <div class="dev shown" id="tapeio">
+    <div class="enamel reader">
+      <span class="engraved dev-name">PAPER TAPE READER</span>
+      <div class="reel-strip"><div class="spool" id="reader-spool"></div><div class="tape" id="reader-tape"></div></div>
+      <div class="dev-info" id="reader-info">empty</div>
+      <label class="desk-btn">Place a tape&hellip;<input type="file" id="reader-file" accept=".oct,text/plain"></label>
+    </div>
+    <div class="enamel punch">
+      <span class="engraved dev-name">TAPE PUNCH</span>
+      <div class="reel-strip"><div class="tape punched" id="punch-tape"></div></div>
+      <div class="dev-info" id="punch-info">no tape punched</div>
+      <div class="punch-btns">
+        <span class="pb" data-hold="feed_tape"></span><span class="engraved">FEED</span>
+        <button type="button" class="desk-btn" id="tear-reader">Tear off into the reader</button>
+        <button type="button" class="desk-btn" id="tear-download">Tear off and take it</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dev" id="printer">
+    <div class="enamel printer">
+      <span class="engraved dev-name">LINE PRINTER</span>
+      <span class="pb" data-press="advance_printer"></span><span class="engraved">NEW PAGE</span>
+    </div>
+    <div class="greenbar" id="printer-paper"></div>
+  </div>
+
+  <div class="dev" id="tapes">
+    <div class="enamel mt">
+      <span class="engraved dev-name">MAGNETIC TAPE UNITS</span>
+      <div class="mt-units" id="mt-units"></div>
+    </div>
+  </div>
+
+</section>
+</main>
+</body>
+</html>

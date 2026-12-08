@@ -1,0 +1,496 @@
+/* The R1 operator's station: a period console (grey-green enamel, amber
+   incandescent lamps, bat-handle toggles, white engraved labels) above a
+   wooden desk with the typewriter and the input-output equipment.
+   Every size on the console is a multiple of --u, the lamp diameter. */
+
+:root {
+  --u: clamp(6.5px, calc((100vw - 48px) / 158), 12px);
+  --enamel-hi: #8e9a8f;
+  --enamel-lo: #7c887d;
+  --enamel-edge: #5f6a60;
+  --engrave: #f4f1e6;
+  --room: #26241f;
+  --wood: #6b4a2f;
+  --paper: #fbf8ee;
+  --ink: #1d1c1a;
+  --red-ink: #b0201a;
+  --label-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --type-font: "Courier New", Courier, "Nimbus Mono PS", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  background: radial-gradient(ellipse at 50% 0, #39362f, var(--room) 70%);
+  color: var(--engrave);
+  font-family: var(--label-font);
+  min-height: 100vh;
+}
+
+.station { padding: 12px 16px 20px; }
+
+/* ---------------------------------------------------------- banner */
+
+.banner {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; gap: 14px; align-items: center; justify-content: center;
+  padding: 8px 16px;
+  background: #f2e6c4; color: #3a3226;
+  font-size: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
+}
+.banner[hidden] { display: none; }
+.banner button, .desk-btn {
+  font: inherit; font-size: 13px;
+  padding: 4px 12px;
+  border: 1px solid #6d6148; border-radius: 3px;
+  background: linear-gradient(#fffaf0, #e4d9bd); color: #3a3226;
+  cursor: pointer;
+}
+.banner button:active, .desk-btn:active { background: #e4d9bd; }
+
+/* ---------------------------------------------------------- engraving */
+
+.engraved {
+  color: var(--engrave);
+  font-family: var(--label-font);
+  font-weight: 700;
+  font-size: max(8px, calc(var(--u) * .78));
+  letter-spacing: .08em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  text-align: center;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, .35), 0 1px 0 rgba(255, 255, 255, .12);
+  user-select: none;
+}
+.engraved small {
+  display: block; font-size: .8em; font-weight: 400; opacity: .85;
+}
+
+.enamel {
+  background: linear-gradient(var(--enamel-hi), var(--enamel-lo));
+  box-shadow: inset 0 0 0 3px var(--enamel-edge), 0 3px 6px rgba(0, 0, 0, .45);
+  border-radius: 5px;
+}
+
+/* ---------------------------------------------------------- console */
+
+.console-wrap { padding-bottom: 6px; }
+
+.console {
+  display: flex; gap: calc(var(--u) * .8); align-items: stretch;
+  padding: calc(var(--u) * .8);
+  background: linear-gradient(#58625a, #464f48);
+  border-radius: 8px 8px 3px 3px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .15);
+  width: max-content; margin: 0 auto;
+}
+
+.bay {
+  position: relative;
+  padding: calc(var(--u) * 1.1) calc(var(--u) * 1.2);
+  background: linear-gradient(var(--enamel-hi), var(--enamel-lo));
+  box-shadow: inset 0 0 0 3px var(--enamel-edge);
+  border-radius: 4px;
+}
+/* Screw heads in the corners. */
+.bay::before, .bay::after {
+  content: ""; position: absolute; top: calc(var(--u) * .45);
+  width: calc(var(--u) * .55); height: calc(var(--u) * .55); border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d9d9d0, #7d7f78 70%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .5);
+}
+.bay::before { left: calc(var(--u) * .45); }
+.bay::after { right: calc(var(--u) * .45); }
+
+.bay-title { margin-bottom: calc(var(--u) * .5); letter-spacing: .3em; }
+
+/* Lamps: a dark bulb with a lit layer whose opacity is the brightness. */
+.lamps { display: flex; align-items: center; }
+.grp {
+  display: flex; gap: calc(var(--u) * .3);
+  padding: 0 calc(var(--u) * .45);
+  border-left: 1px solid rgba(244, 241, 230, .6);
+}
+.grp:first-child { border-left-color: transparent; }
+.lamps[data-groups="1"] .grp, .lamps.spread .grp, .lamps.flat .grp { border: 0; padding: 0; }
+
+.lamp {
+  position: relative; display: block;
+  width: var(--u); height: var(--u); border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #6b5a3a, #3a2f1d);
+  box-shadow: inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+}
+.lamp b {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff6cf, #ffc45a 45%, #c67a12);
+  box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(255, 190, 80, .7),
+    inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+[data-colour="green"] .lamp { background: radial-gradient(circle at 40% 35%, #44573a, #1f2a1a); }
+[data-colour="green"] .lamp b {
+  background: radial-gradient(circle at 40% 35%, #f0ffe0, #8ee36a 45%, #2f8a1d);
+  box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(140, 230, 110, .7),
+    inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+}
+[data-colour="white"] .lamp { background: radial-gradient(circle at 40% 35%, #8a877c, #4a4840); }
+[data-colour="white"] .lamp b {
+  background: radial-gradient(circle at 40% 35%, #ffffff, #f6f1df 50%, #bdb49a);
+  box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(255, 250, 225, .65),
+    inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+}
+[data-colour="red"] .lamp { background: radial-gradient(circle at 40% 35%, #5a2a22, #2a1210); }
+[data-colour="red"] .lamp b {
+  background: radial-gradient(circle at 40% 35%, #ffd8c8, #ff5a3a 45%, #a8180a);
+  box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(255, 90, 60, .7),
+    inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+}
+
+/* Toggles: a chrome bushing and a bat handle, up, neutral or down. */
+.tog {
+  position: relative; display: flex; justify-content: center;
+  width: var(--u); height: calc(var(--u) * 2.3);
+  cursor: pointer; touch-action: none;
+}
+.tog::before {
+  content: ""; position: absolute; top: calc(var(--u) * .8);
+  width: calc(var(--u) * .9); height: calc(var(--u) * .7); border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #eeeeea, #a9a9a3 70%);
+  box-shadow: 0 1px 0 #444;
+}
+.tog i {
+  position: absolute; top: calc(var(--u) * .78);
+  width: calc(var(--u) * .36); height: calc(var(--u) * .6);
+  background: linear-gradient(90deg, #f2f2ee, #9a9a94);
+  border-radius: calc(var(--u) * .2);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .4);
+  transition: top 60ms, height 60ms;
+}
+.tog[data-pos="up"] i { top: 0; height: calc(var(--u) * 1.1); }
+.tog[data-pos="down"] i { top: calc(var(--u) * 1.15); height: calc(var(--u) * 1.1); }
+/* The handle's ball end. */
+.tog[data-pos="up"] i { border-radius: calc(var(--u) * .3) calc(var(--u) * .3) calc(var(--u) * .12) calc(var(--u) * .12); }
+.tog[data-pos="down"] i { border-radius: calc(var(--u) * .12) calc(var(--u) * .12) calc(var(--u) * .3) calc(var(--u) * .3); }
+
+/* Push buttons. */
+.pb {
+  display: block; cursor: pointer; touch-action: none;
+  width: calc(var(--u) * 1.3); height: calc(var(--u) * 1.3);
+  border-radius: calc(var(--u) * .25);
+  background: radial-gradient(circle at 45% 40%, #efe9d6, #b5ad96);
+  box-shadow: 0 calc(var(--u) * .18) 0 #444, 0 calc(var(--u) * .22) 3px rgba(0, 0, 0, .4);
+  transition: transform 40ms, box-shadow 40ms;
+}
+.pb.pressed, .key.pressed {
+  transform: translateY(calc(var(--u) * .14));
+  box-shadow: 0 calc(var(--u) * .04) 0 #444;
+}
+.pb.red { background: radial-gradient(circle at 45% 40%, #f07a68, #a82416); }
+.pb.green { background: radial-gradient(circle at 45% 40%, #8fd48a, #2f7a2a); }
+
+/* Left bay: four light registers, each a row of lamps over its toggles. */
+.lightreg {
+  display: grid;
+  grid-template-columns: calc(var(--u) * 2.6) auto;
+  align-items: center;
+  row-gap: calc(var(--u) * .25);
+  margin-bottom: calc(var(--u) * .6);
+}
+.lightreg .caption { grid-column: 2; text-align: left; padding-left: calc(var(--u) * .45); }
+.lightreg .rlabel { font-size: max(10px, calc(var(--u) * 1.05)); text-align: left; }
+.lightreg .onoff { font-size: max(7px, calc(var(--u) * .6)); line-height: 1.6; text-align: left; }
+.toggles { display: flex; }
+.toggles .grp { border-left-color: transparent; }
+
+/* Centre bay: the controls. */
+.centre { display: flex; flex-direction: column; justify-content: space-between; gap: calc(var(--u) * .9); }
+.crow { display: flex; align-items: flex-start; justify-content: space-between; gap: calc(var(--u) * 1.3); }
+.unit, .sw, .lampcap {
+  display: flex; flex-direction: column; align-items: center;
+  gap: calc(var(--u) * .35);
+}
+.pair { display: flex; gap: calc(var(--u) * 1.1); }
+.clears .pair { gap: calc(var(--u) * .9); }
+.traps { display: flex; flex-direction: column; gap: calc(var(--u) * .35); }
+/* TRAP 1-4: each lamp centred over its name. */
+.lamps.spread, .trap-names {
+  display: grid; grid-template-columns: repeat(4, calc(var(--u) * 3.6));
+  column-gap: calc(var(--u) * .6); justify-items: center;
+}
+.lamps.spread .grp { display: contents; }
+
+.fieldrow { justify-content: flex-start; align-items: flex-start; }
+/* Field control: two lamps per field (primed left, executing right), then
+   the field's switch, push button and name beneath. */
+.fc {
+  display: grid;
+  grid-template-columns: repeat(10, calc(var(--u) * 2));
+  column-gap: calc(var(--u) * .25);
+  row-gap: calc(var(--u) * .35);
+  justify-items: center;
+  margin-right: calc(var(--u) * .8);
+}
+.fc .lamps.flat, .fc .lamps.flat .grp { display: contents; }
+.fc .lamp { grid-row: 1; }
+.fc [data-lamps="primed"] .grp:nth-child(1) .lamp { grid-column: 1; }
+.fc [data-lamps="primed"] .grp:nth-child(2) .lamp { grid-column: 3; }
+.fc [data-lamps="primed"] .grp:nth-child(3) .lamp { grid-column: 5; }
+.fc [data-lamps="primed"] .grp:nth-child(4) .lamp { grid-column: 7; }
+.fc [data-lamps="primed"] .grp:nth-child(5) .lamp { grid-column: 9; }
+.fc [data-lamps="executing"] .grp:nth-child(1) .lamp { grid-column: 2; }
+.fc [data-lamps="executing"] .grp:nth-child(2) .lamp { grid-column: 4; }
+.fc [data-lamps="executing"] .grp:nth-child(3) .lamp { grid-column: 6; }
+.fc [data-lamps="executing"] .grp:nth-child(4) .lamp { grid-column: 8; }
+.fc [data-lamps="executing"] .grp:nth-child(5) .lamp { grid-column: 10; }
+.fc .tog { grid-row: 2; grid-column: span 2; }
+.fc .pb { grid-row: 3; grid-column: span 2; }
+.fc .engraved {
+  grid-row: 4; grid-column: span 2;
+  font-size: max(7px, calc(var(--u) * .72)); letter-spacing: .04em;
+}
+.fieldrow .unit { width: calc(var(--u) * 5.5); }
+
+/* Right bay: U, I with CTR, CC and the typewriter carriage, on one grid
+   so that CC sits under the address digits of U and I. */
+.bay.right {
+  display: grid;
+  grid-template-columns: minmax(calc(var(--u) * 3), max-content) auto auto auto;
+  align-items: center; align-content: space-around;
+}
+.dreg { display: contents; }
+.dreg .rlabel {
+  grid-column: 1; text-align: left; margin-right: calc(var(--u) * .7);
+  font-size: max(10px, calc(var(--u) * 1.05));
+}
+.dreg .lamps { grid-column: 2; }
+.dreg.cc .lamps { justify-self: end; }
+.dreg .rlabel.ctr {
+  grid-column: 3; margin: 0 calc(var(--u) * .5) 0 calc(var(--u) * 1.2);
+  font-size: max(8px, calc(var(--u) * .78));
+}
+.dreg [data-lamps="CTR"] { grid-column: 4; }
+
+/* ---------------------------------------------------------- desk */
+
+.desk {
+  margin-top: 0;
+  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(460px, 1fr) minmax(0, .8fr) minmax(0, 2.4fr);
+  grid-template-areas:
+    "tw tapeio printer"
+    "tw tapes printer"
+    "tw corner printer";
+  grid-template-rows: auto auto 1fr;
+  gap: 18px;
+  background:
+    linear-gradient(rgba(0, 0, 0, .35), rgba(0, 0, 0, 0) 14px),
+    repeating-linear-gradient(91deg, rgba(255, 255, 255, .035) 0 2px, rgba(0, 0, 0, 0) 2px 11px),
+    repeating-linear-gradient(89.3deg, rgba(0, 0, 0, .07) 0 1px, rgba(0, 0, 0, 0) 1px 23px),
+    linear-gradient(90deg, #6f4c30, #7a5536 40%, #694629);
+  border-radius: 3px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .55), inset 0 -4px 0 #4e3420;
+}
+.tabs { display: none; }
+#typewriter { grid-area: tw; }
+.corner { grid-area: corner; }
+#tapeio { grid-area: tapeio; }
+#printer { grid-area: printer; }
+#tapes { grid-area: tapes; }
+
+.desk .engraved { font-size: 10px; }
+.dev-name { display: block; text-align: left; margin-bottom: 6px; letter-spacing: .15em; }
+.dev-info { font-size: 12px; color: var(--engrave); opacity: .9; margin: 6px 0; }
+.desk .pb { width: 18px; height: 18px; border-radius: 4px; box-shadow: 0 3px 0 #444; }
+.desk .pb.pressed { transform: translateY(2px); box-shadow: 0 1px 0 #444; }
+
+/* Typewriter, its control buttons and the portable keyboard. */
+.tw-unit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "ctl tw" "pk tw";
+  grid-template-rows: auto 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.tw-controls { grid-area: ctl; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.tw-controls .lamp { width: 14px; height: 14px; }
+.rw { display: grid; grid-template-columns: auto auto; gap: 6px 8px; align-items: center; }
+.rw .engraved { text-align: left; }
+.regbtns { display: grid; grid-template-columns: repeat(4, auto); gap: 7px 6px; }
+.regbtn { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.regbtn .pb { width: 16px; height: 13px; border-radius: 3px; }
+.regbtn .engraved { font-size: 8px; min-height: 9px; }
+
+.portable {
+  grid-area: pk; padding: 10px 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.pk-regs, .pk-digits { display: grid; gap: 6px; }
+.pk-regs { grid-template-columns: repeat(3, auto); }
+.pk-digits { grid-template-columns: repeat(4, auto); }
+
+.key {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  font: 700 12px var(--label-font);
+  color: #f2efe6; background: radial-gradient(circle at 45% 35%, #5a5f66, #23262a);
+  box-shadow: 0 3px 0 #111, 0 4px 4px rgba(0, 0, 0, .4);
+  cursor: pointer; user-select: none; touch-action: none;
+  transition: transform 40ms, box-shadow 40ms;
+}
+.portable .key { border-radius: 4px; width: 24px; height: 22px; background: linear-gradient(#f4f0e2, #c9c1a8); color: #2d2a24; box-shadow: 0 3px 0 #444; }
+.portable .pk-regs .key { width: 30px; }
+
+.typewriter {
+  grid-area: tw;
+  background: linear-gradient(#4a5059, #2f343b);
+  border-radius: 14px 14px 8px 8px;
+  padding: 0 14px 12px;
+  box-shadow: 0 8px 14px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .15);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.platen {
+  margin: 0 -6px;
+  padding: 0 18px;
+  background: linear-gradient(#111, #2a2a2a 50%, #111);
+  border-radius: 10px;
+  padding-top: 0;
+}
+.paper {
+  height: 21em;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.35 var(--type-font);
+  white-space: pre;
+  box-shadow: inset 0 -8px 10px -8px rgba(0, 0, 0, .35);
+}
+.paper .red { color: var(--red-ink); }
+.paper .line { min-height: 1.35em; }
+.caret { display: inline-block; width: .6em; height: 1.05em; vertical-align: -.15em; background: rgba(176, 32, 26, .55); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.tw-keys { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.maker { font: 700 9px var(--label-font); letter-spacing: .35em; color: #b9bcc2; text-align: center; opacity: .6; }
+
+/* The desk corner: throttle and the emulator's notes. */
+.corner { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.throttle { display: flex; align-items: center; gap: 10px; padding: 10px 14px; --u: 12px; }
+.note {
+  max-width: 260px;
+  padding: 10px 14px 12px;
+  background: #fff9c9; color: #3a3226;
+  font: 14px/1.35 "Marker Felt", "Segoe Print", "Comic Sans MS", var(--label-font);
+  transform: rotate(-1.5deg);
+  box-shadow: 2px 4px 8px rgba(0, 0, 0, .45);
+}
+.note[hidden] { display: none; }
+
+/* Reader and punch. */
+#tapeio { display: flex; flex-direction: column; gap: 14px; }
+.reader, .punch, .printer, .mt { padding: 12px 14px; }
+.reel-strip { display: flex; align-items: center; gap: 0; height: 46px; }
+.spool {
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  background: radial-gradient(circle, #333 0 5px, #f2e2a8 6px var(--fill, 6px), #6a6250 calc(var(--fill, 6px) + 1px) 22px, transparent 22px);
+  box-shadow: 0 0 0 2px #444;
+}
+.tape {
+  height: 20px; flex: 0 1 auto; width: 0;
+  background-color: #f2e2a8;
+  background-image: radial-gradient(#3a3226 1.6px, transparent 2.2px);
+  background-size: 7px 7px;
+  background-position: 0 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  transition: width .3s;
+}
+.punch-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.punch-btns .engraved { margin-right: 8px; }
+.desk-btn { display: inline-block; }
+.desk-btn input { display: none; }
+
+/* The line printer on green-bar paper with sprocket holes. */
+#printer { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.printer { display: flex; align-items: center; gap: 8px; border-radius: 5px 5px 0 0; }
+.printer .dev-name { margin: 0 auto 0 0; }
+.greenbar {
+  --lh: 17px;
+  flex: 1;
+  min-height: 300px; max-height: 70vh;
+  overflow: auto;
+  margin: 0 8px;
+  padding: 0 30px;
+  /* 120 print positions across the paper if it is wide enough (a Courier
+     character is .6 em, and 92px is margins, padding and a scrollbar);
+     below 7px it scrolls. */
+  font: clamp(7px, calc((100cqw - 92px) / 72), 13px)/var(--lh) var(--type-font);
+  color: #222;
+  white-space: pre;
+  background:
+    radial-gradient(circle at 12px 50%, #6b4a2f 0 4px, transparent 4.5px) 0 0 / 100% calc(var(--lh) * 1) repeat-y local,
+    radial-gradient(circle at calc(100% - 12px) 50%, #6b4a2f 0 4px, transparent 4.5px) 0 0 / 100% calc(var(--lh) * 1) repeat-y local,
+    repeating-linear-gradient(var(--paper) 0 calc(var(--lh) * 3), #d6e8d1 calc(var(--lh) * 3) calc(var(--lh) * 6)) local;
+  box-shadow: inset 0 10px 10px -10px rgba(0, 0, 0, .5), 0 6px 10px rgba(0, 0, 0, .35);
+}
+.greenbar .pg { height: calc(var(--lh) * 3); border-bottom: 1px dashed #9a9a8a; margin-bottom: calc(var(--lh) * 3 - 1px); }
+
+/* Magnetic tape units. */
+.mt-units { display: flex; flex-wrap: wrap; gap: 14px; }
+.mt-unit { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 10px; background: rgba(0, 0, 0, .12); border-radius: 4px; }
+.mt-reels { display: flex; gap: 10px; }
+.reel {
+  width: 46px; height: 46px; border-radius: 50%;
+  background:
+    radial-gradient(circle, #222 0 5px, transparent 5.5px),
+    radial-gradient(circle, #3b2c1e 0 var(--pack, 8px), transparent calc(var(--pack, 8px) + .5px)),
+    repeating-conic-gradient(rgba(220, 225, 230, .9) 0 18deg, rgba(160, 165, 170, .35) 18deg 60deg);
+  box-shadow: 0 0 0 2px #888;
+}
+.reel.spin { animation: spin .6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.mt-empty { font-size: 12px; opacity: .85; }
+
+/* ---------------------------------------------------------- watching */
+
+body.watcher .tog, body.watcher .pb, body.watcher .key,
+body.watcher .desk-btn, body.watcher #reader-file {
+  pointer-events: none;
+}
+body.watcher .tog, body.watcher .pb, body.watcher .key { cursor: default; }
+body.watcher .desk-btn { opacity: .55; }
+body.offline .console { filter: saturate(.6) brightness(.8); }
+
+/* ---------------------------------------------------------- small screens */
+
+@media (max-width: 1099px) {
+  :root { --u: 7px; }
+  .console-wrap { overflow-x: auto; }
+  .desk {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "tw tabs" "tw drawer" "corner drawer";
+    grid-template-rows: auto 1fr auto;
+  }
+  .tabs { display: flex; gap: 3px; grid-area: tabs; align-self: end; }
+  .tabs button {
+    font: 700 12px var(--label-font); letter-spacing: .06em; text-transform: uppercase;
+    padding: 6px 12px; border: 0; border-radius: 4px 4px 0 0; cursor: pointer;
+    background: var(--enamel-edge); color: var(--engrave);
+  }
+  .tabs button.on { background: var(--enamel-hi); }
+  #tapeio, #printer, #tapes { grid-area: drawer; }
+  .dev:not(.shown) { display: none !important; }
+  .greenbar { min-height: 240px; font-size: 9px; }
+}
+@media (max-width: 699px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tw" "corner" "tabs" "drawer";
+    grid-template-rows: auto;
+  }
+  .tw-unit { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tw" "ctl" "pk"; }
+}

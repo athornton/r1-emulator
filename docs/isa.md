@@ -144,6 +144,73 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    (11–17). The tag trap (trap point 2) tests the ATR, i.e. the tag of the
    word just fetched as operand. BMO IX-7; the 11/15/64 TAG TEST
    (`programs/tag-test-1964.oct`) runs clean only with this.
+    **Console trap switch** (BMO XII-7/8): down transfers at once (the
+   default); neutral halts (`Halt.TRAP_HALT`) with the console's trapping light
+   (a console lamp, lit while halted; not ML#3, which the trap turns off as
+   BMO IX describes) and trap light 1-4 on until the TRAP button. Control flow at each trap point
+   is unchanged by the halt (an arithmetic tag trap still abandons the
+   order). Switch up behaves like neutral, **INFERRED**. Continue up halts
+   on HTR as neutral does and rings a bell (**INFERRED**). RESET turns off
+   all control flip-flops and halts; CONTINUE afterwards resumes at CC
+   (**INFERRED**).
+
+   **Reader wait (INFERRED).** No source says what happens when the reader
+   runs dry. With `reader_waits` the machine halts as "waiting for paper
+   tape" in the middle of the read order, keeping the partial word in U and
+   R; placing tape re-enters the order at OPN and carries on through AUX.
+   While it waits, OPN stays primed and CONTINUE does nothing.
+
+   **Front panel (INFERRED).** There is only ever one primed field:
+   priming a different field abandons the rest of the cycle in progress,
+   and the registers keep what the completed fields left in them, as in
+   hardware. The trap switch up behaves like neutral. Emulator-only stops
+   (unimplemented order, indirect loop, missing memory, no mag tape) stop
+   the machine with the lights frozen and a note on the desk; RESET or
+   CLEAR recovers. A failure inside the emulator itself stops the machine
+   the same way, with the note "the emulator failed".
+
+   The panel bounds what a program can pile up, since nothing else stops
+   a program left running (`r1 run` has its step limit): printer and
+   typewriter paper keep their last 10,000 lines. **INFERRED**: the punch
+   holds at most 1,300,000 frames (as much as the reader takes); when it
+   is full the machine stops (halted as by RESET, so CONTINUE resumes)
+   with the note "the punch is full: tear off the tape", and frames
+   punched past the limit are lost. **INFERRED**: a magnetic tape holds at
+   most 2^21 items, an estimate of a reel; a write past that end stops the
+   machine the same way with the note "end of tape on unit N", and the
+   items past the end are lost.
+
+   **Field control** (BMO XII-6/7). The cycle runs a field at a time when
+   any field switch is not down: it stops (`Halt.FIELD_STOP`) with a field
+   primed when that field's switch is up or neutral. Raising a field's
+   switch and lowering it to neutral primes that field ("it is sufficient
+   to prime manually the execution of one field", BMO XII-6). The field's
+   push button executes the primed field only with its switch neutral
+   (BMO XII-7: "when the switch is neutral"); depressing the switch
+   executes it too. **INFERRED** (carry-on): after a button press, or a
+   switch depressed with its field primed, the cycle carries on through
+   the fields whose switches are down and stops at the next primed field
+   whose switch is up or neutral, as "fully automatic execution once the
+   cycle has been entered" suggests; a stop the executed field makes
+   itself (HTR, trap, reader wait) stands, and from a trap halt or an
+   emulator stop the button executes its field alone. After AUX, SETU is primed if repeat mode carries on
+   (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
+   executes it. LOAD PAPER TAPE primes OPN ("an execution sequence is
+   started in OPN", BMO XII-5) and, like CONTINUE and placing tape, carries
+   the order on to its end unless a field switch stops it. **INFERRED**:
+   priming a field abandons the rest of the cycle in progress (registers
+   keep what the completed fields left; a waiting HTR or tape read is
+   abandoned and the machine stops); the field executed next begins an
+   order; LOAD clears CTR with I; a FETCH primed in repeat mode obeys I
+   again without fetching, as the whole-order cycle always has; a native
+   stand-in runs as the FETCH field; whether the next order starts at SETU
+   (repeat) or FETCH is decided at the end of AUX, so forcing ML REPEAT off
+   with a toggle between orders still skips the next fetch; DBL goes back
+   to the I that SETU last saw, which after a hand-primed SETS or OPN may
+   be an older order's; while halted on an HTR with the continue light on,
+   neither the field buttons nor a whole-order step do anything: only
+   CONTINUE completes the order (BMO XII-7, "the normal cycle is
+   re-entered when the continue button is pressed").
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and
@@ -215,6 +282,20 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    the emulator is left as is. `tests/mt_system_test.py` has a strict xfail
    (`test_programmed_write_keeps_b_register_above_40000`) that records it.
    The tests use small register values.
+21. **Console power-up and typewriter layout (INFERRED).** BMO XII-4 gives
+   no power-up sequence beyond the on/off lights. `console.power_on` clears
+   the registers, I, ATR and CTR as the clear switches do, keeps memory and
+   tags, then resets: halted with FETCH primed. The front panel lights its
+   lamps in a 2 s sequence first (BMO says power-up took about four
+   minutes), and switching off stops the machine as RESET does. The
+   tape punch's feed button punches FLEX_FEED frames at the punch rate for as
+   long as it is held. The typewriter's exact tab
+   widths are also a choice: a short register's mnemonic is padded to
+   column 13 ("tab across 13 positions"), and five spaces follow a completed
+   load before any notes. Of the console's nineteen carriage lamps, the
+   first eighteen show the digit position over the register; the nineteenth
+   is lit once a read-in register is complete and the carriage has tabbed
+   past it.
 
 ## Differences in the 1961 programs
 
