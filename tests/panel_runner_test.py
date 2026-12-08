@@ -7,6 +7,7 @@ whose time moves only when the runner sleeps, so nothing here waits.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -14,7 +15,7 @@ import pytest
 from r1_emulator.cpu import SL, Field, Halt, Machine, Switch, light
 from r1_emulator.devices import FLEX_FEED, MagTape, self_loading_tape
 from r1_emulator.era import Era
-from r1_emulator.panel.runner import POWER_ON_SECONDS, Runner
+from r1_emulator.panel.runner import FRAME_SECONDS, POWER_ON_SECONDS, Runner
 from r1_emulator.panel.state import (
     LAMPS,
     Clear,
@@ -36,11 +37,13 @@ class FakeClock:
 
     def __init__(self) -> None:
         self.now = 100.0
+        self.sleeps: list[float] = []
 
     def __call__(self) -> float:
         return self.now
 
     def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
         self.now += max(0.0, seconds)
 
 
@@ -151,7 +154,7 @@ def test_actions_ignored_when_off() -> None:
 
 
 def test_power_on_sequence_then_power_on_clears() -> None:
-    runner, m, clock = make()
+    runner, m, _ = make()
     m.u = 0o777
     act(runner, type="power")
     runner.pump(1)
@@ -230,7 +233,9 @@ def test_clear_clears_the_note() -> None:
 def test_real_speed_paces_orders() -> None:
     runner, m, clock = make(Era.Y1962)
     power_up(runner)
-    program = [f"01 01000 00 4000 {a + 1:05o}" for a in range(0o10, 0o10 + 999)]
+    program = [
+        f"01 01000 00 4000 {a + 1:05o}" for a in range(0o10, 0o10 + 999)
+    ]
     m.load_words(0o10, [from_octal(w) for w in [*program, HALT]])
     act(runner, type="throttle", real=True)
     start_at(runner, 0o10)
@@ -238,8 +243,46 @@ def test_real_speed_paces_orders() -> None:
     run_to_stop(runner)
     assert m.steps - before == 1000
     assert m.halt is Halt.HTR
+    # The orders are run; the clock still owes the real machine's time.
+    assert clock.now + runner.pacing_seconds == pytest.approx(t0 + 0.025)
+    for _ in range(100):
+        if runner.pacing_seconds == 0:
+            break
+        runner.pump(1)
     assert clock.now - t0 == pytest.approx(0.025, abs=1e-9)
     assert timing_for(Era.Y1962).order_seconds == pytest.approx(25e-6)
+
+
+def test_real_speed_never_sleeps_past_a_frame() -> None:
+    # 30 typewriter orders (18 characters each, 1.8 s) and a jump.
+    runner, m, clock = make(Era.Y1962)
+    power_up(runner)
+    program = ["00 60700 00 0000 00000"] * 30 + ["01 01000 00 4000 00010"]
+    m.load_words(0o10, [from_octal(w) for w in program])
+    act(runner, type="throttle", real=True)
+    start_at(runner, 0o10)
+    clock.sleeps.clear()
+    runner.pump(200)
+    assert m.typewriter  # it ran
+    assert max(clock.sleeps) <= FRAME_SECONDS + 1e-9
+    # Actions still apply while it keeps pace: RESET stops it at once.
+    act(runner, type="reset")
+    runner.pump(1)
+    assert halt_of(m) is Halt.HTR
+    # Wall time keeps pace with the typing it did.
+    typed = sum(len(text) for text in m.typewriter)
+    assert typed * 0.1 <= sum(clock.sleeps) + 2.0  # one order's lead
+
+
+def test_stop_interrupts_a_wait() -> None:
+    runner = Runner(Machine(), PanelState())
+    runner.start()
+    time.sleep(0.05)
+    t0 = time.monotonic()
+    runner.stop()
+    runner.join(timeout=5)
+    assert not runner.is_alive()
+    assert time.monotonic() - t0 < FRAME_SECONDS / 2
 
 
 def test_full_speed_does_not_sleep_while_running() -> None:

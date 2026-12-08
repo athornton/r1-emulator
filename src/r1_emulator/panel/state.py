@@ -279,7 +279,7 @@ class _Fields:
     def boolean(self, name: str) -> bool:
         value = self._get(name)
         if not isinstance(value, bool):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 the contract is ValueError
                 f"{self.kind}: {name} must be true or false, not {value!r}"
             )
         return value
@@ -298,14 +298,17 @@ class _Fields:
             )
 
 
-def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912 one branch per type
+# One branch per action type.
+def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
     kind = f.kind
     action: Action
     if kind == "power":
         action = Power()
     elif kind == "toggle":
         action = Toggle(
-            f.choice("reg", LIGHT_REGISTERS), f.integer("light", 1, 15), f.pos()
+            f.choice("reg", LIGHT_REGISTERS),
+            f.integer("light", 1, 15),
+            f.pos(),
         )
     elif kind == "field_switch":
         action = FieldSwitch(f.field(), f.pos())
@@ -374,15 +377,16 @@ def parse_action(data: Any) -> Action:
     Raises
     ------
     ValueError
-        If anything is malformed: not an object, an unknown type, a missing
-        or unexpected field, or a value out of range.  The message says
-        what is wrong.
+        If anything is malformed (always `ValueError`, even for a wrong
+        type, so that callers need catch only one): not an object, an
+        unknown type, a missing or unexpected field, or a value out of
+        range.  The message says what is wrong.
     """
     if not isinstance(data, dict):
-        raise ValueError("an action must be a JSON object")
+        raise ValueError("an action must be a JSON object")  # noqa: TRY004
     kind = data.get("type")
     if not isinstance(kind, str):
-        raise ValueError("an action needs a string field 'type'")
+        raise ValueError("an action needs a string 'type'")  # noqa: TRY004
     return _parse(_Fields(data, kind))
 
 

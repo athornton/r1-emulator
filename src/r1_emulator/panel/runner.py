@@ -74,6 +74,8 @@ EMULATOR_STOPS = frozenset({Halt.HANG, Halt.INDIRECT_LOOP, Halt.UNIMPLEMENTED})
 #: At real speed, forget a lag behind the real machine longer than this
 #: rather than run flat out to catch up.
 MAX_LAG_SECONDS = 0.1
+#: At real speed, a lead over the clock shorter than this is not waited for.
+PACE_RESOLUTION = 1e-6
 #: Printer paper: a page break in a snapshot's ``printer`` lines.
 PAGE_BREAK = "\f"
 
@@ -100,11 +102,13 @@ _EXECUTING = _SAMPLED.index("executing")
 # An `executing` sample while whole orders run: each field lit 1/5.
 _ALL_FIELDS = -1
 # Lamps swept through at power-on.
-_SWEEP = [(name, k) for name, n in LAMPS.items() if name != "off" for k in range(n)]
+_SWEEP = [
+    (name, k) for name, n in LAMPS.items() if name != "off" for k in range(n)
+]
 
 
 def _one_hot(index: int, width: int) -> int:
-    """The sample bits that light lamp ``index`` (0 is the leftmost)."""
+    """Return the sample bits that light lamp ``index`` (0 is leftmost)."""
     return 1 << (width - 1 - index) if 0 <= index < width else 0
 
 
@@ -128,7 +132,8 @@ class Runner(threading.Thread):
     clock
         Seconds, for frames and real-speed pacing (tests pass a fake).
     sleep
-        Sleeps for the given seconds (tests pass a fake).
+        Sleeps for the given seconds (tests pass a fake).  By default the
+        runner waits on its stop event, so `stop` ends a wait at once.
 
     Notes
     -----
@@ -138,6 +143,13 @@ class Runner(threading.Thread):
     batch length is not always sampled in the same state.  Otherwise one
     field runs per pass, with a sample after it.  When stopped the lamps
     are sampled once a frame.  Actions are applied between passes.
+
+    At real speed the time each batch would have taken on the real machine
+    is owed to the clock.  While the machine is ahead of the clock no batch
+    runs; the runner waits, never past the next frame, so actions are still
+    applied and snapshots published.  A batch ends early after any printer,
+    typewriter or punch output, so one batch owes little more than one
+    order's time.
     """
 
     def __init__(
@@ -146,7 +158,7 @@ class Runner(threading.Thread):
         state: PanelState,
         *,
         clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], object] | None = None,
     ) -> None:
         super().__init__(name="r1-panel-runner", daemon=True)
         self.machine = machine
@@ -154,9 +166,9 @@ class Runner(threading.Thread):
         machine.reader_waits = True
         self.timing = timing_for(machine.era)
         self._clock = clock
-        self._sleep = sleep
         self._actions: deque[Action | _PlaceTape] = deque()
         self._stopping = threading.Event()
+        self._sleep = self._stopping.wait if sleep is None else sleep
         self._samples: list[tuple[int, ...]] = []
         self._rng = random.Random(SAMPLE_EVERY)  # noqa: S311 not a secret
         self._powering_from: float | None = None
@@ -184,7 +196,7 @@ class Runner(threading.Thread):
         self._actions.append(_PlaceTape(tuple(frames)))
 
     def punched(self) -> bytes:
-        """The punched tape not yet torn off, as raw frames.
+        """Return the punched tape not yet torn off, as raw frames.
 
         As of the last published snapshot; safe from any thread.
         """
@@ -206,9 +218,10 @@ class Runner(threading.Thread):
         """Make ``passes`` passes of the run loop, on the calling thread.
 
         Each pass applies queued actions, then runs one batch of orders or
-        one field if the machine is running, or else waits for the next
-        frame.  A snapshot is published when a frame has passed.  The
-        thread calls this; tests call it directly.
+        one field if the machine is running (and, at real speed, not ahead
+        of the clock), or else waits, at most until the next frame.  A
+        snapshot is published when a frame has passed.  The thread calls
+        this; tests call it directly.
         """
         for _ in range(passes):
             self._pass()
@@ -220,25 +233,63 @@ class Runner(threading.Thread):
             before = m.halt
             self._apply(self._actions.popleft())
             self._note_stop(before)
-        running = False
-        if self._powering_from is not None:
-            if self._clock() - self._powering_from >= POWER_ON_SECONDS:
-                self._power_on()
-        elif st.power and m.halt is Halt.RUNNING:
-            running = True
-            self._run_batch()
-            self._note_stop(Halt.RUNNING)
-        if not running:
-            self._was_running = False
-            if st.power and self._powering_from is None:
-                self._sample(0)
+        ahead = self._ahead() if st.real_speed and self._was_running else 0.0
+        running = self._advance(ahead)
         self._account(pace=running and st.real_speed)
         now = self._clock()
         if now >= self._next_frame:
             self.publish()
             self._next_frame = now + FRAME_SECONDS
         if not running:
-            self._sleep(max(0.0, self._next_frame - self._clock()))
+            wait = self._next_frame - self._clock()
+            if ahead > 0:
+                wait = min(wait, ahead)
+            self._sleep(max(0.0, wait))
+
+    def _advance(self, ahead: float) -> bool:
+        """Finish powering on, keep pace, or run a batch; True if it ran."""
+        m = self.machine
+        st = self.state
+        if self._powering_from is not None:
+            if self._clock() - self._powering_from >= POWER_ON_SECONDS:
+                self._power_on()
+            return False
+        if ahead > 0:
+            # Keeping pace: the real machine is still busy with what ran.
+            whole = all(s is Switch.DOWN for s in m.field_switches)
+            busy = m.halt is Halt.RUNNING and whole
+            self._sample(_ALL_FIELDS if busy else 0)
+            return False
+        if st.power and m.halt is Halt.RUNNING:
+            self._run_batch()
+            self._note_stop(Halt.RUNNING)
+            return True
+        self._was_running = False
+        if st.power:
+            self._sample(0)
+        return False
+
+    def _ahead(self) -> float:
+        """Seconds the machine is ahead of the clock at real speed.
+
+        A lag behind the clock longer than `MAX_LAG_SECONDS` is forgiven
+        rather than caught up.
+        """
+        ahead = self._owed - (self._clock() - self._pace_start)
+        if ahead < -MAX_LAG_SECONDS:
+            self._pace_start = self._clock() - self._owed
+        # Below a microsecond is rounding, too short to wait for.
+        return ahead if ahead >= PACE_RESOLUTION else 0.0
+
+    @property
+    def pacing_seconds(self) -> float:
+        """Seconds still to wait at real speed for the clock to catch up
+        with the orders already run (0 when it has).
+        """
+        if not (self.state.real_speed and self._was_running):
+            return 0.0
+        ahead = self._owed - (self._clock() - self._pace_start)
+        return ahead if ahead >= PACE_RESOLUTION else 0.0
 
     def _run_batch(self) -> None:
         m = self.machine
@@ -249,10 +300,19 @@ class Runner(threading.Thread):
         if all(s is Switch.DOWN for s in m.field_switches):
             step = m.step
             n = self._rng.randint(SAMPLE_EVERY // 2, SAMPLE_EVERY * 3 // 2)
-            for _ in range(n):
-                step()
-                if m.halt is not Halt.RUNNING:
-                    break
+            if self.state.real_speed:
+                # End the batch at the first device output, so that one
+                # batch never owes the clock much more than one order.
+                out = self._outputs()
+                for _ in range(n):
+                    step()
+                    if m.halt is not Halt.RUNNING or self._outputs() != out:
+                        break
+            else:
+                for _ in range(n):
+                    step()
+                    if m.halt is not Halt.RUNNING:
+                        break
             self._sample(_ALL_FIELDS)
             return
         # Field by field, stopping at a field whose switch is not down
@@ -273,6 +333,10 @@ class Runner(threading.Thread):
 
     # ------------------------------------------------ real speed
 
+    def _outputs(self) -> tuple[int, int, int]:
+        m = self.machine
+        return len(m.printer.lines), len(m.typewriter), len(m.punch.frames)
+
     def _devices(self) -> tuple[int, int, int, int]:
         m = self.machine
         return (
@@ -284,7 +348,7 @@ class Runner(threading.Thread):
 
     def _account(self, *, pace: bool) -> None:
         """Pass program typewriter output to the paper and, at real speed,
-        sleep to keep pace with the real machine.
+        add what was run to the time owed to the clock.
         """
         m = self.machine
         t = self.timing
@@ -295,7 +359,8 @@ class Runner(threading.Thread):
         self._typed = len(m.typewriter)
         seen = self._devices()
         orders, lines, read, punched = (
-            max(0, new - old) for new, old in zip(seen, self._seen, strict=True)
+            max(0, new - old)
+            for new, old in zip(seen, self._seen, strict=True)
         )
         self._seen = seen
         if not pace:
@@ -307,11 +372,6 @@ class Runner(threading.Thread):
             + read * t.reader_frame_seconds
             + punched * t.punch_frame_seconds
         )
-        ahead = self._owed - (self._clock() - self._pace_start)
-        if ahead > 0:
-            self._sleep(ahead)
-        elif ahead < -MAX_LAG_SECONDS:
-            self._pace_start = self._clock() - self._owed
 
     # ------------------------------------------------ actions
 
@@ -340,7 +400,7 @@ class Runner(threading.Thread):
             return
         self._apply_powered(action)
 
-    def _apply_powered(self, action: Action) -> None:  # noqa: C901, PLR0912
+    def _apply_powered(self, action: Action) -> None:  # noqa: C901, PLR0912, PLR0915
         m = self.machine
         st = self.state
         tw = st.typewriter
@@ -374,6 +434,7 @@ class Runner(threading.Thread):
             case Reset():
                 m.reset()
                 st.note = ""
+                self._was_running = False  # stopped: nothing left to pace
             case Load():
                 m.load_paper_tape()
             case FeedTape(held_ms):
@@ -411,6 +472,7 @@ class Runner(threading.Thread):
         """
         st = self.state
         self._samples = []
+        self._was_running = False
         if st.power:
             st.power = False
             self._powering_from = None
@@ -508,7 +570,10 @@ class Runner(threading.Thread):
             "reader_frames_left": len(m.reader.frames) - m.reader.pos,
             "punch_frames": len(m.punch.frames),
             "mag_tapes": {
-                str(unit): {"items": len(tape.items), "position": tape.position}
+                str(unit): {
+                    "items": len(tape.items),
+                    "position": tape.position,
+                }
                 for unit, tape in sorted(m.mag_tapes.items())
             },
             "note": st.note,
@@ -532,7 +597,7 @@ class Runner(threading.Thread):
         }
 
     def _printer(self) -> list[str]:
-        """The last printer lines, with `PAGE_BREAK` where pages end."""
+        """Return the last printer lines, `PAGE_BREAK` where pages end."""
         lines = self.machine.printer.lines
         breaks = self.state.page_breaks
         start = max(0, len(lines) - HISTORY)
