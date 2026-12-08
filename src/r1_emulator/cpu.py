@@ -84,6 +84,14 @@ LOAD_ORDER = 0o00_60020_00_0000_00000  # BMO XII-5
 TRAP_ORDER = 0o01_01000_00_4400_00000  # BMO IX-4, address added at trap time
 
 
+class Switch(Enum):
+    """Position of a three-position console toggle switch (BMO XII-3)."""
+
+    UP = "up"
+    NEUTRAL = "neutral"
+    DOWN = "down"
+
+
 class Halt(Enum):
     """Why the machine stopped (or `RUNNING` if it has not)."""
 
@@ -126,7 +134,11 @@ class Machine:
     halt: Halt = Halt.HTR
     halt_detail: str = ""
     repeat_active: bool = False
-    continue_switch: str = "neutral"  # "down" ignores HTR halts
+    continue_switch: Switch = Switch.NEUTRAL  # DOWN ignores HTR halts
+    # Console toggles force light bits on or off (BMO IX-6, XII-3); masks
+    # for SL IL ML TL, zero while every toggle is neutral.
+    forced_on: list[int] = field(default_factory=lambda: [0] * 4)
+    forced_off: list[int] = field(default_factory=lambda: [0] * 4)
     reader: TapeReader = field(default_factory=TapeReader)
     punch: TapePunch = field(default_factory=TapePunch)
     printer: Printer = field(default_factory=Printer)
@@ -202,7 +214,39 @@ class Machine:
         return self.special[reg - SPECIAL_BASE]
 
     def set_lights(self, reg: int, value: int) -> None:
-        self.special[reg - SPECIAL_BASE] = value & SHORT_MASK
+        idx = reg - SPECIAL_BASE
+        value &= SHORT_MASK
+        if idx < 4:
+            on, off = self.forced_on[idx], self.forced_off[idx]
+            value = (value & ~(on | off)) | on
+        self.special[idx] = value
+
+    def set_toggle(self, reg: int, n: int, pos: Switch) -> None:
+        """Set toggle ``n`` (1-15) of light register ``reg`` (SL..TL).
+
+        Only when a toggle is neutral can the program change its light
+        (BMO IX-6, XII-3); UP forces the light on and DOWN forces it off.
+        The change is applied to the light at once.
+        """
+        idx = reg - SPECIAL_BASE
+        bit = light(n)
+        self.forced_on[idx] &= ~bit
+        self.forced_off[idx] &= ~bit
+        if pos is Switch.UP:
+            self.forced_on[idx] |= bit
+        elif pos is Switch.DOWN:
+            self.forced_off[idx] |= bit
+        self.set_lights(reg, self.special[idx])
+
+    def toggle(self, reg: int, n: int) -> Switch:
+        """Return the position of toggle ``n`` of light register ``reg``."""
+        idx = reg - SPECIAL_BASE
+        bit = light(n)
+        if self.forced_on[idx] & bit:
+            return Switch.UP
+        if self.forced_off[idx] & bit:
+            return Switch.DOWN
+        return Switch.NEUTRAL
 
     def light_on(self, reg: int, mask: int) -> bool:
         return bool(self.lights(reg) & mask)
@@ -274,7 +318,9 @@ class Machine:
         idx = self._special_index(addr)
         if idx is not None:
             if idx < 4:  # SL IL ML TL: logical OR (BMO IX-6)
-                self.special[idx] |= value & SHORT_MASK
+                self.set_lights(
+                    SPECIAL_BASE + idx, self.special[idx] | value & SHORT_MASK
+                )
             else:
                 self.special[idx] = value & SHORT_MASK
             return
@@ -657,7 +703,7 @@ class Machine:
         if not taken:
             return
         if kind == 0:
-            if self.continue_switch == "down":
+            if self.continue_switch is Switch.DOWN:
                 self.set_cc(self.m)
             else:
                 self._pending_target = self.m
