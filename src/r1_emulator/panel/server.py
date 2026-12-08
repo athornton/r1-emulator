@@ -14,6 +14,7 @@ and connection count is capped.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import importlib.resources
 import json
@@ -22,6 +23,7 @@ import secrets
 import select
 import socket
 import ssl
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -34,7 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from .. import octfile
 from ..cpu import MEMORY_SIZE
 from ..devices import self_loading_tape
-from .runner import Runner
+from .runner import QueueFull, Runner
 from .state import parse_action
 
 __all__ = [
@@ -43,6 +45,7 @@ __all__ = [
     "IDLE_SECONDS",
     "READER_LIMIT",
     "STREAM_LIMIT",
+    "STREAM_PER_ADDRESS_LIMIT",
     "Control",
     "PanelServer",
     "serve",
@@ -54,6 +57,16 @@ READER_LIMIT = 4 * 1024 * 1024
 ACTION_LIMIT = 64 * 1024
 #: Most event streams open at once.
 STREAM_LIMIT = 32
+#: Most event streams open from one client address.  Behind a reverse proxy
+#: every client shares the proxy's address, so raise this there.
+STREAM_PER_ADDRESS_LIMIT = 4
+#: Most connections being served at once (streams included); more are
+#: closed unanswered.
+CONNECTION_LIMIT = 64 + STREAM_LIMIT
+#: Seconds a client has to send its request line and headers.
+HEADER_SECONDS = 10.0
+#: Seconds a client has to send a request body.
+BODY_SECONDS = 60.0
 #: Seconds without an action after which the operator loses control.
 IDLE_SECONDS = 600.0
 #: Seconds of quiet after which a stream sends a comment to keep alive.
@@ -205,8 +218,10 @@ class PanelServer(ThreadingHTTPServer):
                 self.socket, server_side=True, do_handshake_on_connect=False
             )
         self.closing = threading.Event()
-        self._streams = 0
+        self._streams: dict[str, int] = {}
         self._streams_lock = threading.Lock()
+        self.uploading = threading.Lock()  # one listing is expanded at a time
+        self._connections = threading.BoundedSemaphore(CONNECTION_LIMIT)
 
     @property
     def url(self) -> str:
@@ -219,18 +234,43 @@ class PanelServer(ThreadingHTTPServer):
         key = f"?key={quote(self.access_key)}" if self.access_key else ""
         return f"{scheme}://{host}:{port}/{key}"
 
-    def reserve_stream(self) -> bool:
+    def reserve_stream(self, address: str) -> bool:
         """Count a new event stream, or refuse it if there are too many."""
         with self._streams_lock:
-            if self._streams >= STREAM_LIMIT:
+            if (
+                sum(self._streams.values()) >= STREAM_LIMIT
+                or self._streams.get(address, 0) >= STREAM_PER_ADDRESS_LIMIT
+            ):
                 return False
-            self._streams += 1
+            self._streams[address] = self._streams.get(address, 0) + 1
             return True
 
-    def release_stream(self) -> None:
+    def release_stream(self, address: str) -> None:
         """Uncount an event stream."""
         with self._streams_lock:
-            self._streams -= 1
+            left = self._streams[address] - 1
+            if left:
+                self._streams[address] = left
+            else:
+                del self._streams[address]
+
+    @override
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._connections.acquire(blocking=False):
+            super().shutdown_request(request)  # full: hang up unanswered
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._connections.release()
+            raise
+
+    @override
+    def shutdown_request(self, request: Any) -> None:
+        try:
+            super().shutdown_request(request)
+        finally:
+            self._connections.release()
 
     @override
     def shutdown(self) -> None:
@@ -240,8 +280,13 @@ class PanelServer(ThreadingHTTPServer):
 
     @override
     def handle_error(self, request: Any, client_address: Any) -> None:
-        # A client going away or failing TLS is not worth a traceback.
-        pass
+        # A client going away or failing TLS is not worth a message.
+        error = sys.exc_info()[1]
+        if isinstance(error, ConnectionError | ssl.SSLError | TimeoutError):
+            return
+        print(  # noqa: T201
+            f"panel server: {client_address[0]}: {error!r}", file=sys.stderr
+        )
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -251,13 +296,44 @@ class _Handler(BaseHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._cookies_out: list[str] = []
         self._client: str | None = None
+        self._timer: threading.Timer | None = None
         super().__init__(*args, **kwargs)
 
     @override
     def setup(self) -> None:
         super().setup()
+        # One deadline covers the handshake, request line and headers, so a
+        # client cannot hold a thread by sending a byte at a time.
+        self._deadline(HEADER_SECONDS)
         if isinstance(self.request, ssl.SSLSocket):
             self.request.do_handshake()
+
+    def _deadline(self, seconds: float) -> None:
+        self._cancel_deadline()
+        self._timer = threading.Timer(seconds, self._hang_up)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _cancel_deadline(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _hang_up(self) -> None:
+        with contextlib.suppress(OSError):
+            self.request.shutdown(socket.SHUT_RDWR)
+
+    @override
+    def parse_request(self) -> bool:
+        try:
+            return super().parse_request()
+        finally:
+            self._cancel_deadline()
+
+    @override
+    def finish(self) -> None:
+        self._cancel_deadline()
+        super().finish()
 
     @override
     def log_message(self, format: str, *args: Any) -> None:
@@ -339,7 +415,7 @@ class _Handler(BaseHTTPRequestHandler):
         if raw is None:
             self._text(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
             return None
-        if not raw.isdigit() or len(raw) > 12:
+        if not re.fullmatch(r"[0-9]{1,12}", raw):
             self._text(HTTPStatus.BAD_REQUEST, "bad Content-Length")
             return None
         length = int(raw)
@@ -351,7 +427,11 @@ class _Handler(BaseHTTPRequestHandler):
                 f"body over the {limit} byte limit",
             )
             return None
-        return self.rfile.read(length)
+        self._deadline(BODY_SECONDS)
+        try:
+            return self.rfile.read(length)
+        finally:
+            self._cancel_deadline()
 
     def _drain(self, length: int) -> None:
         left = min(length, _DRAIN_LIMIT)
@@ -443,20 +523,36 @@ class _Handler(BaseHTTPRequestHandler):
             self._text(HTTPStatus.BAD_REQUEST, str(exc))
             return
         self.server.control.note_action(client)
-        self.server.runner.submit(action)
+        try:
+            self.server.runner.submit(action)
+        except QueueFull as exc:
+            self._text(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+            return
         self._no_content()
 
     def _reader(self, client: str) -> None:
         body = self._body(READER_LIMIT)
         if body is None:
             return
-        try:
-            frames = _tape_from_listing(body.decode())
-        except ValueError as exc:  # UnicodeDecodeError too
-            self._text(HTTPStatus.BAD_REQUEST, str(exc))
+        if not self.server.uploading.acquire(blocking=False):
+            self._text(
+                HTTPStatus.SERVICE_UNAVAILABLE, "another upload is busy"
+            )
             return
+        try:
+            try:
+                frames = _tape_from_listing(body.decode())
+            except ValueError as exc:  # UnicodeDecodeError too
+                self._text(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            try:
+                self.server.runner.place_tape(frames)
+            except QueueFull as exc:
+                self._text(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
+                return
+        finally:
+            self.server.uploading.release()
         self.server.control.note_action(client)
-        self.server.runner.place_tape(frames)
         self._no_content()
 
     def _punch(self) -> None:
@@ -474,7 +570,8 @@ class _Handler(BaseHTTPRequestHandler):
         server = self.server
         client = self._client
         assert client is not None  # noqa: S101 GETs always have one
-        if not server.reserve_stream():
+        address = self.client_address[0]
+        if not server.reserve_stream(address):
             self._text(HTTPStatus.SERVICE_UNAVAILABLE, "too many viewers")
             return
         server.control.stream_opened(client)
@@ -488,7 +585,7 @@ class _Handler(BaseHTTPRequestHandler):
             pass  # the client went away
         finally:
             server.control.stream_closed(client)
-            server.release_stream()
+            server.release_stream(address)
 
     def _stream(self, client: str) -> None:
         server = self.server

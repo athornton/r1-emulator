@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
@@ -14,6 +15,8 @@ from pathlib import Path
 import pytest
 
 from r1_emulator.cpu import Machine
+from r1_emulator.panel import runner as runner_module
+from r1_emulator.panel import server as server_module
 from r1_emulator.panel.runner import Runner
 from r1_emulator.panel.server import STREAM_LIMIT, PanelServer, serve
 from r1_emulator.panel.state import PanelState
@@ -314,7 +317,10 @@ def test_cert_without_key_refused(clock: Clock) -> None:
         serve(Runner(Machine(), PanelState()), "127.0.0.1", 0, certfile="x")
 
 
-def test_too_many_streams_503(site: Site) -> None:
+def test_too_many_streams_503(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "STREAM_PER_ADDRESS_LIMIT", 100)
     opened = []
     for i in range(STREAM_LIMIT):
         c, r = site.events(f"client-token-{i:016d}")
@@ -342,3 +348,109 @@ def test_shutdown_with_open_stream_does_not_hang(clock: Clock) -> None:
         _, r = site.events(ALICE)
         read_event(r)
     # the fixture's teardown asserted the serve thread ended
+
+
+def test_streams_per_address_limited(site: Site) -> None:
+    opened = []
+    for i in range(server_module.STREAM_PER_ADDRESS_LIMIT):
+        c, r = site.events(f"client-token-{i:016d}")
+        assert r.status == 200
+        read_event(r)
+        opened.append(c)
+    c, r = site.events("one-too-many-client-0123")
+    assert r.status == 503
+    c.close()
+    for o in opened:
+        o.close()
+
+
+def test_slow_header_client_hung_up(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "HEADER_SECONDS", 0.5)
+    for site in start(clock):
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            s.sendall(b"GET / HTTP/1.1\r\nHo")
+            assert s.recv(100) == b""  # closed by the deadline, not by us
+
+
+def test_connection_limit_closes_excess(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "CONNECTION_LIMIT", 2)
+    for site in start(clock):
+        held = []
+        for _ in range(2):
+            held.append(socket.create_connection(("127.0.0.1", site.port)))
+            threading.Event().wait(0.2)
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            assert s.recv(100) == b""
+        for h in held:
+            h.close()
+        # slots come back once those connections end
+        for _ in range(50):
+            if site.request("GET", "/")[0] == 200:
+                break
+            threading.Event().wait(0.1)
+        else:
+            pytest.fail("connection slots were not released")
+
+
+def test_tape_backlog_capped(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_module, "TAPE_BACKLOG_LIMIT", 100)
+    c, r = site.events(ALICE)
+    read_event(r)
+    good = b"100 01 00000 00 4000 00000\n"
+    assert site.request("POST", "/reader", good, ALICE)[0] == 204
+    assert site.request("POST", "/reader", good, ALICE)[0] == 413
+    c.close()
+
+
+def test_action_queue_capped(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_module, "ACTION_QUEUE_LIMIT", 2)
+    c, r = site.events(ALICE)
+    read_event(r)
+    codes = [site.action(ALICE, {"type": "power"}) for _ in range(3)]
+    assert codes == [204, 204, 503]
+    c.close()
+
+
+def test_junk_content_length_refused(site: Site) -> None:
+    c, r = site.events(ALICE)
+    read_event(r)
+    for junk in ("\u00b2", "-1", "1e3", "", "99999999999999"):
+        status, _, _ = site.request(
+            "POST", "/action", None, ALICE, {"Content-Length": junk}
+        )
+        assert status == 400
+    c.close()
+
+
+def test_unexpected_error_logged(
+    site: Site,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def boom(text: str) -> list[int]:
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(server_module, "_tape_from_listing", boom)
+    c, r = site.events(ALICE)
+    read_event(r)
+    with pytest.raises(http.client.HTTPException):
+        site.request("POST", "/reader", b"0 0\n", ALICE)
+    c.close()
+    assert "kaboom" in capsys.readouterr().err
+    # and the quiet cases stay quiet: a client hanging up mid-request
+    with socket.create_connection(("127.0.0.1", site.port)) as s:
+        s.sendall(b"POST /action HTTP/1.0\r\nContent-Length: 50\r\n\r\n")
+    threading.Event().wait(0.3)
+    assert capsys.readouterr().err == ""

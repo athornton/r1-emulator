@@ -53,12 +53,27 @@ from .state import (
 )
 
 __all__ = [
+    "ACTION_QUEUE_LIMIT",
     "FRAME_SECONDS",
     "HISTORY",
     "POWER_ON_SECONDS",
     "SAMPLE_EVERY",
+    "TAPE_BACKLOG_LIMIT",
+    "QueueFull",
     "Runner",
 ]
+
+#: Most frames waiting for the reader (queued plus not yet read): about two
+#: tapes of a full 32K memory (622,651 frames each, as `self_loading_tape`
+#: makes them).
+TAPE_BACKLOG_LIMIT = 1_300_000
+#: Most actions waiting for the runner thread.
+ACTION_QUEUE_LIMIT = 1000
+
+
+class QueueFull(Exception):  # noqa: N818 reads better as a condition
+    """The runner has too much waiting; try again later."""
+
 
 #: Orders run between lamp samples, on average (see `Runner`).
 SAMPLE_EVERY = 64
@@ -179,6 +194,8 @@ class Runner(threading.Thread):
         self._typed = len(machine.typewriter)
         self._seen = self._devices()
         self._punched = b""
+        self._queued_frames = 0
+        self._queued_lock = threading.Lock()
         self._punched_lock = threading.Lock()
         self.publish()
 
@@ -186,13 +203,32 @@ class Runner(threading.Thread):
 
     def submit(self, action: Action) -> None:
         """Queue an operator action; safe from any thread."""
+        if len(self._actions) >= ACTION_QUEUE_LIMIT:
+            raise QueueFull("too many actions waiting")
         self._actions.append(action)
+
+    def tape_backlog(self) -> int:
+        """Return the frames queued for, or not yet read from, the reader.
+
+        Safe from any thread (the reader part is a benign race).
+        """
+        reader = self.machine.reader
+        return self._queued_frames + max(0, len(reader.frames) - reader.pos)
 
     def place_tape(self, frames: list[int]) -> None:
         """Queue tape for the reader, behind what is left; any thread.
 
         Like loading the reader by hand, this works with the power off.
+
+        Raises
+        ------
+        QueueFull
+            If the reader would hold more than `TAPE_BACKLOG_LIMIT` frames.
         """
+        with self._queued_lock:
+            if self.tape_backlog() + len(frames) > TAPE_BACKLOG_LIMIT:
+                raise QueueFull("too much tape waiting in the reader")
+            self._queued_frames += len(frames)
         self._actions.append(_PlaceTape(tuple(frames)))
 
     def punched(self) -> bytes:
@@ -381,6 +417,8 @@ class Runner(threading.Thread):
         # Things done outside the machine work with the power off.
         if isinstance(action, _PlaceTape):
             m.place_tape(list(action.frames))
+            with self._queued_lock:
+                self._queued_frames -= len(action.frames)
             self._seen = self._devices()
             return
         if isinstance(action, Power):
