@@ -362,6 +362,25 @@ def test_typewriter_actions_and_carriage() -> None:
     assert paper[-1]["text"].startswith("CC")
 
 
+def test_carriage_lamp_19_once_register_complete() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    act(runner, type="keyboard", reg="CC")
+    for d in (0, 0, 0, 1, 7):
+        act(runner, type="key", digit=d)
+    runner.pump(1)
+    assert m.cc == 0o17
+    lit = lamps(runner)
+    assert lit["carriage"][18] == 1.0
+    assert sum(lit["carriage"]) == 1.0
+    act(runner, type="key", digit=3)  # a note: the carriage stays past
+    runner.pump(1)
+    assert lamps(runner)["carriage"][18] == 1.0
+    act(runner, type="read_out")
+    runner.pump(1)
+    assert sum(lamps(runner)["carriage"]) == 0.0
+
+
 def test_advance_printer_marks_page_break() -> None:
     runner, m, _ = make()
     power_up(runner)

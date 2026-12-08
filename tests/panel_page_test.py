@@ -1,0 +1,72 @@
+"""Smoke tests for the front panel page (no browser).
+
+The page itself is checked by eye; these catch a lamp group the page does
+not draw, an action the server would refuse, and static files missing from
+the package.
+"""
+
+from __future__ import annotations
+
+import importlib.resources
+import re
+from html.parser import HTMLParser
+from typing import get_args, override
+
+import pytest
+
+from r1_emulator.panel.state import LAMPS, Action, parse_action
+
+STATIC = importlib.resources.files("r1_emulator.panel") / "static"
+PAGE_FILES = ("index.html", "panel.css", "panel.js")
+
+
+class _LampGroups(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.groups: list[str] = []
+
+    @override
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        for name, value in attrs:
+            if name == "data-lamps" and value is not None:
+                self.groups.append(value)
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _unknown(kind: str) -> bool:
+    """Whether `parse_action` refuses ``kind`` as a type (not its fields)."""
+    try:
+        parse_action({"type": kind})
+    except ValueError as exc:
+        return "unknown action type" in str(exc)
+    return False
+
+
+def _js_action_types() -> set[str]:
+    js = (STATIC / "panel.js").read_text()
+    return set(re.findall(r"\btype:\s*\"([a-z_]+)\"", js))
+
+
+def test_page_has_every_lamp_group() -> None:
+    parser = _LampGroups()
+    parser.feed((STATIC / "index.html").read_text())
+    assert sorted(parser.groups) == sorted(LAMPS)
+
+
+def test_page_uses_only_known_actions() -> None:
+    used = _js_action_types()
+    assert used, "no action types found in panel.js"
+    assert [kind for kind in sorted(used) if _unknown(kind)] == []
+    # And every action the server takes has a control on the page.
+    assert used == {_snake(cls.__name__) for cls in get_args(Action)}
+
+
+@pytest.mark.parametrize("name", PAGE_FILES)
+def test_static_files_in_package(name: str) -> None:
+    assert (STATIC / name).is_file()
+    assert (STATIC / name).read_text().strip()

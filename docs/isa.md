@@ -262,7 +262,10 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    long as it is held. The typewriter's exact tab
    widths are also a choice: a short register's mnemonic is padded to
    column 13 ("tab across 13 positions"), and five spaces follow a completed
-   load before any notes.
+   load before any notes. Of the console's nineteen carriage lamps, the
+   first eighteen show the digit position over the register; the nineteenth
+   is lit once a read-in register is complete and the carriage has tabbed
+   past it.
 
 ## Differences in the 1961 programs
 

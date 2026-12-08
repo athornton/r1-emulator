@@ -127,6 +127,20 @@ def _one_hot(index: int, width: int) -> int:
     return 1 << (width - 1 - index) if 0 <= index < width else 0
 
 
+def _carriage_lamp(tw: console.Typewriter) -> int:
+    """Return the carriage lamp to light (0-18), or -1 for none.
+
+    Lamps 0-17 are the digit positions over the register (BMO XII-8).
+    INFERRED: the nineteenth lamp shows the carriage tabbed past a
+    register that is complete, while notes may be typed (BMO XII-2).
+    """
+    if tw.carriage >= 0:
+        return tw.carriage
+    if tw.read_in and tw.selected is not None:
+        return LAMPS["carriage"] - 1
+    return -1
+
+
 @dataclass(frozen=True)
 class _PlaceTape:
     """Put tape in the reader behind what is left."""
@@ -548,7 +562,7 @@ class Runner(threading.Thread):
                 _one_hot(m.trap_point - 1, LAMPS["trap_points"]),
                 int(m.low_paper_tape),
                 int(tw.read_in),
-                _one_hot(tw.carriage, LAMPS["carriage"]),
+                _one_hot(_carriage_lamp(tw), LAMPS["carriage"]),
             )
         )
 
