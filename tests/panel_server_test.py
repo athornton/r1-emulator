@@ -434,10 +434,12 @@ def test_connection_limit_closes_excess(
             assert s.recv(100) == b""
         for h in held:
             h.close()
-        # slots come back once those connections end
+        # slots come back once those connections end; until the server
+        # has seen them end, a new connection is closed unanswered
         for _ in range(50):
-            if site.request("GET", "/")[0] == 200:
-                break
+            with contextlib.suppress(ConnectionError):
+                if site.request("GET", "/")[0] == 200:
+                    break
             threading.Event().wait(0.1)
         else:
             pytest.fail("connection slots were not released")
