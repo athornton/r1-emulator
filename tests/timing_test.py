@@ -20,6 +20,15 @@ def test_rca_core_order_is_9_us() -> None:
     assert timing_for(Era.Y1966).order_seconds == pytest.approx(9e-6)
 
 
+def test_ampex_era_order_is_7_us() -> None:
+    assert timing_for(Era.Y1968).order_seconds == pytest.approx(7e-6)
+
+
+@pytest.mark.parametrize("era", [Era.Y1961, Era.Y1963])
+def test_electrostatic_before_1966(era: Era) -> None:
+    assert timing_for(era).order_seconds == pytest.approx(25e-6)
+
+
 def test_printer_is_300_lines_a_minute() -> None:
     assert timing_for(None).printer_line_seconds == pytest.approx(0.2)
     assert timing_for(Era.Y1962).printer_line_seconds == pytest.approx(0.2)

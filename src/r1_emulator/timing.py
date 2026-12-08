@@ -14,6 +14,9 @@ Sources:
   minute.
 - An order costs two memory reads and five register accesses. Only read
   time is charged, per the brief; write time is not modelled.
+- Memory by era: electrostatic before 1966 (1961-1963), RCA core in 1966,
+  and Ampex from 1968 and for the superset (`None`). The 1966 core read uses
+  the 2 us cycle time, per the controller's ruling.
 
 Values marked ESTIMATE are not from a source; they are placeholders for the
 typewriter, paper tape reader and punch.
@@ -31,10 +34,13 @@ __all__ = ["Timing", "timing_for"]
 REGISTER_SECONDS = 1e-6
 #: Electrostatic memory read, Thornton's R1 report (eras before 1966).
 ELECTROSTATIC_READ_SECONDS = 10e-6
-#: RCA core memory read in 1966: 2 us (Thornton gives 1 us access, 2 us cycle).
+#: RCA core memory read in 1966: the 2 us cycle time from Thornton's report
+#: (1 us access), per the controller's ruling.
 CORE_READ_SECONDS = 2e-6
 #: Ampex memory read, Thornton's R1 report (1967, 1 us cycle).
 AMPEX_READ_SECONDS = 1e-6
+#: The first era with Ampex memory (1968; also the superset).
+AMPEX_ERA = Era.Y1968
 #: Reads and register accesses in one order.
 READS_PER_ORDER = 2
 REGISTERS_PER_ORDER = 5
@@ -69,11 +75,11 @@ class Timing:
 
 def _read_seconds(era: Era | None) -> float:
     """Memory read time for the store of ``era``; superset uses Ampex."""
-    if era is None:
+    if era is None or era >= AMPEX_ERA:
         return AMPEX_READ_SECONDS
-    if era < CORE_MEMORY_YEAR:
-        return ELECTROSTATIC_READ_SECONDS
-    return CORE_READ_SECONDS
+    if era >= CORE_MEMORY_YEAR:
+        return CORE_READ_SECONDS
+    return ELECTROSTATIC_READ_SECONDS
 
 
 def timing_for(era: Era | None) -> Timing:
@@ -91,7 +97,8 @@ def timing_for(era: Era | None) -> Timing:
         The per-operation times for that era.
     """
     order = (
-        READS_PER_ORDER * _read_seconds(era) + REGISTERS_PER_ORDER * REGISTER_SECONDS
+        READS_PER_ORDER * _read_seconds(era)
+        + REGISTERS_PER_ORDER * REGISTER_SECONDS
     )
     return Timing(
         order_seconds=order,
