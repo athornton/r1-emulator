@@ -413,6 +413,18 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _body(self, limit: int) -> bytes | None:
         """Read the request body, or answer 411/400/413 and return `None`."""
+        length = self._body_length(limit)
+        if length is None:
+            return None
+        body = self._read_body(length)
+        if body is None:
+            self._text(HTTPStatus.BAD_REQUEST, "body was cut short")
+        return body
+
+    def _body_length(self, limit: int) -> int | None:
+        """Return the body's length from its headers, or answer 411/400/413
+        (and drain some of an over-limit body) and return `None`.
+        """
         raw = self.headers.get("Content-Length")
         if raw is None:
             self._text(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
@@ -435,14 +447,19 @@ class _Handler(BaseHTTPRequestHandler):
             finally:
                 self._cancel_deadline()
             return None
+        return length
+
+    def _read_body(self, length: int) -> bytes | None:
+        """Read ``length`` bytes of body, or `None` (and close the
+        connection) if the deadline cut it short; answers nothing.
+        """
         self._deadline(BODY_SECONDS)
         try:
             body = self.rfile.read(length)
         finally:
             self._cancel_deadline()
-        if len(body) != length:  # the deadline cut the upload short
+        if len(body) != length:
             self.close_connection = True
-            self._text(HTTPStatus.BAD_REQUEST, "body was cut short")
             return None
         return body
 
@@ -544,6 +561,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._no_content()
 
     def _reader(self, client: str) -> None:
+        # A body refused by its headers alone is answered before the lock
+        # is taken; it is never held in memory.
+        length = self._body_length(READER_LIMIT)
+        if length is None:
+            return
         # Take the lock before reading the body, so that only one upload
         # at a time is held in memory.
         if not self.server.uploading.acquire(blocking=False):
@@ -552,22 +574,26 @@ class _Handler(BaseHTTPRequestHandler):
                 HTTPStatus.SERVICE_UNAVAILABLE, "another upload is busy"
             )
             return
+        # Answer only once the lock is released, so that a client sending
+        # its next upload as soon as it has the answer never finds it busy.
+        refusal: tuple[HTTPStatus, str] | None = None
         try:
-            body = self._body(READER_LIMIT)
+            body = self._read_body(length)
             if body is None:
-                return
-            try:
-                frames = tape_from_listing(body.decode())
-            except ValueError as exc:  # UnicodeDecodeError too
-                self._text(HTTPStatus.BAD_REQUEST, str(exc))
-                return
-            try:
-                self.server.runner.place_tape(frames)
-            except QueueFull as exc:
-                self._text(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
-                return
+                refusal = (HTTPStatus.BAD_REQUEST, "body was cut short")
+            else:
+                try:
+                    frames = tape_from_listing(body.decode())
+                    self.server.runner.place_tape(frames)
+                except ValueError as exc:  # UnicodeDecodeError too
+                    refusal = (HTTPStatus.BAD_REQUEST, str(exc))
+                except QueueFull as exc:
+                    refusal = (HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
         finally:
             self.server.uploading.release()
+        if refusal is not None:
+            self._text(*refusal)
+            return
         self.server.control.note_action(client)
         self._no_content()
 
