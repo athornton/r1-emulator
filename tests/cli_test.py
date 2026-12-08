@@ -1,5 +1,8 @@
 """The ``r1`` command line."""
 
+import signal
+import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -333,3 +336,29 @@ def test_panel_port_in_use_is_an_error(
         assert "r1 panel" in capsys.readouterr().err
     finally:
         server.server_close()
+
+
+def test_panel_sigterm_saves_and_exits_zero(tmp_path: Path) -> None:
+    tape = tmp_path / "t.r1tape"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "r1_emulator.cli",
+            "panel",
+            "--no-browser",
+            "--mag-tape",
+            f"2={tape}",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        assert proc.stdout.readline().startswith("R1 front panel at ")
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=30) == 0
+    finally:
+        proc.kill()
+        proc.wait()
+    assert tape.exists()

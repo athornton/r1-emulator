@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import secrets
+import signal
 import sys
 import threading
 import webbrowser
@@ -273,7 +274,7 @@ def panel(
         Whether to open the URL in the default browser.
     stop
         Event that ends the run; `None` means a private one, so only
-        Ctrl-C ends it.
+        Ctrl-C or SIGTERM ends it.
 
     Returns
     -------
@@ -298,6 +299,14 @@ def panel(
     server_thread = threading.Thread(
         target=server.serve_forever, name="r1-panel-server", daemon=True
     )
+    # SIGTERM (systemd, kill, docker stop) ends the run as Ctrl-C does,
+    # saving the tapes; only the main thread may set a handler.
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = (
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        if on_main
+        else None
+    )
     try:
         print(f"R1 front panel at {server.url}", flush=True)
         runner.start()
@@ -318,6 +327,8 @@ def panel(
         if server_thread.is_alive():
             server_thread.join()
         _save_tapes(runner.machine, mounts)
+        if on_main:
+            signal.signal(signal.SIGTERM, previous)
     return 0
 
 
