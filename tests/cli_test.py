@@ -1,10 +1,14 @@
 """The ``r1`` command line."""
 
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from r1_emulator.cli import main
+from r1_emulator import cli
+from r1_emulator.cli import TapeMount, main
+from r1_emulator.cpu import Halt
 
 PROGRAMS = Path(__file__).parent.parent / "programs"
 
@@ -99,3 +103,109 @@ def test_mag_tape_bad_spec(spec: str) -> None:
 def test_mag_tape_unit_mounted_twice() -> None:
     with pytest.raises(SystemExit):
         main(["run", "x.oct", "--mag-tape", "1=a", "--mag-tape", "1=b"])
+
+
+@pytest.mark.parametrize(
+    ("spec", "listen"),
+    [
+        (":8080", ("127.0.0.1", 8080)),
+        ("0.0.0.0:80", ("0.0.0.0", 80)),  # noqa: S104
+        ("[::1]:0", ("::1", 0)),
+    ],
+)
+def test_panel_parses_listen(
+    spec: str, listen: tuple[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake(*_: Any, **k: Any) -> int:
+        seen.update(k)
+        return 0
+
+    monkeypatch.setattr(cli, "panel", fake)
+    assert main(["panel", "--listen", spec]) == 0
+    assert seen["listen"] == listen
+
+
+@pytest.mark.parametrize("spec", ["8080", "host", "h:x", "h:70000", ":-1", ""])
+def test_panel_bad_listen(spec: str) -> None:
+    with pytest.raises(SystemExit):
+        main(["panel", "--listen", spec])
+
+
+@pytest.mark.parametrize("flag", ["--tls-cert", "--tls-key"])
+def test_panel_tls_needs_both(flag: str) -> None:
+    with pytest.raises(SystemExit):
+        main(["panel", flag, "x.pem"])
+
+
+def test_panel_access_key_in_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        "r1_emulator.cli.webbrowser.open", lambda *_: pytest.fail("opened")
+    )
+    seen: list[str | None] = []
+    real = cli.panel
+
+    def stopped(*a: Any, **k: Any) -> int:
+        seen.append(k["access_key"])
+        stop = threading.Event()
+        stop.set()
+        return real(*a, **k, stop=stop)
+
+    monkeypatch.setattr(cli, "panel", stopped)
+    assert main(["panel", "--no-browser", "--access-key"]) == 0
+    key = seen[0]
+    assert key
+    assert f"/?key={key}" in capsys.readouterr().out
+
+
+def test_panel_saves_mag_tape_on_exit(tmp_path: Path) -> None:
+    tape = tmp_path / "t.r1tape"
+    ro = tmp_path / "ro.r1tape"
+    stop = threading.Event()
+    stop.set()
+    status = cli.panel(
+        None,
+        mag_tapes=[TapeMount(2, tape, False), TapeMount(3, ro, True)],
+        open_browser=False,
+        stop=stop,
+    )
+    assert status == 0
+    assert tape.exists()
+    assert not ro.exists()
+
+
+def test_panel_file_placed_not_loaded() -> None:
+    runner, server = cli.build_panel(str(PROGRAMS / "tree.oct"))
+    try:
+        runner.pump()
+        assert len(runner.machine.reader.frames) > 0
+        assert runner.machine.reader.pos == 0
+        assert not runner.state.power
+        assert runner.machine.halt is not Halt.RUNNING
+    finally:
+        server.server_close()
+
+
+def test_panel_port_in_use_is_an_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _runner, server = cli.build_panel(None)
+    try:
+        port = server.server_address[1]
+        stop = threading.Event()
+        stop.set()
+        assert (
+            cli.panel(
+                None,
+                listen=("127.0.0.1", port),
+                open_browser=False,
+                stop=stop,
+            )
+            == 1
+        )
+        assert "r1 panel" in capsys.readouterr().err
+    finally:
+        server.server_close()

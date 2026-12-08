@@ -43,6 +43,53 @@ A ``*n`` after a word repeats it ``n`` (octal) times, which keeps a freshly mark
 The head position is not kept: a mounted tape starts at the load point.
 In Python, ``r1_emulator.tapefile`` reads and writes these files (``load``, ``save``, ``parse``, ``dumps``).
 
+Operating the front panel
+=========================
+
+:command:`r1 panel` is a virtual operator's station: the console of BMO XII across the top and, on the desk below it, the typewriter and portable keyboard, the paper tape reader and punch, the line printer and the magnetic tape units.
+It starts a small web server, prints its URL and opens it in your browser:
+
+.. code-block:: sh
+
+   r1 panel programs/tree.oct
+   r1 panel --era 1963 --mag-tape 2=systems.r1tape --no-browser
+
+``FILE``, if given, is a listing (``.oct``) that is placed in the reader but not run.
+``--era`` and ``--mag-tape`` mean what they mean for ``r1 run``, and writable tapes are saved when you press Ctrl-C.
+You can also choose a listing from the browser's machine at the reader, and place another behind the one still there.
+A listing becomes a tape exactly as ``r1 run`` makes it.
+
+The machine starts switched off.
+Flip ON and wait a few seconds for the lamps to settle (BMO says the real machine took about four minutes).
+Press the CLEAR switches, then LOAD PAPER TAPE, as an operator would; the tape in the reader loads and runs.
+If the reader runs dry in the middle of a read, the machine waits with the low paper tape light on, and goes on when you place more tape.
+A stop the real R1 never had (an unimplemented order, say) freezes the lights and puts a note on the desk; RESET or CLEAR recovers.
+
+The toggles for the SL, IL, ML and TL lights are neutral in the middle, and hold a light on (up) or off (down) whatever the program does.
+The field control switches (FETCH, SETU, SETS, OPN, AUX) are down for normal running.
+Raising one, or leaving it neutral, stops the cycle when that field is primed, and its push button then executes the field, so you can step through an order a field at a time.
+The continue switch is neutral to halt on HTR; up also rings a bell.
+The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
+
+The throttle on the desk chooses between full speed and the real machine's: about 10 us to read the electrostatic memory, 20 us to write it, and the printer's 300 lines a minute.
+At the punch, tearing off tape either downloads it or moves it into the reader.
+
+One browser operates at a time and everyone else watches, with every switch and key inert and a note saying who has the machine.
+Control is free to take, with a "take control" button, when the operator disconnects or has been idle for ten minutes.
+
+By default the server listens on 127.0.0.1 and a free port.
+``--listen HOST:PORT`` (or ``:PORT``) chooses the address, and ``--listen 0.0.0.0:8443`` lets other machines in.
+To put it on the Internet, serve HTTPS with a certificate you supply, and consider an access key:
+
+.. code-block:: sh
+
+   r1 panel --listen 0.0.0.0:8443 --tls-cert cert.pem --tls-key key.pem --access-key
+
+``--tls-cert`` and ``--tls-key`` go together.
+``--access-key`` makes up a random key, puts it in the printed URL (``?key=...``) and refuses requests without it; a cookie remembers it after the first load.
+Without it access is open: an emulated R1 can do no harm, and anyone who can reach the port may watch and operate.
+Uploads are capped at 4 MiB, the number of connections is limited, and nothing is written to disk except the ``--mag-tape`` files you named.
+
 Assembling
 ==========
 

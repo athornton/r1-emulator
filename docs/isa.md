@@ -160,6 +160,14 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    R; placing tape re-enters the order at OPN and carries on through AUX.
    While it waits, OPN stays primed and CONTINUE does nothing.
 
+   **Front panel (INFERRED).** There is only ever one primed field:
+   priming a different field abandons the rest of the cycle in progress,
+   and the registers keep what the completed fields left in them, as in
+   hardware. The trap switch up behaves like neutral. Emulator-only stops
+   (unimplemented order, indirect loop, missing memory, no mag tape) stop
+   the machine with the lights frozen and a note on the desk; RESET or
+   CLEAR recovers.
+
    **Field control** (BMO XII-6/7). The cycle runs a field at a time when
    any field switch is not down: it stops (`Halt.FIELD_STOP`) with a field
    primed when that field's switch is up or neutral, and the field's push
