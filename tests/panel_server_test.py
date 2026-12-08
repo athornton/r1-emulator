@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import threading
 from collections.abc import Iterator
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
@@ -334,6 +335,9 @@ def test_tls_serves_https(clock: Clock, tmp_path: Path) -> None:
             "1",
             "-subj",
             "/CN=localhost",
+            # Hostnames are matched against subjectAltName, not CN.
+            "-addext",
+            "subjectAltName=DNS:localhost",
         ],
         check=True,
         capture_output=True,
@@ -575,6 +579,29 @@ def test_thread_start_failure_keeps_serving(
         assert (
             site.server._connections._value == server_module.CONNECTION_LIMIT
         )
+
+
+def test_upload_answered_after_the_lock_is_released(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A client that sends its next upload as soon as it has an answer must
+    # not find the upload lock still held.
+    held: list[tuple[int, bool]] = []
+    text = server_module._Handler._text
+
+    def spy(
+        handler: server_module._Handler, status: HTTPStatus, message: str = ""
+    ) -> None:
+        held.append((status, handler.server.uploading.locked()))
+        text(handler, status, message)
+
+    monkeypatch.setattr(server_module._Handler, "_text", spy)
+    c, r = site.events(ALICE)
+    read_event(r)
+    for body in (b"zz zz\n", b"", b"\xff\xfe"):
+        assert site.request("POST", "/reader", body, ALICE)[0] == 400
+    assert held == [(400, False)] * 3
+    c.close()
 
 
 def test_busy_upload_refused_before_its_body_is_read(site: Site) -> None:

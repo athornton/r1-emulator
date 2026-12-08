@@ -28,6 +28,7 @@ from ..timing import timing_for
 from .state import (
     LAMPS,
     LIGHT_REGISTERS,
+    LIMIT_HEADROOM,
     TAPE_BACKLOG_LIMIT,
     Action,
     AdvancePrinter,
@@ -59,6 +60,7 @@ __all__ = [
     "ACTION_QUEUE_LIMIT",
     "FRAME_SECONDS",
     "HISTORY",
+    "LIMIT_HEADROOM",
     "MAG_TAPE_LIMIT",
     "PAPER_LIMIT",
     "POWER_ON_SECONDS",
@@ -89,7 +91,8 @@ HISTORY = 200
 #: off the back, as a real printer's stack was taken away.
 PAPER_LIMIT = 10_000
 #: Most items on a magnetic tape in the panel.  INFERRED: an estimate of a
-#: reel; a program that writes past it stops at the end of the tape.
+#: reel; a program that writes past it stops at the end of the tape.  A tape
+#: mounted longer than this keeps its length as its own limit.
 MAG_TAPE_LIMIT = 2**21
 #: Desk notes for the panel's own stops and refusals (emulator-only).
 PUNCH_FULL = "the punch is full: tear off the tape"
@@ -220,6 +223,15 @@ class Runner(threading.Thread):
         self._queued_frames = 0
         self._queued_lock = threading.Lock()
         self._punched_lock = threading.Lock()
+        # Output lengths at the last pass, to see what grew past a limit;
+        # a tape mounted already longer than the limit keeps its length.
+        self._punch_len = len(machine.punch.frames)
+        self._tape_lens = {
+            unit: len(tape.items) for unit, tape in machine.mag_tapes.items()
+        }
+        self._tape_limits = {
+            unit: max(MAG_TAPE_LIMIT, n) for unit, n in self._tape_lens.items()
+        }
         self.publish()
 
     # ------------------------------------------------ other threads
@@ -454,10 +466,12 @@ class Runner(threading.Thread):
         """Keep device output bounded (the panel only; ``r1 run`` has its
         step limit).
 
-        Paper keeps its last `PAPER_LIMIT` lines.  A punch holding
-        `TAPE_BACKLOG_LIMIT` frames, or a magnetic tape longer than
-        `MAG_TAPE_LIMIT` items, stops the machine with a note; what a batch
-        put past the limit is lost, as off the end of a real tape.
+        Paper keeps its last `PAPER_LIMIT` lines.  Punching to
+        `TAPE_BACKLOG_LIMIT` frames, or writing a magnetic tape past
+        `MAG_TAPE_LIMIT` items (or past its length when mounted, if that is
+        longer), stops the machine with a note.  What the last batch wrote
+        past the limit is kept; output more than `LIMIT_HEADROOM` past it
+        (only by pressing CONTINUE again and again) is dropped.
         """
         m = self.machine
         st = self.state
@@ -471,23 +485,33 @@ class Runner(threading.Thread):
             if len(paper) > PAPER_LIMIT:
                 del paper[: len(paper) - PAPER_LIMIT]
         frames = m.punch.frames
-        if len(frames) >= TAPE_BACKLOG_LIMIT:
+        if len(frames) > TAPE_BACKLOG_LIMIT + LIMIT_HEADROOM:
             with self._punched_lock:
-                del frames[TAPE_BACKLOG_LIMIT:]
+                del frames[TAPE_BACKLOG_LIMIT + LIMIT_HEADROOM :]
+        if len(frames) >= TAPE_BACKLOG_LIMIT and len(frames) > self._punch_len:
             self._stop(PUNCH_FULL)
+        self._punch_len = len(frames)
         for unit, tape in m.mag_tapes.items():
-            if len(tape.items) > MAG_TAPE_LIMIT:
-                del tape.items[MAG_TAPE_LIMIT:]
-                tape.position = min(tape.position, MAG_TAPE_LIMIT)
+            limit = self._tape_limits.get(unit, MAG_TAPE_LIMIT)
+            if len(tape.items) > limit + LIMIT_HEADROOM:
+                del tape.items[limit + LIMIT_HEADROOM :]
+                tape.position = min(tape.position, len(tape.items))
+            n = len(tape.items)
+            if n > limit and n > self._tape_lens.get(unit, 0):
                 self._stop(f"end of tape on unit {unit}")
+            self._tape_lens[unit] = n
 
     def _stop(self, note: str) -> None:
-        """Stop a running machine for a reason of the panel's own."""
+        """Stop the machine for a reason of the panel's own, with a note.
+
+        A machine already stopped (at a field, when stepping) stays as it
+        is; the note still says why it must not go on.
+        """
         m = self.machine
         if m.halt is Halt.RUNNING:
             # INFERRED: stopped as by RESET's halt, so CONTINUE resumes.
             m.halt = Halt.HTR
-            self.state.note = note
+        self.state.note = note
 
     # ------------------------------------------------ actions
 

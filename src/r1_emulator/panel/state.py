@@ -19,6 +19,7 @@ from ..cpu import Field, Switch
 __all__ = [
     "HELD_MS_LIMIT",
     "LAMPS",
+    "LIMIT_HEADROOM",
     "TAPE_BACKLOG_LIMIT",
     "Action",
     "AdvancePrinter",
@@ -84,6 +85,10 @@ HELD_MS_LIMIT = 60_000
 #: frames the punch holds in the panel: about two tapes of a full 32K
 #: memory (622,651 frames each, as `self_loading_tape` makes them).
 TAPE_BACKLOG_LIMIT = 1_300_000
+#: Output kept past a panel limit (punch, magnetic tape), so that what the
+#: last batch of orders wrote past it is never lost; beyond this it is
+#: dropped, as off the end of the reel.
+LIMIT_HEADROOM = 2**16
 TEAR_TO = ("reader", "discard")
 
 
@@ -366,7 +371,7 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
     elif kind == "tear_punch":
         to = f.choice("to", TEAR_TO)
         frames = (
-            f.integer("frames", 0, TAPE_BACKLOG_LIMIT)
+            f.integer("frames", 0, TAPE_BACKLOG_LIMIT + LIMIT_HEADROOM)
             if "frames" in f.data
             else None
         )

@@ -485,7 +485,11 @@ def test_snapshot_shape_is_json() -> None:
         ({"type": "clear", "group": "URS", "held_ms": 60_001}, "held_ms"),
         ({"type": "clear", "group": "MEMORY", "held_ms": 10**400}, "held_ms"),
         (
-            {"type": "tear_punch", "to": "discard", "frames": 1_300_001},
+            {
+                "type": "tear_punch",
+                "to": "discard",
+                "frames": 1_300_000 + 2**16 + 1,
+            },
             "frames",
         ),
         ({"type": "key", "digit": 10**400}, "digit"),
@@ -524,7 +528,7 @@ def test_parse_action_accepts() -> None:
         {"type": "feed_tape", "held_ms": 500},
         {"type": "feed_tape", "held_ms": 60_000},
         {"type": "clear", "group": "T", "held_ms": 60_000},
-        {"type": "tear_punch", "to": "reader", "frames": 1_300_000},
+        {"type": "tear_punch", "to": "reader", "frames": 1_300_000 + 2**16},
         {"type": "advance_printer"},
         {"type": "many_one", "pos": "up"},
         {"type": "read_in"},
@@ -593,16 +597,18 @@ def test_punch_full_stops_the_machine(
     power_up(runner)
     start_loop(runner, [PHX])
     run_to_stop(runner)
-    assert len(m.punch.frames) == 1000
+    full = len(m.punch.frames)
+    assert full >= 1000  # what the last batch punched past the limit is kept
+    assert full < 1000 + runner_module.LIMIT_HEADROOM
     assert m.halt is Halt.HTR
     runner.publish()
     snap = runner.state.snapshot()
     assert snap["note"] == "the punch is full: tear off the tape"
-    assert snap["punch_frames"] == 1000
+    assert snap["punch_frames"] == full
     # Feeding a full punch adds nothing.
     act(runner, type="feed_tape", held_ms=1000)
     runner.pump(1)
-    assert len(m.punch.frames) == 1000
+    assert len(m.punch.frames) == full
     # Tearing it off clears the note, and CONTINUE carries on punching.
     act(runner, type="tear_punch", to="discard")
     act(runner, type="continue_button")
@@ -623,9 +629,68 @@ def test_end_of_mag_tape_stops_the_machine(
     start_loop(runner, [])
     runner.pump(1)
     assert halt_of(m) is Halt.HTR
-    assert tape.items == [Marker(k) for k in range(10)]
-    assert tape.position == 10
+    # What was written past the end is kept, not lost.
+    assert tape.items == [Marker(k) for k in range(12)]
+    assert tape.position == 12
     assert runner.state.note == "end of tape on unit 2"
+
+
+def test_long_mag_tape_mounted_at_start_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "MAG_TAPE_LIMIT", 10)
+    clock = FakeClock()
+    m = Machine()
+    items = [Marker(k % 256) for k in range(15)]
+    tape = MagTape(items=list(items))
+    m.mount_mag_tape(1, tape)  # as --mag-tape does, before the runner
+    runner = Runner(m, PanelState(), clock=clock, sleep=clock.sleep)
+    runner.pump(3)  # power off: nothing trims it
+    power_up(runner)
+    start_loop(runner, [])
+    runner.pump(5)
+    assert tape.items == items
+    assert halt_of(m) is Halt.RUNNING
+    assert runner.state.note == ""
+    tape.items.append(Marker(0))  # a write past its end stops the machine
+    runner.pump(1)
+    assert halt_of(m) is Halt.HTR
+    assert len(tape.items) == 16
+    assert runner.state.note == "end of tape on unit 1"
+
+
+def test_output_past_the_headroom_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "MAG_TAPE_LIMIT", 10)
+    monkeypatch.setattr(runner_module, "TAPE_BACKLOG_LIMIT", 10)
+    monkeypatch.setattr(runner_module, "LIMIT_HEADROOM", 3)
+    runner, m, _ = make()
+    power_up(runner)
+    tape = MagTape(items=[Marker(k) for k in range(20)], position=20)
+    m.mount_mag_tape(0, tape)
+    m.punch.frames.extend([1] * 20)
+    runner.pump(1)
+    assert len(tape.items) == 13
+    assert tape.position == 13
+    assert len(m.punch.frames) == 13
+
+
+def test_punch_full_noted_when_stepping_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "TAPE_BACKLOG_LIMIT", 10)
+    runner, m, _ = make()
+    power_up(runner)
+    m.halt = Halt.FIELD_STOP  # stopped at a field, as when stepping
+    m.punch.frames.extend([1] * 12)  # the field just punched past the limit
+    runner.pump(1)
+    assert runner.state.note == "the punch is full: tear off the tape"
+    assert halt_of(m) is Halt.FIELD_STOP
+    assert len(m.punch.frames) == 12
+    runner.state.note = ""
+    runner.pump(2)  # no more punched: no new note
+    assert runner.state.note == ""
 
 
 def test_tear_into_a_full_reader_is_refused(

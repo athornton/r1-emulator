@@ -81,7 +81,9 @@ At the punch, tearing off tape either downloads it or moves it into the reader.
 
 So that a program left running cannot fill the host's memory, the panel keeps the last 10,000 lines of printer and typewriter paper.
 The punch holds up to 1,300,000 frames, as much as the reader takes: when it is full the machine stops with a note on the desk; tear off the tape and press CONTINUE.
-A magnetic tape holds up to 2,097,152 words and markers, an estimate of a reel; a program that writes past the end stops with a note "end of tape", and what it wrote past the end is lost.
+A magnetic tape holds up to 2,097,152 words and markers, an estimate of a reel; a program that writes past the end stops with a note "end of tape".
+A tape mounted with ``--mag-tape`` that is already longer keeps its length as its limit, so it is saved back whole.
+What a program punched or wrote just past either limit is kept; only output piled up by pressing CONTINUE again and again past the limit is dropped.
 Tearing tape into a reader that cannot take it all leaves the tape on the punch, with a note.
 
 One browser operates at a time and everyone else watches, with every switch and key inert and a note saying who has the machine.

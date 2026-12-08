@@ -174,11 +174,13 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    typewriter paper keep their last 10,000 lines. **INFERRED**: the punch
    holds at most 1,300,000 frames (as much as the reader takes); when it
    is full the machine stops (halted as by RESET, so CONTINUE resumes)
-   with the note "the punch is full: tear off the tape", and frames
-   punched past the limit are lost. **INFERRED**: a magnetic tape holds at
-   most 2^21 items, an estimate of a reel; a write past that end stops the
-   machine the same way with the note "end of tape on unit N", and the
-   items past the end are lost.
+   with the note "the punch is full: tear off the tape" (also when
+   stepping field by field). **INFERRED**: a magnetic tape holds at most
+   2^21 items, an estimate of a reel, or its length when mounted if that
+   is longer; a write past that end stops the machine the same way with
+   the note "end of tape on unit N". What the last orders run put past
+   either limit is kept; output more than 2^16 past it (by pressing
+   CONTINUE again and again) is dropped, as off the end of the reel.
 
    **Field control** (BMO XII-6/7). The cycle runs a field at a time when
    any field switch is not down: it stops (`Halt.FIELD_STOP`) with a field
