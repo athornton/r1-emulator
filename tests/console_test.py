@@ -265,10 +265,28 @@ def test_reader_test_waits_at_121() -> None:
     m.load_paper_tape()
     m.run(100_000)
     assert m.halt is Halt.READER_WAIT
+    steps = m.steps
     m.place_tape(list(m.punch.frames))
     m.run(200_000)
     assert m.halt is Halt.READER_WAIT
+    assert m.steps > steps  # the wait was resumed without start(0o120)
+    assert m.reader.pos == len(m.reader.frames)  # all the tape was read
     assert m.printer.lines == plain.printer.lines == []
+
+
+def test_reader_test_waits_then_reports_a_bad_frame() -> None:
+    origin, ws = words("reader-test-1964")
+    m = Machine(reader_waits=True)
+    m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
+    m.load_paper_tape()
+    m.run(100_000)
+    assert m.halt is Halt.READER_WAIT
+    frames = list(m.punch.frames)
+    frames[frames.index(0o06, 20)] = 0o07
+    m.place_tape(frames)
+    m.run(200_000)
+    assert len(m.printer.lines) == 1
+    assert m.printer.lines[0].startswith("ERROR ERROR")
 
 
 def test_run_still_reports_empty() -> None:
