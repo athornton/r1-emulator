@@ -334,6 +334,9 @@ def test_tls_serves_https(clock: Clock, tmp_path: Path) -> None:
             "1",
             "-subj",
             "/CN=localhost",
+            # Hostnames are matched against subjectAltName, not CN.
+            "-addext",
+            "subjectAltName=DNS:localhost",
         ],
         check=True,
         capture_output=True,
