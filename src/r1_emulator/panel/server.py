@@ -79,7 +79,7 @@ _POLL_SECONDS = 0.5
 _SOCKET_TIMEOUT = 30.0
 #: Over-long bodies up to this size are read and dropped, so that the
 #: client sees our refusal rather than a reset connection.
-_DRAIN_LIMIT = 16 * 1024 * 1024
+_DRAIN_LIMIT = 1024 * 1024
 
 _CLIENT_COOKIE = "r1client"
 _KEY_COOKIE = "r1key"
@@ -259,11 +259,9 @@ class PanelServer(ThreadingHTTPServer):
         if not self._connections.acquire(blocking=False):
             super().shutdown_request(request)  # full: hang up unanswered
             return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._connections.release()
-            raise
+        # If this fails the base class calls shutdown_request, which
+        # releases the slot; do not release it again here.
+        super().process_request(request, client_address)
 
     @override
     def shutdown_request(self, request: Any) -> None:
@@ -421,17 +419,28 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(raw)
         if length > limit:
             self.close_connection = True
-            self._drain(length)
             self._text(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 f"body over the {limit} byte limit",
             )
+            # Then read some of what is coming, so a client still sending
+            # sees the answer rather than a reset connection.
+            self._deadline(BODY_SECONDS)
+            try:
+                self._drain(length)
+            finally:
+                self._cancel_deadline()
             return None
         self._deadline(BODY_SECONDS)
         try:
-            return self.rfile.read(length)
+            body = self.rfile.read(length)
         finally:
             self._cancel_deadline()
+        if len(body) != length:  # the deadline cut the upload short
+            self.close_connection = True
+            self._text(HTTPStatus.BAD_REQUEST, "body was cut short")
+            return None
+        return body
 
     def _drain(self, length: int) -> None:
         left = min(length, _DRAIN_LIMIT)

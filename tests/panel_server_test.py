@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import shutil
@@ -240,8 +241,19 @@ def test_bad_upload_rejected(site: Site) -> None:
     assert (
         site.request("POST", "/reader", b"0 1\n7777777 1\n", ALICE)[0] == 400
     )
+    # Only the declared length is judged; no body is sent.
+    status, _, _ = site.request(
+        "POST",
+        "/reader",
+        None,
+        ALICE,
+        {"Content-Length": str(5 * 1024 * 1024)},
+    )
+    assert status == 413
     big = b"0 1\n" * (5 * 1024 * 1024 // 4)
-    assert site.request("POST", "/reader", big, ALICE)[0] == 413
+    # a client still sending may see a reset instead of the 413
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        assert site.request("POST", "/reader", big, ALICE)[0] == 413
     good = b"100 01 00000 00 4000 00000\n"
     assert site.request("POST", "/reader", good, ALICE)[0] == 204
     c.close()
@@ -454,3 +466,85 @@ def test_unexpected_error_logged(
         s.sendall(b"POST /action HTTP/1.0\r\nContent-Length: 50\r\n\r\n")
     threading.Event().wait(0.3)
     assert capsys.readouterr().err == ""
+
+
+def test_over_limit_body_slow_client_hung_up(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "BODY_SECONDS", 0.5)
+    for site in start(clock):
+        c, r = site.events(ALICE)
+        read_event(r)
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            s.sendall(
+                b"POST /action HTTP/1.0\r\nCookie: r1client="
+                + ALICE.encode()
+                + b"\r\nContent-Length: 99999999\r\n\r\nx"
+            )  # then silence
+            data = b""
+            while chunk := s.recv(100):
+                data += chunk
+            assert b" 413 " in data or data == b""
+        c.close()
+
+
+def test_truncated_upload_not_loaded(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server_module, "BODY_SECONDS", 0.5)
+    for site in start(clock):
+        c, r = site.events(ALICE)
+        read_event(r)
+        full = b"100 01 00000 00 4000 00000\n"
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            s.sendall(
+                b"POST /reader HTTP/1.0\r\nCookie: r1client="
+                + ALICE.encode()
+                + b"\r\nContent-Length: %d\r\n\r\n" % (len(full) + 50)
+                + full  # valid listing, but 50 bytes short of the length
+            )
+            data = b""
+            while chunk := s.recv(100):
+                data += chunk
+        assert data == b"" or b" 400 " in data
+        assert site.runner.tape_backlog() == 0
+        c.close()
+
+
+def test_thread_start_failure_keeps_serving(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_start = threading.Thread.start
+    fail = [True]
+
+    def start_thread(self: threading.Thread) -> None:
+        target = getattr(self, "_target", None)
+        if (
+            fail[0]
+            and getattr(target, "__name__", "") == "process_request_thread"
+        ):
+            raise RuntimeError("can't start new thread")
+        real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start_thread)
+    for site in start(clock):
+        with socket.create_connection(
+            ("127.0.0.1", site.port), timeout=5
+        ) as s:
+            assert s.recv(10) == b""  # hung up: no thread to serve it
+        fail[0] = False
+        assert site.request("GET", "/")[0] == 200
+        for _ in range(50):  # the slot count settles back to the full limit
+            if (
+                site.server._connections._value
+                == server_module.CONNECTION_LIMIT
+            ):
+                break
+            threading.Event().wait(0.1)
+        assert (
+            site.server._connections._value == server_module.CONNECTION_LIMIT
+        )
