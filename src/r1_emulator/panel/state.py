@@ -8,6 +8,7 @@ latest snapshot from it.
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,7 +17,9 @@ from ..console import KEYBOARD_REGISTERS, REGISTERS, Typewriter
 from ..cpu import Field, Switch
 
 __all__ = [
+    "HELD_MS_LIMIT",
     "LAMPS",
+    "TAPE_BACKLOG_LIMIT",
     "Action",
     "AdvancePrinter",
     "Clear",
@@ -75,6 +78,12 @@ LIGHT_REGISTERS = ("SL", "IL", "ML", "TL")
 CLEAR_GROUPS = ("URS", "T", "B", "SPECIAL", "MEMORY")
 #: BMO XII-4: the memory clear switch must be held about a second.
 MEMORY_CLEAR_MS = 1000
+#: Longest hold of a clear switch or the tape feed accepted: a minute.
+HELD_MS_LIMIT = 60_000
+#: Most frames waiting for the reader (queued plus not yet read), and most
+#: frames the punch holds in the panel: about two tapes of a full 32K
+#: memory (622,651 frames each, as `self_loading_tape` makes them).
+TAPE_BACKLOG_LIMIT = 1_300_000
 TEAR_TO = ("reader", "discard")
 
 
@@ -266,17 +275,15 @@ class _Fields:
             )
         return value
 
-    def integer(self, name: str, low: int, high: int | None = None) -> int:
+    def integer(self, name: str, low: int, high: int) -> int:
         value = self._get(name)
         if (
             not isinstance(value, int)
             or isinstance(value, bool)
-            or value < low
-            or (high is not None and value > high)
+            or not low <= value <= high
         ):
-            limit = f"{low}-{high}" if high is not None else f">= {low}"
             raise ValueError(
-                f"{self.kind}: {name} must be an integer {limit},"
+                f"{self.kind}: {name} must be an integer {low}-{high},"
                 f" not {value!r}"
             )
         return value
@@ -329,7 +336,7 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
         action = TrapButton()
     elif kind == "clear":
         group = f.choice("group", CLEAR_GROUPS)
-        held = f.integer("held_ms", 0)
+        held = f.integer("held_ms", 0, HELD_MS_LIMIT)
         if group == "MEMORY" and held < MEMORY_CLEAR_MS:
             raise ValueError(
                 f"clear: the MEMORY switch must be held for at least"
@@ -341,7 +348,7 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
     elif kind == "load":
         action = Load()
     elif kind == "feed_tape":
-        action = FeedTape(f.integer("held_ms", 0))
+        action = FeedTape(f.integer("held_ms", 0, HELD_MS_LIMIT))
     elif kind == "advance_printer":
         action = AdvancePrinter()
     elif kind == "many_one":
@@ -358,7 +365,11 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
         action = Key(f.integer("digit", 0, 7))
     elif kind == "tear_punch":
         to = f.choice("to", TEAR_TO)
-        frames = f.integer("frames", 0) if "frames" in f.data else None
+        frames = (
+            f.integer("frames", 0, TAPE_BACKLOG_LIMIT)
+            if "frames" in f.data
+            else None
+        )
         action = TearPunch(to, frames)
     elif kind == "throttle":
         action = Throttle(f.boolean("real"))
@@ -429,15 +440,24 @@ class PanelState:
     typewriter: Typewriter = field(default_factory=Typewriter)
     page_breaks: list[int] = field(default_factory=list)
     _published: Snapshot = field(default_factory=dict, repr=False)
+    _encoded: bytes | None = field(default=None, repr=False)
     _version: int = field(default=0, repr=False)
     _cond: threading.Condition = field(
         default_factory=threading.Condition, repr=False
     )
 
     def publish(self, snapshot: Snapshot) -> None:
-        """Make ``snapshot`` the latest; the caller must not change it."""
+        """Make ``snapshot`` the latest; the caller must not change it.
+
+        A snapshot equal to the latest is dropped: the version does not
+        change, so streams send nothing new.  Only the runner publishes,
+        so the comparison needs no lock.
+        """
+        if snapshot == self._published:
+            return
         with self._cond:
             self._published = snapshot
+            self._encoded = None
             self._version += 1
             self._cond.notify_all()
 
@@ -471,3 +491,19 @@ class PanelState:
         with self._cond:
             self._cond.wait_for(lambda: self._version > after, timeout)
             return self._version, dict(self._published)
+
+    def wait_for_encoded(
+        self, after: int, timeout: float | None = None
+    ) -> tuple[int, bytes]:
+        """As `wait_for_snapshot`, but return the snapshot as compact JSON.
+
+        Each version is encoded once, by the first caller to ask, and
+        shared by every stream.
+        """
+        with self._cond:
+            self._cond.wait_for(lambda: self._version > after, timeout)
+            if self._encoded is None:
+                self._encoded = json.dumps(
+                    self._published, separators=(",", ":")
+                ).encode()
+            return self._version, self._encoded

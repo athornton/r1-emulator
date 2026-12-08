@@ -13,13 +13,20 @@ from typing import Any
 import pytest
 
 from r1_emulator.cpu import SL, Field, Halt, Machine, Switch, light
-from r1_emulator.devices import FLEX_FEED, MagTape, self_loading_tape
+from r1_emulator.devices import FLEX_FEED, MagTape, Marker, self_loading_tape
 from r1_emulator.era import Era
-from r1_emulator.panel.runner import FRAME_SECONDS, POWER_ON_SECONDS, Runner
+from r1_emulator.panel import runner as runner_module
+from r1_emulator.panel.runner import (
+    FRAME_SECONDS,
+    POWER_ON_SECONDS,
+    TAPE_BACKLOG_LIMIT,
+    Runner,
+)
 from r1_emulator.panel.state import (
     LAMPS,
     Clear,
     PanelState,
+    Reset,
     Toggle,
     parse_action,
 )
@@ -28,6 +35,8 @@ from r1_emulator.word import from_octal
 from tests.programs_test import boot, words
 
 HALT = "01 00000 00 4000 00000"
+LOOP = "01 01000 00 4000 00010"  # at 10: jump to 10
+PHX = "00 60400 00 0000 00000"  # punch S as hexads (64 frames when U = 0)
 SLN1 = "01 42000 00 4000 40000"  # turn on SL light 1
 SLF1 = "01 42004 00 4000 40000"  # turn off SL light 1
 
@@ -344,14 +353,12 @@ def test_field_button_steps_one_field() -> None:
     m.load_words(0o10, [from_octal(HALT)])
     m.b[0] = 0o10
     act(runner, type="field_switch", field="FETCH", pos="neutral")
+    act(runner, type="field_switch", field="SETU", pos="neutral")
     act(runner, type="field_button", field="FETCH")
     runner.pump(1)
     assert m.primed is Field.SETU
     assert m.cc == 0o11
-    # The button of a field whose switch is down does nothing.
-    act(runner, type="field_button", field="SETU")
-    runner.pump(1)
-    assert m.primed is Field.SETU
+    assert m.halt is Halt.FIELD_STOP
     lit = lamps(runner)
     assert lit["primed"] == [0.0, 1.0, 0.0, 0.0, 0.0]
     assert lit["executing"] == [0.0] * 5
@@ -473,6 +480,19 @@ def test_snapshot_shape_is_json() -> None:
         ({"type": "tear_punch", "to": "discard", "frames": "3"}, "frames"),
         ({"type": "throttle", "real": 1}, "real"),
         ({"type": "feed_tape", "held_ms": -1}, "held_ms"),
+        ({"type": "feed_tape", "held_ms": 60_001}, "held_ms"),
+        ({"type": "feed_tape", "held_ms": 10**400}, "held_ms"),
+        ({"type": "clear", "group": "URS", "held_ms": 60_001}, "held_ms"),
+        ({"type": "clear", "group": "MEMORY", "held_ms": 10**400}, "held_ms"),
+        (
+            {"type": "tear_punch", "to": "discard", "frames": 1_300_001},
+            "frames",
+        ),
+        ({"type": "key", "digit": 10**400}, "digit"),
+        (
+            {"type": "toggle", "reg": "SL", "light": 10**400, "pos": "up"},
+            "light",
+        ),
         ({"type": "power", "extra": 1}, "extra"),
         ({"type": "toggle", "reg": "SL", "pos": "up"}, "light"),
         ({"reg": "SL"}, "type"),
@@ -502,6 +522,9 @@ def test_parse_action_accepts() -> None:
         {"type": "reset"},
         {"type": "load"},
         {"type": "feed_tape", "held_ms": 500},
+        {"type": "feed_tape", "held_ms": 60_000},
+        {"type": "clear", "group": "T", "held_ms": 60_000},
+        {"type": "tear_punch", "to": "reader", "frames": 1_300_000},
         {"type": "advance_printer"},
         {"type": "many_one", "pos": "up"},
         {"type": "read_in"},
@@ -523,3 +546,246 @@ def test_stop_ends_the_thread() -> None:
     runner.stop()
     runner.join(timeout=5)
     assert not runner.is_alive()
+
+
+def test_feed_tape_held_a_minute_is_bounded() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    act(runner, type="feed_tape", held_ms=60_000)
+    runner.pump(1)
+    assert len(m.punch.frames) == 3600  # a minute at 60 frames a second
+
+
+def start_loop(runner: Runner, program: list[str]) -> None:
+    """Load ``program`` at 10, ending in a jump back to 10, and start it."""
+    m = runner.machine
+    m.load_words(0o10, [from_octal(w) for w in [*program, LOOP]])
+    start_at(runner, 0o10)
+
+
+def test_paper_keeps_the_last_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_module, "PAPER_LIMIT", 5)
+    runner, m, _ = make()
+    power_up(runner)
+    m.printer.lines.extend(f"P{k}" for k in range(8))
+    m.typewriter.extend(f"T{k}" for k in range(8))
+    act(runner, type="advance_printer")  # a break after P7
+    runner.pump(1)
+    assert m.printer.lines == [f"P{k}" for k in range(3, 8)]
+    assert m.typewriter == [f"T{k}" for k in range(3, 8)]
+    paper = runner.state.typewriter.paper
+    assert [line.text for line in paper] == [f"T{k}" for k in range(3, 8)]
+    m.printer.lines.append("P8")
+    m.typewriter.append("T8")
+    runner.pump(1)
+    runner.publish()
+    snap = runner.state.snapshot()
+    assert snap["printer"] == ["P4", "P5", "P6", "P7", "\f", "P8"]
+    assert [line["text"] for line in snap["typewriter"]][-1] == "T8"
+    assert len(paper) == 5
+
+
+def test_punch_full_stops_the_machine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "TAPE_BACKLOG_LIMIT", 1000)
+    runner, m, _ = make()
+    power_up(runner)
+    start_loop(runner, [PHX])
+    run_to_stop(runner)
+    assert len(m.punch.frames) == 1000
+    assert m.halt is Halt.HTR
+    runner.publish()
+    snap = runner.state.snapshot()
+    assert snap["note"] == "the punch is full: tear off the tape"
+    assert snap["punch_frames"] == 1000
+    # Feeding a full punch adds nothing.
+    act(runner, type="feed_tape", held_ms=1000)
+    runner.pump(1)
+    assert len(m.punch.frames) == 1000
+    # Tearing it off clears the note, and CONTINUE carries on punching.
+    act(runner, type="tear_punch", to="discard")
+    act(runner, type="continue_button")
+    runner.pump(1)
+    assert 0 < len(m.punch.frames) < 1000
+    assert runner.state.note == ""
+    assert halt_of(m) is Halt.RUNNING
+
+
+def test_end_of_mag_tape_stops_the_machine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "MAG_TAPE_LIMIT", 10)
+    runner, m, _ = make()
+    power_up(runner)
+    tape = MagTape(items=[Marker(k) for k in range(12)], position=12)
+    m.mount_mag_tape(2, tape)  # as if a write had just run past the end
+    start_loop(runner, [])
+    runner.pump(1)
+    assert halt_of(m) is Halt.HTR
+    assert tape.items == [Marker(k) for k in range(10)]
+    assert tape.position == 10
+    assert runner.state.note == "end of tape on unit 2"
+
+
+def test_tear_into_a_full_reader_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "TAPE_BACKLOG_LIMIT", 10)
+    runner, m, _ = make()
+    power_up(runner)
+    runner.place_tape([1] * 8)
+    act(runner, type="feed_tape", held_ms=50)  # 3 frames: 11 in all
+    act(runner, type="tear_punch", to="reader")
+    runner.pump(1)
+    assert m.punch.frames == [FLEX_FEED] * 3
+    assert m.reader.frames[m.reader.pos :] == [1] * 8
+    assert (
+        runner.state.note == "the reader is full: the tape stays on the punch"
+    )
+    assert runner.tape_backlog() == 8
+
+
+def test_punched_is_built_when_asked() -> None:
+    runner, m, _ = make()
+    m.punch.punch(0o17)
+    assert runner.punched() == bytes([0o17])  # no publish needed
+    assert TAPE_BACKLOG_LIMIT == 1_300_000
+
+
+def test_emulator_failure_is_shown_and_recovered(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    m = Machine()
+    state = PanelState()
+    state.power = True
+    runner = Runner(m, state)
+    m.load_words(0o10, [from_octal(LOOP)])
+    m.start(0o10)
+
+    def broken() -> None:
+        raise ZeroDivisionError("boom")
+
+    m.step = broken  # type: ignore[method-assign]
+    runner.start()
+    try:
+        deadline = time.monotonic() + 5
+        while (
+            state.snapshot().get("note")
+            != "the emulator failed: ZeroDivisionError"
+        ):
+            assert time.monotonic() < deadline, state.snapshot().get("note")
+            time.sleep(0.01)
+        assert runner.is_alive()
+        assert halt_of(m) is Halt.HANG
+        runner.submit(Reset())
+        while state.snapshot().get("note"):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert halt_of(m) is Halt.HTR
+    finally:
+        runner.stop()
+        runner.join(5)
+    assert "ZeroDivisionError: boom" in capsys.readouterr().err
+
+
+def test_field_switch_up_then_neutral_primes() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    assert lamps(runner)["primed"] == [1.0, 0.0, 0.0, 0.0, 0.0]
+    act(runner, type="field_switch", field="SETS", pos="up")
+    act(runner, type="field_switch", field="SETS", pos="neutral")
+    runner.pump(1)
+    assert m.primed is Field.SETS
+    assert lamps(runner)["primed"] == [0.0, 0.0, 1.0, 0.0, 0.0]
+    # Down to neutral does not prime.
+    act(runner, type="field_switch", field="OPN", pos="neutral")
+    runner.pump(1)
+    assert m.primed is Field.SETS
+
+
+def test_field_switch_primes_only_with_power_on() -> None:
+    runner, m, _ = make()
+    act(runner, type="field_switch", field="AUX", pos="up")
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    runner.pump(1)
+    assert m.primed is Field.FETCH
+
+
+def test_field_button_needs_its_switch_neutral() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal(HALT)])
+    m.b[0] = 0o10
+    act(runner, type="field_switch", field="FETCH", pos="up")
+    act(runner, type="field_button", field="FETCH")
+    runner.pump(1)
+    assert m.primed is Field.FETCH
+    assert m.cc == 0o10
+    # Nor with it down (RESET has stopped the machine at FETCH).
+    act(runner, type="field_switch", field="FETCH", pos="down")
+    act(runner, type="reset")
+    act(runner, type="field_button", field="FETCH")
+    runner.pump(1)
+    assert m.primed is Field.FETCH
+    assert m.cc == 0o10
+
+
+def test_field_button_carries_on_through_fields_down() -> None:
+    # Only AUX neutral: each press of AUX runs one order and stops at AUX.
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal(LOOP)])
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    start_at(runner, 0o10)
+    run_to_stop(runner)
+    assert (m.halt, m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    steps = m.steps
+    act(runner, type="field_button", field="AUX")
+    run_to_stop(runner)
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    assert m.steps == steps + 1
+    assert m.cc == 0o10
+
+
+def test_field_button_carries_on_after_reset() -> None:
+    # RESET primes FETCH; with FETCH neutral its button starts the order,
+    # which runs on to the next field whose switch is not down.
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal(LOOP)])
+    m.b[0] = 0o10
+    act(runner, type="field_switch", field="OPN", pos="neutral")
+    act(runner, type="field_switch", field="FETCH", pos="neutral")
+    act(runner, type="reset")
+    act(runner, type="field_button", field="FETCH")
+    run_to_stop(runner)
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.OPN)
+
+
+def test_field_button_inert_with_continue_light() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal("01 00000 00 4000 00020")])
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    start_at(runner, 0o10)
+    run_to_stop(runner)
+    assert m.continue_light
+    assert m.primed is Field.AUX
+    act(runner, type="field_button", field="AUX")
+    runner.pump(2)
+    assert m.continue_light
+    assert halt_of(m) is Halt.HTR
+
+
+def test_state_encodes_each_change_once() -> None:
+    state = PanelState()
+    state.publish({"a": [1.0]})
+    v1, data = state.wait_for_encoded(0, 0)
+    assert json.loads(data) == {"a": [1.0]}
+    assert state.wait_for_encoded(0, 0)[1] is data  # shared, not redone
+    state.publish({"a": [1.0]})  # equal: no new version
+    assert state.wait_for_encoded(v1, 0) == (v1, data)
+    state.publish({"a": [0.5]})
+    v2, new = state.wait_for_encoded(v1, 0)
+    assert (v2, json.loads(new)) == (v1 + 1, {"a": [0.5]})

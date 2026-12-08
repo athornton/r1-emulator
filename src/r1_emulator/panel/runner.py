@@ -12,8 +12,10 @@ are taken only between orders (or fields), never inside the CPU.
 from __future__ import annotations
 
 import random
+import sys
 import threading
 import time
+import traceback
 from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +28,7 @@ from ..timing import timing_for
 from .state import (
     LAMPS,
     LIGHT_REGISTERS,
+    TAPE_BACKLOG_LIMIT,
     Action,
     AdvancePrinter,
     Clear,
@@ -56,6 +59,8 @@ __all__ = [
     "ACTION_QUEUE_LIMIT",
     "FRAME_SECONDS",
     "HISTORY",
+    "MAG_TAPE_LIMIT",
+    "PAPER_LIMIT",
     "POWER_ON_SECONDS",
     "SAMPLE_EVERY",
     "TAPE_BACKLOG_LIMIT",
@@ -63,10 +68,6 @@ __all__ = [
     "Runner",
 ]
 
-#: Most frames waiting for the reader (queued plus not yet read): about two
-#: tapes of a full 32K memory (622,651 frames each, as `self_loading_tape`
-#: makes them).
-TAPE_BACKLOG_LIMIT = 1_300_000
 #: Most actions waiting for the runner thread.
 ACTION_QUEUE_LIMIT = 1000
 
@@ -84,6 +85,15 @@ FRAME_SECONDS = 1 / 30
 POWER_ON_SECONDS = 2.0
 #: Lines of typewriter paper and printer paper in a snapshot.
 HISTORY = 200
+#: Lines of printer and typewriter paper the panel keeps; older paper falls
+#: off the back, as a real printer's stack was taken away.
+PAPER_LIMIT = 10_000
+#: Most items on a magnetic tape in the panel.  INFERRED: an estimate of a
+#: reel; a program that writes past it stops at the end of the tape.
+MAG_TAPE_LIMIT = 2**21
+#: Desk notes for the panel's own stops and refusals (emulator-only).
+PUNCH_FULL = "the punch is full: tear off the tape"
+READER_FULL = "the reader is full: the tape stays on the punch"
 #: Stops the real machine never made: shown as a note on the desk.
 EMULATOR_STOPS = frozenset({Halt.HANG, Halt.INDIRECT_LOOP, Halt.UNIMPLEMENTED})
 #: At real speed, forget a lag behind the real machine longer than this
@@ -207,7 +217,6 @@ class Runner(threading.Thread):
         self._owed = 0.0
         self._typed = len(machine.typewriter)
         self._seen = self._devices()
-        self._punched = b""
         self._queued_frames = 0
         self._queued_lock = threading.Lock()
         self._punched_lock = threading.Lock()
@@ -248,10 +257,13 @@ class Runner(threading.Thread):
     def punched(self) -> bytes:
         """Return the punched tape not yet torn off, as raw frames.
 
-        As of the last published snapshot; safe from any thread.
+        Built when asked; safe from any thread.  The runner replaces or
+        shortens the punch's list only under the lock, and ``bytes`` of a
+        list of small ints runs without releasing the GIL, so a frame
+        punched meanwhile is either in or out, never half.
         """
         with self._punched_lock:
-            return self._punched
+            return bytes(self.machine.punch.frames)
 
     def stop(self) -> None:
         """Ask the thread to finish; join it to wait."""
@@ -260,7 +272,21 @@ class Runner(threading.Thread):
     @override
     def run(self) -> None:
         while not self._stopping.is_set():
-            self.pump()
+            try:
+                self._pass()
+            except Exception as exc:
+                self._failed(exc)
+
+    def _failed(self, exc: Exception) -> None:
+        """Stop the machine after an emulator bug, and say so on the desk.
+
+        The lamps freeze; RESET, CLEAR or the power switch recover.
+        """
+        traceback.print_exception(exc, file=sys.stderr)
+        self.machine.halt = Halt.HANG
+        self._was_running = False
+        self.state.note = f"the emulator failed: {type(exc).__name__}"
+        self._sleep(FRAME_SECONDS)  # a failure every pass must not spin
 
     # ------------------------------------------------ the loop
 
@@ -406,13 +432,14 @@ class Runner(threading.Thread):
         for text in m.typewriter[self._typed :]:
             self.state.typewriter.program_output(text)
             chars += len(text)
-        self._typed = len(m.typewriter)
         seen = self._devices()
         orders, lines, read, punched = (
             max(0, new - old)
             for new, old in zip(seen, self._seen, strict=True)
         )
-        self._seen = seen
+        self._limit()
+        self._typed = len(m.typewriter)
+        self._seen = self._devices()
         if not pace:
             return
         self._owed += (
@@ -422,6 +449,45 @@ class Runner(threading.Thread):
             + read * t.reader_frame_seconds
             + punched * t.punch_frame_seconds
         )
+
+    def _limit(self) -> None:
+        """Keep device output bounded (the panel only; ``r1 run`` has its
+        step limit).
+
+        Paper keeps its last `PAPER_LIMIT` lines.  A punch holding
+        `TAPE_BACKLOG_LIMIT` frames, or a magnetic tape longer than
+        `MAG_TAPE_LIMIT` items, stops the machine with a note; what a batch
+        put past the limit is lost, as off the end of a real tape.
+        """
+        m = self.machine
+        st = self.state
+        lines = m.printer.lines
+        if len(lines) > PAPER_LIMIT:
+            gone = len(lines) - PAPER_LIMIT
+            del lines[:gone]
+            # Page breaks count lines from the top of the paper kept.
+            st.page_breaks[:] = [b - gone for b in st.page_breaks if b >= gone]
+        for paper in (m.typewriter, st.typewriter.paper):
+            if len(paper) > PAPER_LIMIT:
+                del paper[: len(paper) - PAPER_LIMIT]
+        frames = m.punch.frames
+        if len(frames) >= TAPE_BACKLOG_LIMIT:
+            with self._punched_lock:
+                del frames[TAPE_BACKLOG_LIMIT:]
+            self._stop(PUNCH_FULL)
+        for unit, tape in m.mag_tapes.items():
+            if len(tape.items) > MAG_TAPE_LIMIT:
+                del tape.items[MAG_TAPE_LIMIT:]
+                tape.position = min(tape.position, MAG_TAPE_LIMIT)
+                self._stop(f"end of tape on unit {unit}")
+
+    def _stop(self, note: str) -> None:
+        """Stop a running machine for a reason of the panel's own."""
+        m = self.machine
+        if m.halt is Halt.RUNNING:
+            # INFERRED: stopped as by RESET's halt, so CONTINUE resumes.
+            m.halt = Halt.HTR
+            self.state.note = note
 
     # ------------------------------------------------ actions
 
@@ -443,13 +509,7 @@ class Runner(threading.Thread):
             self._was_running = False
             return
         if isinstance(action, TearPunch):
-            n = len(m.punch.frames) if action.frames is None else action.frames
-            torn, m.punch.frames = m.punch.frames[:n], m.punch.frames[n:]
-            if action.to == "reader":
-                m.place_tape(torn)
-            with self._punched_lock:
-                self._punched = bytes(m.punch.frames)
-            self._seen = self._devices()
+            self._tear(action)
             return
         # Switches are physical: they keep their place with the power off
         # and take effect when it comes on.
@@ -463,6 +523,24 @@ class Runner(threading.Thread):
             return
         self._apply_powered(action)
 
+    def _tear(self, action: TearPunch) -> None:
+        """Tear off the punched tape; into the reader only if it fits."""
+        m = self.machine
+        st = self.state
+        n = len(m.punch.frames) if action.frames is None else action.frames
+        with self._queued_lock:
+            torn = m.punch.frames[:n]
+            if action.to == "reader":
+                if self.tape_backlog() + len(torn) > TAPE_BACKLOG_LIMIT:
+                    st.note = READER_FULL
+                    return
+                m.place_tape(torn)
+            with self._punched_lock:
+                m.punch.frames = m.punch.frames[n:]
+        if st.note in (PUNCH_FULL, READER_FULL):
+            st.note = ""
+        self._seen = self._devices()
+
     def _apply_switch(
         self,
         action: Toggle | FieldSwitch | ContinueSwitch | TrapSwitch | ManyOne,
@@ -472,12 +550,16 @@ class Runner(threading.Thread):
             case Toggle(reg, n, pos):
                 m.set_toggle(SPECIAL_BASE + LIGHT_REGISTERS.index(reg), n, pos)
             case FieldSwitch(f, pos):
+                was = m.field_switches[f]
                 m.field_switches[f] = pos
-                if (
-                    pos is Switch.DOWN
-                    and m.halt is Halt.FIELD_STOP
-                    and m.primed is f
-                ):
+                if not self.state.power or self._powering_from is not None:
+                    return
+                if was is Switch.UP and pos is Switch.NEUTRAL:
+                    # BMO XII-6: raised and then lowered to neutral primes.
+                    m.prime(f)
+                elif pos is Switch.DOWN and m.primed is f and self._stopped():
+                    # Depressed: execute the primed field, and carry on
+                    # through the fields whose switches are down.
                     m.halt = Halt.RUNNING
             case ContinueSwitch(pos):
                 m.continue_switch = pos
@@ -494,8 +576,8 @@ class Runner(threading.Thread):
             case FieldButton(f):
                 # BMO XII-6: the button works when the field's switch is
                 # neutral, and executes the field if it is primed.
-                if m.primed is f and m.field_switches[f] is not Switch.DOWN:
-                    m.step_field()
+                if m.primed is f and m.field_switches[f] is Switch.NEUTRAL:
+                    self._press_field()
             case ContinueButton():
                 m.press_continue()
             case TrapButton():
@@ -511,9 +593,12 @@ class Runner(threading.Thread):
                 m.load_paper_tape()
             case FeedTape(held_ms):
                 # INFERRED: feed punches at the punch rate while held.
+                # A full punch takes no more (see `_limit`).
                 n = int(held_ms / 1000 / self.timing.punch_frame_seconds)
-                for _ in range(max(1, n)):
-                    m.punch.punch(FLEX_FEED)
+                room = TAPE_BACKLOG_LIMIT - len(m.punch.frames)
+                m.punch.frames.extend([FLEX_FEED] * min(max(1, n), room))
+                if room <= max(1, n):
+                    st.note = PUNCH_FULL
                 self._seen = self._devices()
             case AdvancePrinter():
                 printer = m.printer
@@ -542,6 +627,36 @@ class Runner(threading.Thread):
                 | ManyOne()
             ):
                 pass  # applied in `_apply`
+
+    def _stopped(self) -> bool:
+        """Whether the machine stands at a primed field, free to go on:
+        a field stop, or a halt (RESET's included) with the continue
+        light off.
+        """
+        m = self.machine
+        return m.halt is Halt.FIELD_STOP or (
+            m.halt is Halt.HTR and not m.continue_light
+        )
+
+    def _press_field(self) -> None:
+        """Execute the primed field, then carry on as the switches say.
+
+        BMO XII-6/7 has all switches down for "fully automatic execution
+        once the cycle has been entered".  INFERRED: after a button
+        executes a field the cycle carries on through the fields whose
+        switches are down and stops at the next primed field whose switch
+        is up or neutral (`Halt.FIELD_STOP`).  A stop the field itself
+        makes (an HTR, a trap, a reader wait...) stands.  From any other
+        stop (a trap halt, an emulator stop) the field runs alone.
+        """
+        m = self.machine
+        go_on = self._stopped()
+        m.halt = Halt.FIELD_STOP if go_on else m.halt
+        before = m.halt
+        m.step_field()
+        if go_on and m.halt is before and not m.continue_light:
+            down = m.field_switches[m.primed] is Switch.DOWN
+            m.halt = Halt.RUNNING if down else Halt.FIELD_STOP
 
     def _power(self) -> None:
         """Turn the power on, starting the lamp sequence, or off.
@@ -633,9 +748,6 @@ class Runner(threading.Thread):
         """Publish a snapshot of the frame so far and start a new frame."""
         m = self.machine
         st = self.state
-        with self._punched_lock:
-            if len(self._punched) != len(m.punch.frames):
-                self._punched = bytes(m.punch.frames)
         snapshot: Snapshot = {
             "lamps": self._lamps(),
             "switches": self._switches(),

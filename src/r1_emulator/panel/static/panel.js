@@ -18,6 +18,7 @@
   // BMO XII-4: the memory clear switch must be held about a second.  A
   // shorter press does nothing, as on the real switch.
   const MEMORY_CLEAR_MS = 1000;
+  const HELD_MS_LIMIT = 60000; // the server refuses a longer hold
   // A switch the operator has just moved keeps its new position this long
   // while the server catches up.
   const SETTLE_MS = 400;
@@ -204,7 +205,8 @@
       }
       send(PRESSES[d.press](t));
     } else if (d.hold) {
-      engage(t, ev, (ms) => send(HOLDS[d.hold](t, ms)));
+      engage(t, ev, (ms) =>
+        send(HOLDS[d.hold](t, Math.min(ms, HELD_MS_LIMIT))));
     } else {
       engage(t, ev);
       send(keyAction(Number(d.digit)));
