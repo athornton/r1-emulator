@@ -153,6 +153,11 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    on HTR as neutral does and rings a bell (**INFERRED**). RESET turns off
    all control flip-flops and halts; CONTINUE afterwards resumes at CC
    (**INFERRED**).
+
+   **Reader wait (INFERRED).** No source says what happens when the reader
+   runs dry. With `reader_waits` the machine halts as "waiting for paper
+   tape" in the middle of the read order, keeping the partial word in U and
+   R; placing tape re-enters the order at OPN and carries on through AUX.
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and

@@ -14,7 +14,9 @@ from r1_emulator.cpu import (
     Switch,
     light,
 )
+from r1_emulator.devices import TapeReader, self_loading_tape
 from r1_emulator.word import from_octal
+from tests.programs_test import boot, words
 
 HALT = "01 00000 00 4000 00000"
 
@@ -210,3 +212,76 @@ def test_press_continue_from_trap_halt_clears_trap_point() -> None:
     assert m.run() is Halt.TRAP_HALT
     m.press_continue()
     assert m.trap_point == 0
+
+
+def _tree_tape() -> list[int]:
+    origin, ws = words("tree")
+    return self_loading_tape(origin, ws[:-1], ws[-1])
+
+
+def _state(m: Machine) -> tuple[object, ...]:
+    return (m.halt, m.a, m.b, m.special, m.mem, m.printer.lines)
+
+
+def test_load_waits_then_boots_when_tape_placed() -> None:
+    ref = boot("tree")
+    ref.run()
+    m = Machine(reader_waits=True)
+    m.load_paper_tape()
+    assert m.halt is Halt.READER_WAIT
+    assert m.low_paper_tape
+    m.place_tape(_tree_tape())
+    m.run()
+    assert _state(m) == _state(ref)
+
+
+def test_wait_mid_tape() -> None:
+    tape = _tree_tape()
+    ref = Machine()
+    ref.reader.mount(tape)
+    ref.load_paper_tape()
+    ref.run()
+    for cut in (5, 8, 13, 100):
+        m = Machine(reader_waits=True)
+        m.reader.mount(tape[:cut])
+        m.load_paper_tape()
+        m.run()
+        assert m.halt is Halt.READER_WAIT
+        m.place_tape(tape[cut:])
+        m.run()
+        assert _state(m) == _state(ref)
+
+
+def test_reader_test_waits_at_121() -> None:
+    plain = boot("reader-test-1964")
+    plain.run(100_000)
+    frames = list(plain.punch.frames)
+    plain.reader.mount(frames)
+    plain.start(0o120)
+    plain.run(200_000)
+    origin, ws = words("reader-test-1964")
+    m = Machine(reader_waits=True)
+    m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
+    m.load_paper_tape()
+    m.run(100_000)
+    assert m.halt is Halt.READER_WAIT
+    m.place_tape(list(m.punch.frames))
+    m.run(200_000)
+    assert m.halt is Halt.READER_WAIT
+    assert m.printer.lines == plain.printer.lines == []
+
+
+def test_run_still_reports_empty() -> None:
+    m = Machine()
+    m.load_paper_tape()
+    m.run()
+    assert m.halt is Halt.TAPE_EMPTY
+
+
+def test_append_keeps_unread() -> None:
+    r = TapeReader()
+    r.mount([1, 2, 3])
+    r.next_frame()
+    r.append([9])
+    assert r.frames == [2, 3, 9]
+    assert r.pos == 0

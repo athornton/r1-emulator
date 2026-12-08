@@ -99,6 +99,7 @@ class Halt(Enum):
     HTR = "halt and transfer"
     HANG = "hang up (unassigned order)"
     TAPE_EMPTY = "paper tape reader empty"
+    READER_WAIT = "waiting for paper tape"
     TRAP_HALT = "trap halt"
     INDIRECT_LOOP = "indirect address loop"
     UNIMPLEMENTED = "unimplemented order"
@@ -146,6 +147,10 @@ class Machine:
     forced_on: list[int] = field(default_factory=lambda: [0] * 4)
     forced_off: list[int] = field(default_factory=lambda: [0] * 4)
     reader: TapeReader = field(default_factory=TapeReader)
+    # With the reader empty, wait for tape (`Halt.READER_WAIT`, resumed by
+    # `place_tape`) instead of stopping with `Halt.TAPE_EMPTY`.  INFERRED:
+    # no source says what the machine does at an empty reader.
+    reader_waits: bool = False
     punch: TapePunch = field(default_factory=TapePunch)
     printer: Printer = field(default_factory=Printer)
     mag_tapes: dict[int, MagTape] = field(default_factory=dict)
@@ -368,6 +373,28 @@ class Machine:
         self.ctr = 0
         self.b[0] = 1
         self.repeat_active = self.light_on(ML, ML_REPEAT)
+
+    @property
+    def low_paper_tape(self) -> bool:
+        """The reader ran out in the middle of an order (INFERRED)."""
+        return self.halt is Halt.READER_WAIT
+
+    def place_tape(self, frames: list[int]) -> None:
+        """Put tape in the reader behind what is left.
+
+        If the machine is waiting for tape, the waiting order carries on
+        from its OPN (the partial word is still in U and R) through AUX,
+        as `press_continue` finishes an order.  The caller then runs.
+        """
+        self.reader.append(frames)
+        if self.halt is not Halt.READER_WAIT:
+            return
+        self.halt = Halt.RUNNING
+        with contextlib.suppress(_AbortError):
+            self._opn(isa.decode(self.i))
+            if self.halt is not Halt.RUNNING:
+                raise _AbortError
+            self._aux_and_after()
 
     def start(self, address: int) -> None:
         self.b[0] = address & SHORT_MASK
@@ -1272,7 +1299,9 @@ class Machine:
                 if no_tape_flag:
                     self.turn_on(IL, IL_MOV)
                     return
-                self.halt = Halt.TAPE_EMPTY
+                self.halt = (
+                    Halt.READER_WAIT if self.reader_waits else Halt.TAPE_EMPTY
+                )
                 raise _AbortError
             if frame & 0o100:  # 7th hole: not read; stop code ends repeat mode
                 if frame == 0o127:
