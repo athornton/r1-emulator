@@ -280,7 +280,7 @@ body {
   margin-top: 0;
   padding: 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, .9fr) minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 2.4fr);
   grid-template-areas:
     "tw tapeio printer"
     "tw tapes printer"
@@ -426,8 +426,9 @@ body {
   margin: 0 8px;
   padding: 0 30px;
   /* 120 print positions across the paper if it is wide enough (a Courier
-     character is .6 em); otherwise it scrolls. */
-  font: clamp(9px, calc((100cqw - 76px) / 72), 13px)/var(--lh) var(--type-font);
+     character is .6 em, and 92px is margins, padding and a scrollbar);
+     below 6px it scrolls. */
+  font: clamp(6px, calc((100cqw - 92px) / 72), 13px)/var(--lh) var(--type-font);
   color: #222;
   white-space: pre;
   background:

@@ -550,7 +550,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         try:
             try:
-                frames = _tape_from_listing(body.decode())
+                frames = tape_from_listing(body.decode())
             except ValueError as exc:  # UnicodeDecodeError too
                 self._text(HTTPStatus.BAD_REQUEST, str(exc))
                 return
@@ -642,7 +642,7 @@ class _Handler(BaseHTTPRequestHandler):
             return True
 
 
-def _tape_from_listing(text: str) -> list[int]:
+def tape_from_listing(text: str) -> list[int]:
     """Build a self-loading tape from ``.oct`` text, as ``r1 run`` does.
 
     Raises

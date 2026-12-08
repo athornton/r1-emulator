@@ -1,14 +1,18 @@
 """The ``r1`` command line."""
 
 import threading
+import time
+import webbrowser
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
-from r1_emulator import cli
+from r1_emulator import cli, tapefile
 from r1_emulator.cli import TapeMount, main
 from r1_emulator.cpu import Halt
+from r1_emulator.panel.runner import POWER_ON_SECONDS, QueueFull, Runner
+from r1_emulator.panel.state import parse_action
 
 PROGRAMS = Path(__file__).parent.parent / "programs"
 
@@ -142,9 +146,7 @@ def test_panel_tls_needs_both(flag: str) -> None:
 def test_panel_access_key_in_url(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(
-        "r1_emulator.cli.webbrowser.open", lambda *_: pytest.fail("opened")
-    )
+    monkeypatch.setattr("webbrowser.open", lambda *_: pytest.fail("opened"))
     seen: list[str | None] = []
     real = cli.panel
 
@@ -161,20 +163,142 @@ def test_panel_access_key_in_url(
     assert f"/?key={key}" in capsys.readouterr().out
 
 
-def test_panel_saves_mag_tape_on_exit(tmp_path: Path) -> None:
+class _Panel:
+    """``cli.panel`` running on a thread, with its runner captured."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> None:
+        self.stop = threading.Event()
+        self.runners: list[Runner] = []
+        self.status: list[int] = []
+        real = cli.build_panel
+
+        def spy(*a: Any, **k: Any) -> Any:
+            built = real(*a, **k)
+            self.runners.append(built[0])
+            return built
+
+        monkeypatch.setattr(cli, "build_panel", spy)
+        self.thread = threading.Thread(
+            target=lambda: self.status.append(
+                cli.panel(None, open_browser=False, stop=self.stop, **kwargs)
+            )
+        )
+        self.thread.start()
+        self.runner = self._wait(lambda: self.runners)[0]
+
+    @staticmethod
+    def _wait(condition: Any) -> Any:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if result := condition():
+                return result
+            time.sleep(0.01)
+        raise AssertionError("timed out")
+
+    def wait_for(self, condition: Any) -> None:
+        self._wait(condition)
+
+    def finish(self) -> None:
+        self.stop.set()
+        self.thread.join(15)
+        assert not self.thread.is_alive()
+        assert self.status == [0]
+        assert not self.runner.is_alive()
+
+
+def test_panel_saves_mag_tape_on_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tape = tmp_path / "t.r1tape"
     ro = tmp_path / "ro.r1tape"
-    stop = threading.Event()
-    stop.set()
+    panel = _Panel(
+        monkeypatch,
+        mag_tapes=[TapeMount(2, tape, False), TapeMount(3, ro, True)],
+    )
+    panel.finish()
+    assert tape.exists()
+    assert not ro.exists()
+
+
+def test_panel_stops_a_running_machine_and_saves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Power on and press LOAD with an empty reader: the order waits."""
+    tape = tmp_path / "t.r1tape"
+    panel = _Panel(monkeypatch, mag_tapes=[TapeMount(2, tape, False)])
+    runner = panel.runner
+    runner.submit(parse_action({"type": "power"}))
+    panel.wait_for(lambda: runner.state.power)
+    time.sleep(POWER_ON_SECONDS + 0.5)  # the lamp sequence
+    runner.submit(parse_action({"type": "load"}))
+    panel.wait_for(lambda: runner.machine.halt is Halt.READER_WAIT)
+    runner.machine.mag_tapes[2].items.extend(tapefile.parse("M 77\n").items)
+    panel.finish()
+    assert tapefile.load(tape).items == runner.machine.mag_tapes[2].items
+    assert tapefile.load(tape).items
+
+
+def test_panel_ctrl_c_saves_and_exits_zero(tmp_path: Path) -> None:
+    class Interrupted(threading.Event):
+        @override
+        def wait(self, timeout: float | None = None) -> bool:
+            raise KeyboardInterrupt
+
+    tape = tmp_path / "t.r1tape"
     status = cli.panel(
         None,
-        mag_tapes=[TapeMount(2, tape, False), TapeMount(3, ro, True)],
+        mag_tapes=[TapeMount(2, tape, False)],
         open_browser=False,
-        stop=stop,
+        stop=Interrupted(),
     )
     assert status == 0
     assert tape.exists()
-    assert not ro.exists()
+    assert not [t for t in threading.enumerate() if t.name.startswith("r1-")]
+
+
+def test_panel_ctrl_c_while_opening_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def blocked(_url: str) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(webbrowser, "open", blocked)
+    tape = tmp_path / "t.r1tape"
+    assert cli.panel(None, mag_tapes=[TapeMount(2, tape, False)]) == 0
+    assert tape.exists()
+
+
+def test_panel_browser_failure_is_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(_url: str) -> bool:
+        raise RuntimeError("no browser")
+
+    monkeypatch.setattr(webbrowser, "open", broken)
+    stop = threading.Event()
+    stop.set()
+    assert cli.panel(None, stop=stop) == 0
+
+
+@pytest.mark.parametrize("text", ["", "# nothing\n", "99999 = bad\n"])
+def test_panel_bad_listing_is_an_error(
+    text: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    listing = tmp_path / "bad.oct"
+    listing.write_text(text)
+    assert cli.panel(str(listing), open_browser=False) == 1
+    assert "r1 panel" in capsys.readouterr().err
+
+
+def test_panel_tape_too_big_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(self: Runner, frames: list[int]) -> None:
+        raise QueueFull("too much tape waiting in the reader")
+
+    monkeypatch.setattr(Runner, "place_tape", full)
+    assert cli.panel(str(PROGRAMS / "tree.oct"), open_browser=False) == 1
+    assert "too much tape" in capsys.readouterr().err
 
 
 def test_panel_file_placed_not_loaded() -> None:

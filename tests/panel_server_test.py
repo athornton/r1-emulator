@@ -466,7 +466,7 @@ def test_unexpected_error_logged(
     def boom(text: str) -> list[int]:
         raise RuntimeError("kaboom")
 
-    monkeypatch.setattr(server_module, "_tape_from_listing", boom)
+    monkeypatch.setattr(server_module, "tape_from_listing", boom)
     c, r = site.events(ALICE)
     read_event(r)
     with pytest.raises(http.client.HTTPException):

@@ -15,8 +15,8 @@ from . import asm, isa, octfile, tapefile
 from .cpu import Machine
 from .devices import MagTape, self_loading_tape
 from .era import Era
-from .panel.runner import Runner
-from .panel.server import PanelServer, serve
+from .panel.runner import QueueFull, Runner
+from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
 from .word import to_octal
 
@@ -240,7 +240,7 @@ def build_panel(
     _mount_tapes(m, mag_tapes or [])
     runner = Runner(m, PanelState())
     if path is not None:
-        runner.place_tape(_listing_tape(octfile.load(path)))
+        runner.place_tape(tape_from_listing(Path(path).read_text()))
     server = serve(
         runner,
         *listen,
@@ -292,26 +292,31 @@ def panel(
             keyfile=keyfile,
             access_key=access_key,
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, QueueFull) as exc:
         print(f"r1 panel: {exc}", file=sys.stderr)
         return 1
     server_thread = threading.Thread(
         target=server.serve_forever, name="r1-panel-server", daemon=True
     )
-    print(f"R1 front panel at {server.url}", flush=True)
-    runner.start()
-    server_thread.start()
-    if open_browser:
-        webbrowser.open(server.url)
     try:
-        with contextlib.suppress(KeyboardInterrupt):
-            stop.wait()
+        print(f"R1 front panel at {server.url}", flush=True)
+        runner.start()
+        server_thread.start()
+        if open_browser:
+            with contextlib.suppress(Exception):
+                webbrowser.open(server.url)
+        stop.wait()
+    except KeyboardInterrupt:
+        pass
     finally:
-        server.shutdown()
+        if server_thread.is_alive():
+            server.shutdown()
         server.server_close()
-        runner.stop()
-        runner.join()
-        server_thread.join()
+        if runner.is_alive():
+            runner.stop()
+            runner.join()
+        if server_thread.is_alive():
+            server_thread.join()
         _save_tapes(runner.machine, mounts)
     return 0
 
