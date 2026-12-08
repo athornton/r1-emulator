@@ -144,6 +144,14 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    (11–17). The tag trap (trap point 2) tests the ATR, i.e. the tag of the
    word just fetched as operand. BMO IX-7; the 11/15/64 TAG TEST
    (`programs/tag-test-1964.oct`) runs clean only with this.
+    **Console trap switch** (BMO XII-7/8): down transfers at once (the
+   default); neutral halts (`Halt.TRAP_HALT`) with the trapping light and
+   trap light 1-4 on until the TRAP button. Control flow at each trap point
+   is unchanged by the halt (an arithmetic tag trap still abandons the
+   order). Switch up behaves like neutral, **INFERRED**. Continue up halts
+   on HTR as neutral does and rings a bell (**INFERRED**). RESET turns off
+   all control flip-flops and halts; CONTINUE afterwards resumes at CC
+   (**INFERRED**).
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and

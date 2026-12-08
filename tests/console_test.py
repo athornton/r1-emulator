@@ -1,9 +1,12 @@
-"""Console toggles that force the SL, IL, ML and TL lights (BMO IX-6, XII-3)."""
+"""Console toggles, continue and trap switches, RESET (BMO IX-6, XII)."""
+
+import pytest
 
 from r1_emulator.cpu import (
     IL,
     ML,
     ML_REPEAT,
+    ML_TRAP,
     SL,
     TL,
     Halt,
@@ -71,3 +74,114 @@ def test_all_neutral_is_unchanged() -> None:
     m = Machine()
     m.set_lights(IL, 0o12345)
     assert m.lights(IL) == 0o12345
+
+
+def _halt(m: Machine) -> Halt:
+    return m.halt  # defeats mypy's narrowing across method calls
+
+
+def _field(m: Machine, name: str) -> object:
+    return vars(m)[name]
+
+
+def _htr_machine(continue_switch: Switch) -> Machine:
+    m = Machine(continue_switch=continue_switch)
+    m.load_words(0o100, [from_octal(HALT)])
+    m.start(0o100)
+    return m
+
+
+def test_continue_up_halts_and_rings() -> None:
+    up = _htr_machine(Switch.UP)
+    assert up.run() is Halt.HTR
+    assert up.bell == 1
+    neutral = _htr_machine(Switch.NEUTRAL)
+    assert neutral.run() is Halt.HTR
+    assert neutral.bell == 0
+    down = _htr_machine(Switch.DOWN)
+    assert down.run() is not Halt.HTR
+    assert down.bell == 0
+
+
+def _trap_machine(point: int, trap_switch: Switch) -> Machine:
+    """Build a program that traps at the given BMO XII-8 trap point.
+
+    The trap target (11 for a control tag 1, 15 for an arithmetic tag 1,
+    14 for the status trap) holds a halt.
+    """
+    m = Machine(trap_switch=trap_switch)
+    order = from_octal("01 21700 00 0000 00200")  # CLA 200
+    m.mem[0o200] = 5
+    if point == 1:
+        m.load_words(0o100, [order], [1])  # control tag on I
+        m.set_lights(TL, light(4))
+    elif point == 2:
+        m.tags[0o200] = 1  # arithmetic tag on S
+        m.load_words(0o100, [order])
+        m.set_lights(TL, light(1))
+    elif point == 3:
+        m.load_words(0o100, [order], [1])
+        m.set_lights(TL, light(7))
+    else:
+        m.load_words(0o100, [order])
+        m.set_lights(TL, light(10))  # U positive
+    target = {1: 0o11, 2: 0o15, 3: 0o11, 4: 0o14}[point]
+    m.mem[target] = from_octal(HALT)
+    m.turn_on(ML, ML_TRAP)
+    m.start(0o100)
+    return m
+
+
+@pytest.mark.parametrize("point", [1, 2, 3, 4])
+@pytest.mark.parametrize("switch", [Switch.NEUTRAL, Switch.UP])
+def test_trap_switch_halts_with_trap_point(point: int, switch: Switch) -> None:
+    # UP behaving like NEUTRAL is INFERRED.
+    down = _trap_machine(point, Switch.DOWN)
+    assert down.run() is Halt.HTR
+    assert down.trap_point == 0
+
+    m = _trap_machine(point, switch)
+    assert m.run() is Halt.TRAP_HALT
+    assert m.trap_point == point
+    m.press_trap()
+    assert _halt(m) is Halt.RUNNING
+    assert m.trap_point == 0
+    assert m.run() is Halt.HTR
+    assert (m.cc, m.u, m.i) == (down.cc, down.u, down.i)
+    assert m.mem == down.mem
+
+
+def test_press_trap_when_not_trap_halted_does_nothing() -> None:
+    m = _htr_machine(Switch.NEUTRAL)
+    m.run()
+    m.press_trap()
+    assert m.halt is Halt.HTR
+
+
+def test_reset_stops_and_clears_control_state() -> None:
+    m = _trap_machine(1, Switch.NEUTRAL)
+    m.run()
+    assert m._pending_trap is not None
+    m.__dict__.update(repeat_active=True, _next_from_u=True)
+    m.mem[0o300] = 7
+    m.a[2] = 9
+    cc = m.cc
+    m.reset()
+    assert m.halt is Halt.HTR
+    assert _field(m, "_pending_trap") is None
+    assert not _field(m, "repeat_active")
+    assert not _field(m, "_next_from_u")
+    assert m.trap_point == 0
+    assert (m.cc, m.mem[0o300], m.a[2]) == (cc, 7, 9)
+    m.press_continue()
+    assert _halt(m) is Halt.RUNNING
+
+
+def test_reset_forgets_pending_halt_and_transfer() -> None:
+    m = _htr_machine(Switch.NEUTRAL)
+    m.run()
+    assert m._pending_target is not None
+    m.reset()
+    assert _field(m, "_pending_target") is None
+    m.press_continue()
+    assert _halt(m) is Halt.RUNNING

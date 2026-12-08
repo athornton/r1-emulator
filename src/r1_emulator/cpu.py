@@ -135,6 +135,12 @@ class Machine:
     halt_detail: str = ""
     repeat_active: bool = False
     continue_switch: Switch = Switch.NEUTRAL  # DOWN ignores HTR halts
+    # Trap switch (BMO XII-7): DOWN transfers at once; NEUTRAL halts with
+    # the trapping light and one trap light on until `press_trap`.  UP
+    # behaves like NEUTRAL (INFERRED: no source describes it).
+    trap_switch: Switch = Switch.DOWN
+    trap_point: int = 0  # 0 none, else the trap light 1-4 (BMO XII-8)
+    bell: int = 0  # rings so far (continue switch up); the page plays it
     # Console toggles force light bits on or off (BMO IX-6, XII-3); masks
     # for SL IL ML TL, zero while every toggle is neutral.
     forced_on: list[int] = field(default_factory=lambda: [0] * 4)
@@ -379,6 +385,28 @@ class Machine:
         with contextlib.suppress(_AbortError):
             self._aux_and_after()
 
+    def press_trap(self) -> None:
+        """Press the console TRAP button (BMO XII-7).
+
+        After a trap halt this lets calculation proceed: the pending trap
+        transfer is taken at the next fetch.  Does nothing otherwise.
+        """
+        if self.halt is Halt.TRAP_HALT:
+            self.halt = Halt.RUNNING
+            self.trap_point = 0
+
+    def reset(self) -> None:
+        """Press the console RESET switch (BMO XII-5): turn off all control
+        flip-flops and stop.  Registers, lights and memory are untouched.
+        Pressing CONTINUE afterwards resumes at CC (INFERRED).
+        """
+        self._pending_target = None
+        self._pending_trap = None
+        self.repeat_active = False
+        self._next_from_u = False
+        self.trap_point = 0
+        self.halt = Halt.HTR
+
     def run(self, max_steps: int = 1_000_000) -> Halt:
         """Run until the machine halts.  Use start(), press_continue() or
         load_paper_tape() to set it running first.
@@ -423,7 +451,7 @@ class Machine:
                 self.trace.append(f"{addr:05o}  {isa.disassemble(self.i)}")
             # Trap point 1: control tag after fetching I (TL 4-6).
             if self.ctr and self._trap_enabled(light(3 + self.ctr)):
-                self._trap(0o10 + self.ctr)
+                self._trap(0o10 + self.ctr, 1)
                 return
         try:
             self._execute()
@@ -442,7 +470,7 @@ class Machine:
         # 11/15/64 TAG TEST depends on this.
         tag = self.atr
         if tag and self._trap_enabled(light(tag)):
-            self._trap(0o14 + tag)
+            self._trap(0o14 + tag, 2)
             raise _AbortError
         self._opn(f)
         if self.halt is not Halt.RUNNING:
@@ -459,9 +487,9 @@ class Machine:
         self._aux(f)
         # Trap points 3 and 4: after AUX (TL 7-13).
         if self.ctr and self._trap_enabled(light(6 + self.ctr)):
-            self._trap(0o10 + self.ctr)
+            self._trap(0o10 + self.ctr, 3)
         elif self._status_trap():
-            self._trap(0o14)
+            self._trap(0o14, 4)
         if self._repeat_exit:
             self.turn_off(ML, ML_REPEAT)
             self.repeat_active = False
@@ -483,9 +511,12 @@ class Machine:
             or (tl & light(13) and self.light_on(IL, IL_EOV))
         )
 
-    def _trap(self, address: int) -> None:
+    def _trap(self, address: int, point: int) -> None:
         self.turn_off(ML, ML_TRAP)
         self._pending_trap = address
+        if self.trap_switch is not Switch.DOWN:
+            self.halt = Halt.TRAP_HALT
+            self.trap_point = point
 
     def _hang(self, why: str) -> NoReturn:
         self.halt = Halt.HANG
@@ -706,6 +737,8 @@ class Machine:
             if self.continue_switch is Switch.DOWN:
                 self.set_cc(self.m)
             else:
+                if self.continue_switch is Switch.UP:
+                    self.bell += 1  # INFERRED: the bell rings on the halt
                 self._pending_target = self.m
                 self.halt = Halt.HTR
         elif kind == 1:
