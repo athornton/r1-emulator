@@ -974,25 +974,66 @@ def test_crank_inert_when_primed_switch_up() -> None:
     assert runner._crank_owed == 0
 
 
+def test_crank_drops_notches_when_every_switch_goes_down_mid_press() -> None:
+    # A press running on with every field switch down never reaches a stop,
+    # so notches owed (or sent meanwhile) must not wait for the next one.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    act(runner, type="crank", notches=5)
+    runner.pump(1)
+    assert halt_of(m) is Halt.RUNNING
+    act(runner, type="field_switch", field="AUX", pos="down")
+    runner.pump(200)
+    assert runner._crank_owed == 0
+    assert not runner._cranking
+    act(runner, type="crank", notches=60)
+    runner.pump(5)
+    assert runner._crank_owed == 0
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    runner.pump(50)
+    assert halt_of(m) is Halt.FIELD_STOP
+    steps = m.steps
+    runner.pump(3000)
+    assert m.steps == steps
+    assert runner._crank_owed == 0
+
+
+def _all_neutral(runner: Runner) -> None:
+    for f in Field:
+        act(runner, type="field_switch", field=f.name, pos="neutral")
+
+
 def test_crank_cleared_by_reset() -> None:
+    # With every switch neutral the machine would step FETCH after RESET,
+    # so only the explicit clear stops the owed notches doing so.
     runner, m, _ = make()
     _at_aux(runner, m)
     act(runner, type="crank", notches=30)
+    _all_neutral(runner)
     act(runner, type="reset")
+    steps = m.steps
     runner.pump(500)
     assert runner._crank_owed == 0
+    assert m.steps == steps
     assert halt_of(m) is Halt.HTR
 
 
 def test_crank_cleared_by_power_off() -> None:
+    # Not isolable: power off makes the crank inert and _settle_crank drops
+    # the notches anyway. Check they do not come back with the power.
     runner, m, _ = make()
     _at_aux(runner, m)
     act(runner, type="crank", notches=30)
     runner.pump(2)
+    _all_neutral(runner)
     act(runner, type="power")
     runner.pump(2)
     assert runner._crank_owed == 0
     assert not runner.state.power
+    act(runner, type="power")
+    runner.pump(500)
+    assert runner._crank_owed == 0
+    assert not runner._cranking
 
 
 def test_state_encodes_each_change_once() -> None:

@@ -195,18 +195,7 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    whose switch is up or neutral, as "fully automatic execution once the
    cycle has been entered" suggests; a stop the executed field makes
    itself (HTR, trap, reader wait) stands, and from a trap halt or an
-   emulator stop the button executes its field alone. **INFERRED** (crank): the
-   panel's crank, after the "grind crank" fitted to the console so that one
-   revolution cycled through sixty instructions (Thornton, *A Brief History
-   of the Rice Computer*, "Other Peculiarities", note 58, Martin Graham
-   interview 2/19/94; The New Hacker's Dictionary, "grind crank", note 57),
-   turns each notch as one press of the primed field's button, under the
-   button's rule, 60 notches to a turn. With one field's switch neutral and
-   the rest down a notch is one order; with every switch neutral, one field.
-   No source says whether the cam stepped orders or fields. A press that
-   carries on is run to its next stop before the next notch is turned; the
-   notches owed (at most 60) are dropped when the machine stops anywhere
-   else (HTR, trap, reader wait, emulator stop), on RESET and on power-off. After AUX, SETU is primed if repeat mode carries on
+   emulator stop the button executes its field alone. After AUX, SETU is primed if repeat mode carries on
    (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
    executes it. LOAD PAPER TAPE primes OPN ("an execution sequence is
    started in OPN", BMO XII-5) and, like CONTINUE and placing tape, carries
@@ -224,6 +213,20 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    neither the field buttons nor a whole-order step do anything: only
    CONTINUE completes the order (BMO XII-7, "the normal cycle is
    re-entered when the continue button is pressed").
+
+   **INFERRED** (crank): the panel's crank, after the "grind crank" fitted
+   to the console so that one revolution cycled through sixty instructions
+   (Thornton, *A Brief History of the Rice Computer*, "Other
+   Peculiarities", note 58, Martin Graham interview 2/19/94; The New
+   Hacker's Dictionary, "grind crank", note 57), turns each notch as one
+   press of the primed field's button, under the button's rule, 60 notches
+   to a turn. With one field's switch neutral and the rest down a notch is
+   one order; with every switch neutral, one field. No source says whether
+   the cam stepped orders or fields. A press that carries on is run to its
+   next stop before the next notch is turned; the notches owed (at most
+   60) are dropped when the machine stops anywhere else (HTR, trap, reader
+   wait, emulator stop), when every field switch is down and nothing can
+   stop it, on RESET and on power-off.
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and

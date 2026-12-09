@@ -378,7 +378,12 @@ class Runner(threading.Thread):
         go on (an HTR, a trap halt, a reader wait, an emulator stop, or a
         field whose switch is not neutral).
         """
-        if self.machine.halt is Halt.RUNNING:
+        m = self.machine
+        if m.halt is Halt.RUNNING:
+            if all(sw is Switch.DOWN for sw in m.field_switches):
+                # The press runs freely and will never reach a field stop.
+                self._crank_owed = 0
+                self._cranking = False
             return
         if not self._crank_can_press():
             self._crank_owed = 0

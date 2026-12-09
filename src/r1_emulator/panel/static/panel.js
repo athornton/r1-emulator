@@ -247,6 +247,13 @@
     // Drag round the knob: one notch for each 6 degrees, either way.
     let last = null;
     let carry = 0;
+    // Near the centre the angle swings wildly: ignore moves there.
+    const nearCentre = (ev) => {
+      const r = crank.getBoundingClientRect();
+      return Math.hypot(ev.clientX - (r.left + r.width / 2),
+                        ev.clientY - (r.top + r.height / 2))
+        < 0.25 * Math.min(r.width, r.height) / 2;
+    };
     const angleOf = (ev) => {
       const r = crank.getBoundingClientRect();
       return Math.atan2(ev.clientY - (r.top + r.height / 2),
@@ -263,7 +270,15 @@
     });
     crank.addEventListener("pointermove", (ev) => {
       if (last === null) return;
+      if (nearCentre(ev)) {
+        last = undefined;  // take a fresh reference on leaving the centre
+        return;
+      }
       const now = angleOf(ev);
+      if (last === undefined) {
+        last = now;
+        return;
+      }
       let step = now - last;
       if (step > 180) step -= 360;
       if (step < -180) step += 360;
@@ -279,6 +294,7 @@
     crank.addEventListener("pointerup", letGo);
     crank.addEventListener("pointercancel", letGo);
     crank.addEventListener("wheel", (ev) => {
+      if (!operator) return;
       ev.preventDefault();
       if (ev.deltaY) crankTurn(Math.sign(ev.deltaY), 1);
     }, { passive: false });
@@ -288,7 +304,7 @@
     };
     crank.addEventListener("keydown", (ev) => {
       const k = KEY_NOTCHES[ev.key];
-      if (!k || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (!operator || !k || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       ev.preventDefault();
       crankTurn(Math.sign(k), Math.abs(k));
     });

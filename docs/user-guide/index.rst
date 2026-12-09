@@ -71,7 +71,7 @@ Raising one, or leaving it neutral, stops the cycle when that field is primed.
 Raising a switch and then lowering it to neutral primes its field, which is how BMO starts a program by hand.
 With a field's switch neutral its push button executes the primed field; depressing the switch does too.
 Either way the cycle then carries on through the fields whose switches are down and stops at the next primed field whose switch is up or neutral, so with only AUX neutral each press of AUX runs one order, and with every switch neutral each press steps one field.
-The crank turns the primed field's button for you: each notch is one press, and a full turn is 60 notches.
+The crank presses the primed field's button for you: each notch is one press, and a full turn is 60 notches.
 Leave one field's switch neutral and the rest down, and a turn runs 60 orders; turn it fast to get near the code of interest, then slowly to step.
 It does nothing while the machine runs, with the power off, or when the primed field's switch is not neutral.
 Turn it by dragging round the knob, with the mouse wheel, or with the arrow keys (Page Up and Page Down turn it ten notches) when it has focus.
