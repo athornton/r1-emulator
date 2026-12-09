@@ -9,6 +9,8 @@ exclude_patterns = [
 
 # Adam Thornton's history of the machine, copied as published (history/).
 html_extra_path = [*globals().get("html_extra_path", []), "history"]
+# Copied in as-is, so linkcheck cannot see it as a document.
+linkcheck_ignore = [*globals().get("linkcheck_ignore", []), r"r1rpt/"]
 
 # This is not a Rubin Observatory project: replace documenteer's Rubin logo,
 # favicon, colours, "Rubin docs" link and lsst.io analytics.
