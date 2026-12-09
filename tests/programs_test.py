@@ -12,10 +12,19 @@ from pathlib import Path
 import pytest
 
 from r1_emulator import octfile
-from r1_emulator.cpu import P2, SL, SPECIAL_BASE, Halt, Machine, X, light
+from r1_emulator.cpu import (
+    P2,
+    SL,
+    SPECIAL_BASE,
+    Halt,
+    Machine,
+    Switch,
+    X,
+    light,
+)
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.era import Era
-from r1_emulator.word import bits
+from r1_emulator.word import bits, from_octal
 
 PROGRAMS = Path(__file__).parent.parent / "programs"
 
@@ -396,3 +405,45 @@ def test_adder_chain_word_30_fixed() -> None:
     m.run(200_000)
     assert m.halt is Halt.STEP_LIMIT
     assert not m.printer.lines
+
+
+# --- the dynamic memory test (3/12/65), assembled from its source ------------
+
+# INST1-INST3 of the listing, which the test loop runs from T4-T6.
+DYNAMIC_INST = [
+    "02 50401 00 0030 00000",
+    "02 20001 64 4022 00000",
+    "44 01010 00 4010 00001",
+]
+
+
+def test_dynamic_memory_fills_and_tests() -> None:
+    """Fill to 57777 with pseudo-random words, then loop for ever silently."""
+    m = run_boot("dynamic-memory", 300_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert m.b[1] == 0o57777  # RANLP stopped at the inked limit
+    assert [m.a[k] for k in (4, 5, 6)] == [from_octal(w) for w in DYNAMIC_INST]
+    assert m.mem[0o57777] != 0  # the last word filled
+    for _ in range(3):
+        m.halt = Halt.RUNNING
+        m.run(100_000)
+        assert m.halt is Halt.STEP_LIMIT
+        assert 0o30 <= m.cc <= 0o44  # in the test loop
+    assert not m.printer.lines
+    assert not m.typewriter
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Open question 22 in docs/isa.md: with SL1 on, line 46 "
+    "IF(NEG)SKP @57777 compares with an immediate that BMO VII-5 widens "
+    "to a negative number, so the first move wraps below 0 and overwrites "
+    "the T registers it runs from.",
+)
+def test_dynamic_memory_migrates() -> None:
+    m = boot("dynamic-memory")
+    m.set_toggle(SL, 1, Switch.UP)
+    m.run(400_000)
+    assert m.halt is Halt.STEP_LIMIT
+    assert [m.a[k] for k in (4, 5, 6)] == [from_octal(w) for w in DYNAMIC_INST]
+    assert m.cc > 0o7  # running from memory, not stuck in the T registers
