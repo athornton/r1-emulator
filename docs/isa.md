@@ -195,8 +195,8 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    whose switch is up or neutral, as "fully automatic execution once the
    cycle has been entered" suggests; a stop the executed field makes
    itself (HTR, trap, reader wait) stands, and from a trap halt or an
-   emulator stop the button executes its field alone. After AUX, SETU is primed if repeat mode carries on
-   (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
+   emulator stop the button executes its field alone. After AUX, SETU is
+   primed if repeat mode carries on (no fetch), otherwise FETCH. An HTR halts with AUX primed; CONTINUE
    executes it. LOAD PAPER TAPE primes OPN ("an execution sequence is
    started in OPN", BMO XII-5) and, like CONTINUE and placing tape, carries
    the order on to its end unless a field switch stops it. **INFERRED**:
@@ -226,7 +226,11 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    next stop before the next notch is turned; the notches owed (at most
    60) are dropped when the machine stops anywhere else (HTR, trap, reader
    wait, emulator stop), when every field switch is down and nothing can
-   stop it, on RESET and on power-off.
+   stop it, on RESET and on power-off. The crank was on the console by
+   1963: it is the knob on the centre panel in the portrait of Iliffe,
+   Graham, Salsburg and Kilpatrick at the console (Rice Digital
+   Collections, image wrc00504), before its "The Crank" Dymo label and
+   heart (ca. 1970, wrc04969).
 10. **DMR/DML** shift the 95-bit join of U's 48-bit mantissa (sign included)
    and R's 47-bit magnitude; vacated bits take U's original sign, and R's
    sign is set to U's new sign. So DML moves bits through U's sign and
