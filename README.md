@@ -54,6 +54,8 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 
 `scripts/fetch_sources.sh` downloads the scans into `sources/`.
 
+`docs/history/r1rpt/` is a copy of Adam Thornton's *A Brief History of the Rice Computer, 1959-1971*, published with the docs.
+
 ## Developing r1-emulator
 
 The best way to start contributing to r1-emulator is by cloning this repository, creating a virtual environment, and running the `make init` command:
