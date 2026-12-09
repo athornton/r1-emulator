@@ -46,8 +46,10 @@ the field switches; the user chose A. Recorded as INFERRED in
   but stopped at a field (an HTR, a trap halt, a reader wait, an emulator
   stop), or if the primed field's switch is not neutral. While the machine
   runs, or with the power off, the crank does nothing, as the buttons.
-- **Rate.** A notch takes effect when it arrives; the throttle does not
-  pace it (each is a hand operation). Turning faster gives more notches
+- **Rate.** A notch takes effect when it arrives. A press that carries on
+  through fields switched down runs as any run does (paced at real
+  speed), and the runner keeps later notches, at most 60, until the next
+  stop. Turning faster gives more notches
   per second; nothing else changes.
 - **Control.** A round black knob with an offset handle, beside the field
   buttons, under a Dymo-style "The Crank" label (raised white letters on
