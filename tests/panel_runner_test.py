@@ -894,6 +894,25 @@ def test_crank_waits_for_each_stop() -> None:
     assert runner._crank_owed == 0
 
 
+def test_crank_keeps_notches_that_arrive_while_running_on() -> None:
+    # A page sends notches over time: one arriving while a crank press
+    # carries on through the fields switched down must not be lost.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    steps = m.steps
+    act(runner, type="crank", notches=2)
+    runner.pump(1)
+    assert halt_of(m) is Halt.RUNNING
+    assert runner._crank_owed == 1
+    act(runner, type="crank", notches=3)
+    runner.pump(1)
+    assert runner._crank_owed == 4
+    runner.pump(2000)
+    assert m.steps == steps + 5
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    assert runner._crank_owed == 0
+
+
 def test_crank_owed_is_capped() -> None:
     runner, m, _ = make()
     _at_aux(runner, m)
