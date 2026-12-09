@@ -223,7 +223,7 @@ body {
 }
 .lamps.spread .grp { display: contents; }
 
-.fieldrow { justify-content: flex-start; align-items: flex-start; }
+.fieldrow { justify-content: flex-start; align-items: flex-start; flex-wrap: wrap; }
 /* Field control: two lamps per field (primed left, executing right), then
    the field's switch, push button and name beneath. */
 .fc {
@@ -253,6 +253,43 @@ body {
   font-size: max(7px, calc(var(--u) * .72)); letter-spacing: .04em;
 }
 .fieldrow .unit { width: calc(var(--u) * 5.5); }
+
+/* The Crank: a black knob with an offset handle, under Dymo tape. */
+.crank-unit {
+  display: flex; flex-direction: column; align-items: center;
+  gap: calc(var(--u) * .5); margin-left: auto;
+}
+.crank {
+  position: relative; width: calc(var(--u) * 5); height: calc(var(--u) * 5);
+  border-radius: 50%; cursor: grab; touch-action: none; user-select: none;
+  background: radial-gradient(circle at 38% 32%, #4a4a48, #141413 70%);
+  box-shadow: 0 2px 0 #000, 0 0 0 2px var(--enamel-edge), 0 4px 6px rgba(0, 0, 0, .45);
+  transform: rotate(calc(var(--turn, 0) * 1deg));
+}
+.crank:active { cursor: grabbing; }
+.crank:focus-visible { outline: 2px solid var(--engrave); outline-offset: 3px; }
+.crank .handle {
+  position: absolute; left: 50%; top: 9%; width: 18%; height: 18%;
+  margin-left: -9%; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #6a6a66, #1c1c1a);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .8), inset 0 0 0 1px #000;
+}
+.crank-label { display: flex; align-items: center; gap: calc(var(--u) * .4); }
+/* Dymo embossing tape: raised white capitals on glossy black. */
+.dymo {
+  display: inline-block; transform: rotate(-2.5deg);
+  padding: .15em .5em; border-radius: 2px;
+  background: linear-gradient(#2c2c2a, #090909 55%, #1b1b1a);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .18);
+  color: #fff; font: 700 max(8px, calc(var(--u) * .85)) var(--label-font);
+  letter-spacing: .12em; text-transform: uppercase; white-space: nowrap;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, .9), 0 1px 0 rgba(255, 255, 255, .35);
+}
+.heart {
+  width: calc(var(--u) * 1.1); height: calc(var(--u) * 1); min-width: 8px;
+  fill: #c9605f; transform: rotate(8deg);
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .35));
+}
 
 /* Right bay: U, I with CTR, CC and the typewriter carriage, on one grid
    so that CC sits under the address digits of U and I. */

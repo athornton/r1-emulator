@@ -70,3 +70,25 @@ def test_page_uses_only_known_actions() -> None:
 def test_static_files_in_package(name: str) -> None:
     assert (STATIC / name).is_file()
     assert (STATIC / name).read_text().strip()
+
+
+class _Crank(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.knobs: list[dict[str, str | None]] = []
+
+    @override
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        if any(name == "data-crank" for name, _ in attrs):
+            self.knobs.append(dict(attrs))
+
+
+def test_page_has_the_crank() -> None:
+    parser = _Crank()
+    parser.feed((STATIC / "index.html").read_text())
+    assert len(parser.knobs) == 1
+    assert "The Crank" in (parser.knobs[0].get("aria-label") or "")
+    assert "crank" in _js_action_types()
+    assert "CRANK_NOTCHES = 60" in (STATIC / "panel.js").read_text()

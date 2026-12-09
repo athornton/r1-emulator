@@ -74,6 +74,7 @@ Either way the cycle then carries on through the fields whose switches are down 
 The crank turns the primed field's button for you: each notch is one press, and a full turn is 60 notches.
 Leave one field's switch neutral and the rest down, and a turn runs 60 orders; turn it fast to get near the code of interest, then slowly to step.
 It does nothing while the machine runs, with the power off, or when the primed field's switch is not neutral.
+Turn it by dragging round the knob, with the mouse wheel, or with the arrow keys (Page Up and Page Down turn it ten notches) when it has focus.
 The continue switch is neutral to halt on HTR; up also rings a bell.
 The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
 
