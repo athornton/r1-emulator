@@ -129,6 +129,7 @@
     feed_tape: (t, ms) => ({ type: "feed_tape", held_ms: ms }),
   };
   const keyAction = (digit) => ({ type: "key", digit });
+  const crankAction = (notches) => ({ type: "crank", notches });
 
   // Actions go one at a time, so typed digits arrive in order.
   let queue = Promise.resolve();
@@ -212,6 +213,102 @@
       send(keyAction(Number(d.digit)));
     }
   });
+
+  // ---------------------------------------------------------- crank
+
+  // The hand crank: a cam on the stepping switch, 60 notches to the turn
+  // (Thornton, note 58). Notches gather here and go at most once a frame.
+  const CRANK_NOTCHES = 60;
+  const CRANK_DEGREES = 360 / CRANK_NOTCHES;
+  const crank = $("[data-crank]");
+  let crankOwed = 0;
+  let crankFrame = 0;
+  let crankAngle = 0;
+
+  function crankTurn(dir, notches) {
+    if (!operator || !notches) return;
+    crankAngle += dir * notches * CRANK_DEGREES;
+    crank.style.setProperty("--turn", crankAngle);
+    crank.setAttribute("aria-valuenow", String(((crankAngle % 360) + 360) % 360));
+    crankOwed += notches;
+    if (!crankFrame) {
+      crankFrame = requestAnimationFrame(() => {
+        crankFrame = 0;
+        while (crankOwed > 0) {
+          const n = Math.min(crankOwed, CRANK_NOTCHES);
+          crankOwed -= n;
+          send(crankAction(n));
+        }
+      });
+    }
+  }
+
+  if (crank) {
+    // Drag round the knob: one notch for each 6 degrees, either way.
+    let last = null;
+    let carry = 0;
+    // Near the centre the angle swings wildly: ignore moves there.
+    const nearCentre = (ev) => {
+      const r = crank.getBoundingClientRect();
+      return Math.hypot(ev.clientX - (r.left + r.width / 2),
+                        ev.clientY - (r.top + r.height / 2))
+        < 0.25 * Math.min(r.width, r.height) / 2;
+    };
+    const angleOf = (ev) => {
+      const r = crank.getBoundingClientRect();
+      return Math.atan2(ev.clientY - (r.top + r.height / 2),
+                        ev.clientX - (r.left + r.width / 2)) * 180 / Math.PI;
+    };
+    crank.addEventListener("pointerdown", (ev) => {
+      wakeAudio();
+      if (!operator || ev.button !== 0) return;
+      ev.preventDefault();
+      crank.setPointerCapture(ev.pointerId);
+      crank.focus();
+      last = angleOf(ev);
+      carry = 0;
+    });
+    crank.addEventListener("pointermove", (ev) => {
+      if (last === null) return;
+      if (nearCentre(ev)) {
+        last = undefined;  // take a fresh reference on leaving the centre
+        return;
+      }
+      const now = angleOf(ev);
+      if (last === undefined) {
+        last = now;
+        return;
+      }
+      let step = now - last;
+      if (step > 180) step -= 360;
+      if (step < -180) step += 360;
+      last = now;
+      carry += step;
+      const notches = Math.floor(Math.abs(carry) / CRANK_DEGREES);
+      if (!notches) return;
+      const dir = Math.sign(carry);
+      carry -= dir * notches * CRANK_DEGREES;
+      crankTurn(dir, notches);
+    });
+    const letGo = () => { last = null; };
+    crank.addEventListener("pointerup", letGo);
+    crank.addEventListener("pointercancel", letGo);
+    crank.addEventListener("wheel", (ev) => {
+      if (!operator) return;
+      ev.preventDefault();
+      if (ev.deltaY) crankTurn(Math.sign(ev.deltaY), 1);
+    }, { passive: false });
+    const KEY_NOTCHES = {
+      ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1,
+      PageUp: 10, PageDown: -10,
+    };
+    crank.addEventListener("keydown", (ev) => {
+      const k = KEY_NOTCHES[ev.key];
+      if (!operator || !k || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      ev.preventDefault();
+      crankTurn(Math.sign(k), Math.abs(k));
+    });
+  }
 
   // ---------------------------------------------------------- keyboard
 

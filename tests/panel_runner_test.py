@@ -473,6 +473,9 @@ def test_snapshot_shape_is_json() -> None:
         ({"type": "clear", "group": "MEMORY", "held_ms": 10}, "1000"),
         ({"type": "clear", "group": "Z", "held_ms": 10}, "group"),
         ({"type": "field_button", "field": "F9"}, "field"),
+        ({"type": "crank", "notches": 0}, "notches"),
+        ({"type": "crank", "notches": 61}, "notches"),
+        ({"type": "crank", "notches": "3"}, "notches"),
         ({"type": "keyboard", "reg": "B1"}, "reg"),
         ({"type": "key", "digit": 8}, "digit"),
         ({"type": "tear_punch", "to": "bin"}, "to"),
@@ -841,6 +844,196 @@ def test_field_button_inert_with_continue_light() -> None:
     runner.pump(2)
     assert m.continue_light
     assert halt_of(m) is Halt.HTR
+
+
+def _at_aux(runner: Runner, m: Machine) -> None:
+    # Only AUX neutral: each press runs one order.
+    power_up(runner)
+    m.load_words(0o10, [from_octal(LOOP)])
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    start_at(runner, 0o10)
+    run_to_stop(runner)
+    assert (m.halt, m.primed) == (Halt.FIELD_STOP, Field.AUX)
+
+
+def test_crank_turns_whole_orders() -> None:
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    steps = m.steps
+    act(runner, type="crank", notches=7)
+    runner.pump(500)
+    assert m.steps == steps + 7
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    assert runner._crank_owed == 0
+
+
+def test_crank_steps_fields_with_every_switch_neutral() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal(LOOP)])
+    m.b[0] = 0o10
+    for f in Field:
+        act(runner, type="field_switch", field=f.name, pos="neutral")
+    act(runner, type="reset")
+    runner.pump(1)
+    assert m.primed is Field.FETCH
+    act(runner, type="crank", notches=3)
+    runner.pump(50)
+    # FETCH -> SETU -> SETS -> OPN
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.OPN)
+
+
+def test_crank_waits_for_each_stop() -> None:
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    steps = m.steps
+    act(runner, type="crank", notches=30)
+    act(runner, type="crank", notches=30)
+    runner.pump(2000)
+    assert m.steps == steps + 60
+    assert runner._crank_owed == 0
+
+
+def test_crank_keeps_notches_that_arrive_while_running_on() -> None:
+    # A page sends notches over time: one arriving while a crank press
+    # carries on through the fields switched down must not be lost.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    steps = m.steps
+    act(runner, type="crank", notches=2)
+    runner.pump(1)
+    assert halt_of(m) is Halt.RUNNING
+    assert runner._crank_owed == 1
+    act(runner, type="crank", notches=3)
+    runner.pump(1)
+    assert runner._crank_owed == 4
+    runner.pump(2000)
+    assert m.steps == steps + 5
+    assert (halt_of(m), m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    assert runner._crank_owed == 0
+
+
+def test_crank_owed_is_capped() -> None:
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    steps = m.steps
+    for _ in range(3):
+        act(runner, type="crank", notches=60)
+    runner.pump(5000)
+    assert m.steps == steps + 60
+
+
+def test_crank_stops_at_htr() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(
+        0o10, [from_octal("01 01000 00 4000 00011"), from_octal(HALT)]
+    )
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    start_at(runner, 0o10)
+    run_to_stop(runner)
+    assert (m.halt, m.primed) == (Halt.FIELD_STOP, Field.AUX)
+    act(runner, type="crank", notches=10)
+    runner.pump(500)
+    assert halt_of(m) is Halt.HTR
+    assert runner._crank_owed == 0
+    steps = m.steps
+    runner.pump(100)
+    assert (halt_of(m), m.steps, runner._crank_owed) == (Halt.HTR, steps, 0)
+
+
+def test_crank_inert_while_running() -> None:
+    runner, m, _ = make()
+    power_up(runner)
+    m.load_words(0o10, [from_octal(LOOP)])
+    start_at(runner, 0o10)
+    runner.pump(2)
+    assert halt_of(m) is Halt.RUNNING
+    act(runner, type="crank", notches=5)
+    runner.pump(1)
+    assert runner._crank_owed == 0
+
+
+def test_crank_inert_with_power_off() -> None:
+    runner, _, _ = make()
+    act(runner, type="crank", notches=5)
+    runner.pump(2)
+    assert runner._crank_owed == 0
+    assert not runner.state.power
+
+
+def test_crank_inert_when_primed_switch_up() -> None:
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    act(runner, type="field_switch", field="AUX", pos="up")
+    runner.pump(1)
+    steps = m.steps
+    act(runner, type="crank", notches=3)
+    runner.pump(50)
+    assert m.steps == steps
+    assert runner._crank_owed == 0
+
+
+def test_crank_drops_notches_when_every_switch_goes_down_mid_press() -> None:
+    # A press running on with every field switch down never reaches a stop,
+    # so notches owed (or sent meanwhile) must not wait for the next one.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    act(runner, type="crank", notches=5)
+    runner.pump(1)
+    assert halt_of(m) is Halt.RUNNING
+    act(runner, type="field_switch", field="AUX", pos="down")
+    runner.pump(200)
+    assert runner._crank_owed == 0
+    assert not runner._cranking
+    act(runner, type="crank", notches=60)
+    runner.pump(5)
+    assert runner._crank_owed == 0
+    act(runner, type="field_switch", field="AUX", pos="neutral")
+    runner.pump(50)
+    assert halt_of(m) is Halt.FIELD_STOP
+    steps = m.steps
+    runner.pump(3000)
+    assert m.steps == steps
+    assert runner._crank_owed == 0
+
+
+def _all_neutral(runner: Runner) -> None:
+    for f in Field:
+        act(runner, type="field_switch", field=f.name, pos="neutral")
+
+
+def test_crank_cleared_by_reset() -> None:
+    # With every switch neutral the machine would step FETCH after RESET,
+    # so only the explicit clear stops the owed notches doing so.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    act(runner, type="crank", notches=30)
+    _all_neutral(runner)
+    act(runner, type="reset")
+    steps = m.steps
+    runner.pump(500)
+    assert runner._crank_owed == 0
+    assert m.steps == steps
+    assert halt_of(m) is Halt.HTR
+
+
+def test_crank_cleared_by_power_off() -> None:
+    # Not isolable: power off makes the crank inert and _settle_crank drops
+    # the notches anyway. Check they do not come back with the power.
+    runner, m, _ = make()
+    _at_aux(runner, m)
+    act(runner, type="crank", notches=30)
+    runner.pump(2)
+    _all_neutral(runner)
+    act(runner, type="power")
+    runner.pump(2)
+    assert runner._crank_owed == 0
+    assert not runner.state.power
+    act(runner, type="power")
+    runner.pump(500)
+    assert runner._crank_owed == 0
+    assert not runner._cranking
 
 
 def test_state_encodes_each_change_once() -> None:

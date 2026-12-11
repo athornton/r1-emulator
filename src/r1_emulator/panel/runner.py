@@ -26,6 +26,7 @@ from ..cpu import SPECIAL_BASE, Field, Halt, Machine, Switch
 from ..devices import FLEX_FEED
 from ..timing import timing_for
 from .state import (
+    CRANK_NOTCHES,
     LAMPS,
     LIGHT_REGISTERS,
     LIMIT_HEADROOM,
@@ -35,6 +36,7 @@ from .state import (
     Clear,
     ContinueButton,
     ContinueSwitch,
+    Crank,
     FeedTape,
     FieldButton,
     FieldSwitch,
@@ -216,6 +218,10 @@ class Runner(threading.Thread):
         self._powering_from: float | None = None
         self._next_frame = clock()
         self._was_running = False
+        # Crank notches not yet turned into button presses, and whether a
+        # crank press has left the machine running on to its next stop.
+        self._crank_owed = 0
+        self._cranking = False
         self._pace_start = 0.0
         self._owed = 0.0
         self._typed = len(machine.typewriter)
@@ -321,8 +327,10 @@ class Runner(threading.Thread):
             before = m.halt
             self._apply(self._actions.popleft())
             self._note_stop(before)
+        self._turn_crank()
         ahead = self._ahead() if st.real_speed and self._was_running else 0.0
         running = self._advance(ahead)
+        self._settle_crank()
         self._account(pace=running and st.real_speed)
         now = self._clock()
         if now >= self._next_frame:
@@ -333,6 +341,54 @@ class Runner(threading.Thread):
             if ahead > 0:
                 wait = min(wait, ahead)
             self._sleep(max(0.0, wait))
+
+    def _crank_can_press(self) -> bool:
+        """Whether a crank notch could press the primed field's button now:
+        the button's rule (BMO XII-6) with the power on, at a stop.
+        """
+        m = self.machine
+        return (
+            self.state.power
+            and self._powering_from is None
+            and self._stopped()
+            and m.field_switches[m.primed] is Switch.NEUTRAL
+            and not m.continue_light
+        )
+
+    def _turn_crank(self) -> None:
+        """Spend owed notches, one per stop the button could press.
+
+        INFERRED: a press can leave the machine running on through fields
+        switched down; the later passes run it to its next stop, where the
+        next notch is spent.
+        """
+        m = self.machine
+        while self._crank_owed and self._crank_can_press():
+            self._crank_owed -= 1
+            self._cranking = True
+            before = m.halt
+            self._press_field()
+            self._note_stop(before)
+            if m.halt is Halt.RUNNING:
+                return
+        self._settle_crank()
+
+    def _settle_crank(self) -> None:
+        """Drop owed notches once the machine stops where the crank cannot
+        go on (an HTR, a trap halt, a reader wait, an emulator stop, or a
+        field whose switch is not neutral).
+        """
+        m = self.machine
+        if m.halt is Halt.RUNNING:
+            if all(sw is Switch.DOWN for sw in m.field_switches):
+                # The press runs freely and will never reach a field stop.
+                self._crank_owed = 0
+                self._cranking = False
+            return
+        if not self._crank_can_press():
+            self._crank_owed = 0
+        if not self._crank_owed:
+            self._cranking = False
 
     def _advance(self, ahead: float) -> bool:
         """Finish powering on, keep pace, or run a batch; True if it ran."""
@@ -602,6 +658,9 @@ class Runner(threading.Thread):
                 # neutral, and executes the field if it is primed.
                 if m.primed is f and m.field_switches[f] is Switch.NEUTRAL:
                     self._press_field()
+            case Crank(n):
+                if self._crank_can_press() or self._cranking:
+                    self._crank_owed = min(CRANK_NOTCHES, self._crank_owed + n)
             case ContinueButton():
                 m.press_continue()
             case TrapButton():
@@ -612,6 +671,8 @@ class Runner(threading.Thread):
             case Reset():
                 m.reset()
                 st.note = ""
+                self._crank_owed = 0
+                self._cranking = False
                 self._was_running = False  # stopped: nothing left to pace
             case Load():
                 m.load_paper_tape()
@@ -691,6 +752,8 @@ class Runner(threading.Thread):
         st = self.state
         self._samples = []
         self._was_running = False
+        self._crank_owed = 0
+        self._cranking = False
         if st.power:
             st.power = False
             self._powering_from = None

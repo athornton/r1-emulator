@@ -17,6 +17,7 @@ from ..console import KEYBOARD_REGISTERS, REGISTERS, Typewriter
 from ..cpu import Field, Switch
 
 __all__ = [
+    "CRANK_NOTCHES",
     "HELD_MS_LIMIT",
     "LAMPS",
     "LIMIT_HEADROOM",
@@ -26,6 +27,7 @@ __all__ = [
     "Clear",
     "ContinueButton",
     "ContinueSwitch",
+    "Crank",
     "FeedTape",
     "FieldButton",
     "FieldSwitch",
@@ -119,6 +121,23 @@ class FieldButton:
     """Press a field's push button: execute it if primed (BMO XII-6)."""
 
     field: Field
+
+
+#: Notches in one turn of the crank.
+CRANK_NOTCHES = 60
+
+
+@dataclass(frozen=True)
+class Crank:
+    """Turn the crank ``notches`` notches, each a press of the primed
+    field's button.
+
+    INFERRED (docs/isa.md): the real console's crank and cam stepped the
+    machine, sixty instructions to a turn (Thornton, *A Brief History of
+    the Rice Computer*, "Other Peculiarities", note 58).
+    """
+
+    notches: int
 
 
 @dataclass(frozen=True)
@@ -237,6 +256,7 @@ Action = (
     | Toggle
     | FieldSwitch
     | FieldButton
+    | Crank
     | ContinueSwitch
     | ContinueButton
     | TrapSwitch
@@ -331,6 +351,8 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
         action = FieldSwitch(f.field(), f.pos())
     elif kind == "field_button":
         action = FieldButton(f.field())
+    elif kind == "crank":
+        action = Crank(f.integer("notches", 1, CRANK_NOTCHES))
     elif kind == "continue_switch":
         action = ContinueSwitch(f.pos())
     elif kind == "continue_button":
