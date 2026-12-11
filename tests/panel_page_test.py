@@ -101,7 +101,7 @@ def test_page_has_the_crank() -> None:
     assert "CRANK_NOTCHES = 60" in (STATIC / "panel.js").read_text()
 
 
-@pytest.mark.parametrize("name", MEMORIAM_PHOTOS[:3])
+@pytest.mark.parametrize("name", MEMORIAM_PHOTOS)
 def test_memoriam_photos_in_package(name: str) -> None:
     data = (STATIC / name).read_bytes()
     assert data[:3] == b"\xff\xd8\xff"  # JPEG
