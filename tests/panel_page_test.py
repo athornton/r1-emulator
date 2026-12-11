@@ -18,6 +18,13 @@ from r1_emulator.panel.state import LAMPS, Action, parse_action
 
 STATIC = importlib.resources.files("r1_emulator.panel") / "static"
 PAGE_FILES = ("index.html", "panel.css", "panel.js")
+MEMORIAM_PHOTOS = (
+    "cyprus-platter.jpg",
+    "cyprus-chassis.jpg",
+    "cyprus-chalkboard.jpg",
+    "cyprus.jpg",
+    "r1folksg.jpg",
+)
 
 
 class _LampGroups(HTMLParser):
@@ -92,3 +99,10 @@ def test_page_has_the_crank() -> None:
     assert "The Crank" in (parser.knobs[0].get("aria-label") or "")
     assert "crank" in _js_action_types()
     assert "CRANK_NOTCHES = 60" in (STATIC / "panel.js").read_text()
+
+
+@pytest.mark.parametrize("name", MEMORIAM_PHOTOS[:3])
+def test_memoriam_photos_in_package(name: str) -> None:
+    data = (STATIC / name).read_bytes()
+    assert data[:3] == b"\xff\xd8\xff"  # JPEG
+    assert len(data) > 20_000
