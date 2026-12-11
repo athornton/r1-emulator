@@ -1,15 +1,50 @@
-# DYNAMIC MEMORY TEST (source listing only)
+# DYNAMIC MEMORY TEST (assembled from its source listing)
 
 - Assembler source listing dated 3/12/65 19.43, PDF page 17, ORG 10.
   Remarks: "DYNAMIC MEMORY TEST," and "MIGRATE IF SL. 1 ON." Author not
   given.
 - **No octal is printed** for this program on pages 8-18 (the OCR of the
-  whole PDF finds its labels only on page 17), so there is no `.oct`
-  file. Assembling it by hand would mean guessing encodings (IMP, IDV,
-  CRR, ORU+2, raw 53405), so it is left as source.
+  whole PDF finds its labels only on page 17). Files:
+  `dynamic-memory.ap1`, the source below in AP1 form, and
+  `dynamic-memory.oct`, assembled from it by `r1 asm` rather than
+  transcribed. Every label lands on the address pencilled on the listing
+  (10, 11, 12, 21, 30, 31, 32, 40, 45, 62), which checks the reading.
 - PDF page 18 (handwritten, "Worst case for P, C1, ..., C6") is a separate
   note about check-bit patterns, probably for the TREE program; see the
   end of this file.
+
+## Readings
+
+- Line 37 prints `IF(NZF,MOV)TRA`. NZF is no Class 0 test; the last letter
+  is an E with a faint bottom bar, so it is read as NZE (non-zero), the
+  test beside ZER in the same group.
+- `53405` is written as raw octal. By the emulator's Class 5 decoding
+  (OP1 = 3, OP2 = 4, OP4 = 5) it loads R with (M) and stores the
+  complement back into M: `53405 B3` complements the word at (B3) in
+  place, keeping the original in R. Two in a row (at B3 and B3+1) suit a
+  "dynamic" test that disturbs neighbouring words.
+- The handwritten changes (below) are taken as inked: ZER and 57777 at
+  line 17 (22), d15 at line 27 (32), 57777 at line 43 (46). The pencilled
+  "pos ch..." above line 17 is not applied.
+
+## How to run
+
+Self-loading; the last word, at 63, is `TRA @10`. In the emulator:
+`uv run r1 run programs/dynamic-memory.oct --steps 2000000`, or
+`uv run r1 panel programs/dynamic-memory.oct`. It needs the 24K memory
+(the default superset, or `--era 1966` or later): it writes up to 57777.
+It prints nothing on a good machine.
+
+- RANLP (12-23) fills 62-57777 with pseudo-random words (multiply, shift
+  and divide on T5/T6/T7, seeded from FIV19). This takes about 240,000
+  orders.
+- Then INST1-INST3 are loaded into T4-T6 and the test loop (30-44) runs
+  for ever: it reads, shifts, adds and complements words in place
+  (`53405`) with the R, U and T registers.
+- **With SL1 on** ("migrate") it should move itself through memory, with a
+  copy loop running out of T4-T7 (INST1-INST4) and X = -4 stepping CC
+  back. As transcribed the first move computes a destination below 0 and
+  overwrites the T registers: see open question 22 in `docs/isa.md`.
 
 ## Source (page 17)
 
@@ -86,10 +121,13 @@ agree with the count.
 
 RANLP fills memory from FIV19 upward with pseudo-random words (multiply,
 shift and divide on T5/T6/T7) until B1 reaches the limit at line 17. It
-then loads four instructions INST1-INST4 into T4-T7 and runs a test loop
-from the T registers that reads, transforms and re-stores each location
-B1+B4. With SL1 on (`IF(SLN)SKP @40000`) the program moves ("migrates")
-itself: lines 45-53 recompute B3/B1 and jump to the copy.
+then loads instructions INST1-INST3 into T4-T6 and runs a test loop that
+reads, transforms and re-stores memory words. With SL1 on
+(`IF(SLN)SKP @40000`) the program is meant to move ("migrate") itself:
+lines 45-53 compute the destination in B3, set X = -4 and B1, load INST4
+into T7 and jump to T4, where INST1-INST4 copy TEST-LAST (30-56) word by
+word from B1+B4 to B3+B4, then enter the copy at B3+1. Running it
+confirms the first part; the migration fails as read (above).
 
 No operating notes for it are on pages 8-18. The typed descriptions on
 pages 13-16 do not name it. The "MAY 23 and MAR 26" description (page 15)

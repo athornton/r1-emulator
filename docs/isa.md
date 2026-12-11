@@ -316,6 +316,23 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    first eighteen show the digit position over the register; the nineteenth
    is lit once a read-in register is complete and the carriage has tabbed
    past it.
+22. **Open: the dynamic memory test's migration (3/12/65).** With SL1 off
+   the program (assembled from its source, `programs/dynamic-memory.ap1`)
+   fills memory up to 57777 with pseudo-random words and runs its test
+   loop for ever.
+   With SL1 on it should move itself and carry on ("MIGRATE IF SL. 1 ON"),
+   but as transcribed the first move goes wrong: line 46,
+   `IF(NEG)SKP @57777`, compares the new copy's top with an immediate
+   57777, which BMO VII-5 widens to a negative number (bits 7-39 = bit
+   40), so the test never skips. Line 47 then wraps the destination below
+   0, and the copy overwrites the T registers it is running from. The
+   57777 at 46 (and at 22) is written over in ink on the listing; the
+   typed address beneath is not legible, and an earlier bound below 40000
+   would have compared as intended. Taking only that one immediate as
+   positive does not mend the migration either, so the reading of lines
+   43-56 may be wrong too. The emulator is left as BMO describes it.
+   `tests/programs_test.py` has a strict xfail
+   (`test_dynamic_memory_migrates`) that records it.
 
 ## Differences in the 1961 programs
 

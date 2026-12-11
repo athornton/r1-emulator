@@ -1,0 +1,59 @@
+# AP1 source for the DYNAMIC MEMORY TEST, from the source listing
+# transcribed in dynamic-memory.md.  Assembler listing dated 3/12/65
+# 19.43, "Operating notes" (CHM 102726208), PDF page 17.  ORG 10.
+# Author not given.  No octal for it survives, so dynamic-memory.oct is
+# assembled from this file by `r1 asm` rather than transcribed.
+#
+# The handwritten changes on the listing are taken as written in ink:
+# line 17 (22) reads IF(ZER)SKP @57777, line 27 (32) @d15, line 43 (46)
+# @57777.  The pencilled "pos ch..." above line 17 is not applied (see
+# dynamic-memory.md).
+
+        ORG     10
+             REM         DYNAMIC MEMORY TEST,
+             REM         MIGRATE IF SL. 1 ON.
+        I    SB6         @STORE,U->T6
+             LT5         FIV19,I->B1
+RANLP   T5   IMP         T6,U->T6
+             LUL         @7
+             CRR         @d13,U->T7
+        |U|  IDV         @4
+        Z    CRR         @d18
+             ORU+2       CC,CC+1
+        T7   STO         @B1
+STORE        OCT         Z
+        B1   IF(ZER)SKP  @57777         ; ink over the typed condition and address
+             TSR         @RANLP,B1+1
+             LT4         INST1,I->B4
+        B4   SUB         @TEST,U->B4
+             LT5         INST2,U->B6
+             LT6         INST3
+TEST         STX         @3,I->B5
+        T7   SB2         @37777,U->B2
+LOOP    Z    LLS         @d15,R->T7     ; "d15" retouched by hand
+             ADD         @10,U->B3
+             IF(NNZ)JMP  @TEST,B2-1
+        B3   IF(PNZ)JMP  @LAST
+        T7   ADD         U,U->T7
+             IF(NZE,MOV)TRA @LOOP,U->R  ; prints as NZF: E with a faint bottom bar
+             53405       B3,CC+1
+             53405       B3+1
+        B2   IF(POS)TRA  @LOOP
+        B6   IF(SLN)SKP  @40000,U->B4
+             TSR         @TEST+1
+        B4   ADD         @B3,B5+1
+             IF(NEG)SKP  @57777,B3-1    ; address in ink
+        B3   SUB         @B4-1,U->B3
+             SLF         @37777
+             SB1         @TEST
+             SLN         @B3
+             STX         @77773,B1-1
+             LT7         INST4,CC+1
+INST4        LDR         B1+B4,CC+X
+LAST    B5   LDR         B1+B4,U->CC
+INST1   R    LDR->       B3+B4
+INST2   R    STO         B1+B4,B4-1
+INST3   B4   IF(ZER)TRA  @B3+1
+FIV19        OCT         000475434430110475
+             TRA         @10
+             END

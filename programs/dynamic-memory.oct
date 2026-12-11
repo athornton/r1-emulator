@@ -1,0 +1,53 @@
+# DYNAMIC MEMORY TEST.  Assembled 3/12/65 19.43 (listing, "Operating
+# notes", CHM 102726208, PDF page 17).  ORG 10.  Author not given.
+#
+# No octal for this program survives: this tape is assembled by `r1 asm`
+# from programs/dynamic-memory.ap1, the source transcribed from the
+# listing (see dynamic-memory.md for the readings and the handwritten
+# changes).  Addresses agree with those pencilled on the listing.
+#
+# Self-loading: the last word, at 63, is TRA @10 (start address 10).
+10  20 40006 06 4000 00021  ; I    SB6         @STORE,U->T6
+11  01 50450 71 0000 00062  ; LT5         FIV19,I->B1
+12  05 10220 06 0000 00006  ; RANLP   T5   IMP         T6,U->T6
+13  01 45020 00 4000 00007  ; LUL         @7
+14  01 45055 07 4000 00015  ; CRR         @d13,U->T7
+15  21 13300 00 4000 00004  ; |U|  IDV         @4
+16  00 45055 00 4000 00022  ; Z    CRR         @d18
+17  01 50012 20 0001 00000  ; ORU+2       CC,CC+1
+20  07 20001 00 4002 00000  ; T7   STO         @B1
+21  00 00000 00 0000 00000  ; STORE        OCT         Z
+22  41 02010 00 4000 57777  ; B1   IF(ZER)SKP  @57777
+23  01 40000 21 4000 00012  ; TSR         @RANLP,B1+1
+24  01 50440 74 0000 00057  ; LT4         INST1,I->B4
+25  44 10100 44 4000 00030  ; B4   SUB         @TEST,U->B4
+26  01 50450 46 0000 00060  ; LT5         INST2,U->B6
+27  01 50460 00 0000 00061  ; LT6         INST3
+30  01 43005 75 4000 00003  ; TEST         STX         @3,I->B5
+31  07 40002 42 4000 37777  ; T7   SB2         @37777,U->B2
+32  00 45062 17 4000 00017  ; LOOP    Z    LLS         @d15,R->T7
+33  01 10000 43 4000 00010  ; ADD         @10,U->B3
+34  01 07550 62 4000 00030  ; IF(NNZ)JMP  @TEST,B2-1
+35  43 07150 00 4000 00056  ; B3   IF(PNZ)JMP  @LAST
+36  07 10000 07 0000 00001  ; T7   ADD         U,U->T7
+37  01 01250 02 4000 00032  ; IF(NZE,MOV)TRA @LOOP,U->R
+40  01 53405 20 0010 00000  ; 53405       B3,CC+1
+41  01 53405 00 0010 00001  ; 53405       B3+1
+42  42 01110 00 4000 00032  ; B2   IF(POS)TRA  @LOOP
+43  46 02030 44 4000 40000  ; B6   IF(SLN)SKP  @40000,U->B4
+44  01 40000 00 4000 00031  ; TSR         @TEST+1
+45  44 10000 25 4010 00000  ; B4   ADD         @B3,B5+1
+46  01 02510 63 4000 57777  ; IF(NEG)SKP  @57777,B3-1
+47  43 10100 43 4020 77776  ; B3   SUB         @B4-1,U->B3
+50  01 42004 00 4000 37777  ; SLF         @37777
+51  01 40001 00 4000 00030  ; SB1         @TEST
+52  01 42000 00 4010 00000  ; SLN         @B3
+53  01 43005 61 4000 77773  ; STX         @77773,B1-1
+54  01 50470 20 0000 00055  ; LT7         INST4,CC+1
+55  01 50400 30 0022 00000  ; INST4        LDR         B1+B4,CC+X
+56  45 50400 40 0022 00000  ; LAST    B5   LDR         B1+B4,U->CC
+57  02 50401 00 0030 00000  ; INST1   R    LDR->       B3+B4
+60  02 20001 64 4022 00000  ; INST2   R    STO         B1+B4,B4-1
+61  44 01010 00 4010 00001  ; INST3   B4   IF(ZER)TRA  @B3+1
+62  00 04754 34 4301 10475  ; FIV19        OCT         000475434430110475
+63  01 01000 00 4000 00010  ; TRA         @10
