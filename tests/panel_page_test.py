@@ -126,3 +126,48 @@ def test_panel_defers_to_memoriam() -> None:
     js = (STATIC / "panel.js").read_text()
     assert "R1Memoriam.onSnapshot" in js
     assert js.count("R1Memoriam.isOpen()") >= 2  # document + crank keydown
+
+
+PEOPLE = (
+    "Joel Cyprus",
+    "Zevi Salsburg",
+    "John Kilpatrick",
+    "Larry Biedenharn",
+    "Martin Graham",
+    "Joe Bighorse",
+    "Ted Schutz",
+    "Phil Deck",
+    "Dwayne Chesnut",
+    "Sigsby Rusk",
+    "John Iliffe",
+    "Jodeit",
+    "Jo Kathryn Mann",
+    "Mary Shaw",
+)
+CHM = (
+    "https://softwarepreservation.computerhistory.org/"
+    "Rice_Computer_Project/Thornton/r1rpt_ToC.html"
+)
+
+
+def test_people_page_names_everyone() -> None:
+    html = (STATIC / "index.html").read_text()
+    assert [p for p in PEOPLE if p not in html] == []
+    assert 'id="cyprus-paragraph"' in html
+    assert "[Adam Thornton will write this paragraph.]" in html
+    assert CHM in html
+    assert 'id="memoriam-link"' in html
+    assert 'id="people"' in html
+    assert 'aria-modal="true"' in html
+
+
+def test_people_page_photos_exist() -> None:
+    # Joel's four photos are built from PHOTOS in memoriam.js; the group
+    # photo is in the page.
+    html = (STATIC / "index.html").read_text()
+    js = (STATIC / "memoriam.js").read_text()
+    used = set(re.findall(r'src="/static/([^"]+\.jpg)"', html))
+    used |= set(re.findall(r'file:\s*"([^"]+\.jpg)"', js))
+    assert used == set(MEMORIAM_PHOTOS)
+    assert "people-photos" in html
+    assert "people-photos" in js

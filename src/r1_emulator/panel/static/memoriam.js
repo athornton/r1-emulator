@@ -19,21 +19,25 @@
   const PHOTOS = [
     {
       file: "cyprus-platter.jpg",
+      caption: "1996, with a Bryant disc platter.",
       alt: "Joel Cyprus holding a huge disc platter from the R1's Bryant bulk memory, 1996",
       credit: `${ROOM} (wrc03596), CC BY 3.0`,
     },
     {
       file: "cyprus-chassis.jpg",
+      caption: "1996, beside an R1 logic chassis.",
       alt: "Joel Cyprus beside the R1, showing a rack of its disassembled Arithmetic Unit, 1996",
       credit: `${ROOM} (wrc05885), CC BY 3.0`,
     },
     {
       file: "cyprus-chalkboard.jpg",
+      caption: "1985, teaching.",
       alt: "Joel Cyprus in a dark suit, writing formulas on a blackboard, 1985",
       credit: `${ROOM} (wrc05897), CC BY 3.0`,
     },
     {
       file: "cyprus.jpg",
+      caption: "At work on the Arithmetic Unit, July 29, 1960.",
       alt: "Joel Cyprus lying on the floor between two banks of the R1's control section, wiring a rack",
       credit: "Photograph courtesy of Sigsby Rusk; scan courtesy of the " +
         "Woodson Research Center, Rice University (wrc05887).",
@@ -54,7 +58,8 @@
   const credit = document.getElementById("memoriam-credit");
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  let open = false;       // true from show until the fade starts
+  let open = false;       // true while the splash is up, before its fade
+  let peopleShown = false;
   let mode = null;        // "first" or "replay"
   let then = null;        // replay's callback
   let timer = null;
@@ -141,12 +146,71 @@
     }
   }
 
+  // Replay the splash, then call `after`. A splash already up or fading is
+  // dropped without calling its callback; the new one starts afresh.
   function replay(after) {
-    if (open) dismiss(0);
+    clearTimeout(timer);
+    then = null;
+    open = false;
+    fading = false;
+    splash.hidden = true;
     show("replay", after);
   }
 
-  const isOpen = () => open;
+  // The people page: the people overlay, scrolling inside itself.
+  const people = document.getElementById("people");
+  const closeBtn = document.getElementById("people-close");
+  const link = document.getElementById("memoriam-link");
+
+  const figure = (src, alt, caption, credit) => {
+    const fig = document.createElement("figure");
+    fig.className = "people-fig";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = alt;
+    img.loading = "lazy";
+    const cap = document.createElement("figcaption");
+    cap.textContent = credit ? `${caption} ${credit}` : caption;
+    fig.append(img, cap);
+    return fig;
+  };
+  document.getElementById("people-photos").append(
+    ...PHOTOS.map((p) => figure(`/static/${p.file}`, p.alt, p.caption, p.credit)),
+  );
+
+  function openPeople() {
+    peopleShown = true;
+    people.hidden = false;
+    people.scrollTop = 0;
+    closeBtn.focus();
+  }
+
+  function closePeople() {
+    if (!peopleShown) return;
+    peopleShown = false;
+    people.hidden = true;
+    link.focus();
+  }
+
+  closeBtn.addEventListener("click", closePeople);
+  link.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    replay(openPeople);
+  });
+
+  // Keep Tab inside the dialog: the machine is not to be reached from it.
+  people.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Tab") return;
+    const stops = [...people.querySelectorAll("a[href], button")];
+    const edge = ev.shiftKey ? stops[0] : stops[stops.length - 1];
+    if (document.activeElement === edge || !people.contains(document.activeElement)) {
+      ev.preventDefault();
+      (ev.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+    }
+  });
+
+  // True while any overlay is up, fading included: panel.js takes no keys.
+  const isOpen = () => open || fading || peopleShown;
 
   // A click anywhere on the page dismisses the splash, except on the power
   // unit, whose own click is the switch (the lamps then bring it down).
@@ -156,7 +220,10 @@
   }, true);
 
   document.addEventListener("keydown", (ev) => {
-    if (open && ev.key === "Escape") {
+    if (peopleShown && ev.key === "Escape") {
+      ev.preventDefault();
+      closePeople();
+    } else if (open && ev.key === "Escape") {
       ev.preventDefault();
       dismiss(FADE_MS / 2);
     }

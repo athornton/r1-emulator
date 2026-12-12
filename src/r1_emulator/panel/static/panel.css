@@ -535,7 +535,8 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
 /* ---------------------------------------------------------- dedication */
 
 /* The scrim dims the panel except the power unit's box (--hole, set by
-   memoriam.js) and takes no clicks; the card sits below that unit. */
+   memoriam.js); it takes clicks (to dismiss) except through that hole,
+   and the card sits below that unit. */
 .memoriam {
   position: fixed; inset: 0; z-index: 20;
   pointer-events: none;
@@ -575,3 +576,50 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
 @media (prefers-reduced-motion: reduce) {
   .memoriam.fading { transition: none; }
 }
+
+/* ---------------------------------------------------------- people page */
+
+.memoriam-foot { margin: 18px 0 0; text-align: center; }
+.memoriam-foot a {
+  color: var(--engrave); opacity: .6; font-size: 10px; letter-spacing: .12em;
+  text-transform: uppercase; text-decoration: none;
+}
+.memoriam-foot a:hover, .memoriam-foot a:focus-visible {
+  opacity: 1; text-decoration: underline;
+}
+
+/* A scrolling overlay of its own; it takes every click, so none reach the
+   panel, which keeps running underneath. */
+.people {
+  position: fixed; inset: 0; z-index: 30;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(14, 13, 11, .96);
+}
+.people[hidden] { display: none; }
+.people-page {
+  position: relative; max-width: 40rem; margin: 0 auto; padding: 56px 20px 64px;
+  color: var(--engrave); font: 400 17px/1.55 Georgia, "Times New Roman", serif;
+}
+.people-close { position: absolute; top: 14px; right: 16px; }
+.people-page h2 { margin: 0 0 22px; font-weight: 400; font-size: 26px; line-height: 1.25; }
+.people-page h3 {
+  margin: 34px 0 10px; font: 400 11px var(--label-font);
+  letter-spacing: .12em; text-transform: uppercase; opacity: .6;
+}
+.people-page p { margin: 0 0 14px; }
+.people-page .placeholder { opacity: .6; font-style: italic; }
+.people-page a { color: var(--engrave); }
+.people-photos { display: grid; gap: 26px; margin: 28px 0; }
+.people-fig { margin: 0; }
+.people-fig img {
+  display: block; max-width: 100%; max-height: 70vh; margin: 0 auto;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .6);
+}
+.people-fig figcaption {
+  margin-top: 8px; font: 400 13px/1.4 var(--label-font); opacity: .75;
+}
+.people-list { margin: 0; padding: 0; list-style: none; }
+.people-list li { margin: 0 0 12px; }
+.people-list b { font-weight: 700; }
+.people-page > .people-fig { margin: 30px 0 24px; }
+.people-more { margin-top: 24px; }
