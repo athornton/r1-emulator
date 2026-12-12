@@ -124,8 +124,8 @@ def test_splash_photos_exist() -> None:
 
 def test_panel_defers_to_memoriam() -> None:
     js = (STATIC / "panel.js").read_text()
-    assert "R1Memoriam.onSnapshot" in js
-    assert js.count("R1Memoriam.isOpen()") >= 2  # document + crank keydown
+    assert "R1Memoriam?.onSnapshot" in js
+    assert js.count("R1Memoriam?.isOpen()") >= 2  # document + crank keydown
 
 
 PEOPLE = (

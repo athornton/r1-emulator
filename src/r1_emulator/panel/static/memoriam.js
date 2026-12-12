@@ -25,7 +25,7 @@
     },
     {
       file: "cyprus-chassis.jpg",
-      caption: "1996, beside an R1 logic chassis.",
+      caption: "1996, beside a chassis from the R1\u2019s Arithmetic Unit.",
       alt: "Joel Cyprus beside the R1, showing a rack of its disassembled Arithmetic Unit, 1996",
       credit: `${ROOM} (wrc05885), CC BY 3.0`,
     },
@@ -38,7 +38,7 @@
     {
       file: "cyprus.jpg",
       caption: "At work on the Arithmetic Unit, July 29, 1960.",
-      alt: "Joel Cyprus lying on the floor between two banks of the R1's control section, wiring a rack",
+      alt: "Joel Cyprus lying on the machine-room floor, wiring an R1 rack",
       credit: "Photograph courtesy of Sigsby Rusk; scan courtesy of the " +
         "Woodson Research Center, Rice University (wrc05887).",
     },
@@ -56,6 +56,7 @@
   const splash = document.getElementById("memoriam");
   const photo = document.getElementById("memoriam-photo");
   const credit = document.getElementById("memoriam-credit");
+  photo.addEventListener("load", () => { if (open || fading) place(); });
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let open = false;       // true while the splash is up, before its fade
@@ -64,27 +65,41 @@
   let then = null;        // replay's callback
   let timer = null;
   let fading = false;
+  let lastShown = null;   // last photo shown, for when storage is unavailable
   let power = null;       // power at the previous snapshot
 
   const powerUnit = () =>
     document.querySelector('[data-press="power"]').closest(".unit");
 
   // Put the splash below the power unit, and dim everything but that unit.
+  // Scrolled out of view, the unit needs no protecting: centre the card, and
+  // leave no hole in the scrim.
   function place() {
     const r = powerUnit().getBoundingClientRect();
     const w = innerWidth, h = innerHeight;
+    const card = splash.querySelector(".memoriam-card") || splash.firstElementChild;
+    // Measure the card as it would stand at the top (its height is capped
+    // by how much room lies below it).
+    splash.style.setProperty("--top", `${GAP}px`);
+    const ch = card ? card.offsetHeight : 0;
     const l = Math.max(0, r.left), t = Math.max(0, r.top);
     const rt = Math.min(w, r.right), b = Math.min(h, r.bottom);
-    splash.style.setProperty("--top", `${Math.min(r.bottom + GAP, h - 80)}px`);
+    const visible = r.bottom >= GAP && r.top < h && rt > l && b > t;
+    let top;
+    if (r.bottom < GAP) top = Math.max(GAP, (h - ch) / 2);
+    else top = Math.max(GAP, Math.min(r.bottom + GAP, h - ch - GAP));
+    splash.style.setProperty("--top", `${top}px`);
     splash.style.setProperty(
       "--hole",
-      `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ` +
-      `${l}px ${t}px, ${l}px ${b}px, ${rt}px ${b}px, ${rt}px ${t}px, ${l}px ${t}px)`,
+      visible
+        ? `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ` +
+          `${l}px ${t}px, ${l}px ${b}px, ${rt}px ${b}px, ${rt}px ${t}px, ${l}px ${t}px)`
+        : "none",
     );
   }
 
   function pick() {
-    const last = store.get(LAST);
+    const last = store.get(LAST) || lastShown;
     const fresh = PHOTOS.filter((p) => p.file !== last);
     const from = mode === "replay" && fresh.length ? fresh : PHOTOS;
     return from[Math.floor(Math.random() * from.length)];
@@ -99,13 +114,16 @@
     credit.textContent = p.credit;
     store.set(SEEN, "1");
     store.set(LAST, p.file);
+    lastShown = p.file;
+    const inside = document.activeElement;
+    if (inside && inside.closest && inside.closest("main")) inside.blur();
     clearTimeout(timer);
     fading = false;
     open = true;
     splash.classList.remove("fading");
     splash.style.removeProperty("--fade");
+    splash.hidden = false;   // visible first, so place() can measure the card
     place();
-    splash.hidden = false;
     if (kind === "replay") timer = setTimeout(dismiss, REPLAY_MS);
   }
 
@@ -135,7 +153,7 @@
     power = !!s.power;
     // panel.js has built the console by now, so the power unit is where it
     // will stay (it was not yet, when the splash first went up).
-    if (was === null && open) place();
+    if (open || fading) place();
     if (!open || mode !== "first") return;
     if (was === null) {
       // First look at the machine: if it is already running, nobody need
@@ -178,8 +196,14 @@
     ...PHOTOS.map((p) => figure(`/static/${p.file}`, p.alt, p.caption, p.credit)),
   );
 
+  // The rest of the page is inert while the dialog is up.
+  const behind = () => [
+    document.querySelector("main.station"), document.getElementById("banner"),
+  ].filter(Boolean);
+
   function openPeople() {
     peopleShown = true;
+    behind().forEach((el) => { el.inert = true; });
     people.hidden = false;
     people.scrollTop = 0;
     closeBtn.focus();
@@ -189,6 +213,7 @@
     if (!peopleShown) return;
     peopleShown = false;
     people.hidden = true;
+    behind().forEach((el) => { el.inert = false; });
     link.focus();
   }
 
@@ -198,17 +223,6 @@
     replay(openPeople);
   });
 
-  // Keep Tab inside the dialog: the machine is not to be reached from it.
-  people.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Tab") return;
-    const stops = [...people.querySelectorAll("a[href], button")];
-    const edge = ev.shiftKey ? stops[0] : stops[stops.length - 1];
-    if (document.activeElement === edge || !people.contains(document.activeElement)) {
-      ev.preventDefault();
-      (ev.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
-    }
-  });
-
   // True while any overlay is up, fading included: panel.js takes no keys.
   const isOpen = () => open || fading || peopleShown;
 
@@ -216,6 +230,11 @@
   // unit, whose own click is the switch (the lamps then bring it down).
   document.addEventListener("click", (ev) => {
     if (!open || powerUnit().contains(ev.target)) return;
+    if (ev.detail === 0) {   // from the keyboard: not a dismissal, not an action
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     dismiss(mode === "replay" ? FADE_MS / 2 : FADE_MS);
   }, true);
 
