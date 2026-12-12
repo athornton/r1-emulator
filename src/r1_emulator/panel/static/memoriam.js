@@ -14,6 +14,7 @@
   const SEEN = "r1.memoriam.seen";
   const LAST = "r1.memoriam.last";
   const GAP = 14;         // px between the power unit and the splash
+  const MIN_ROOM = 160;   // px the card needs below the unit to be legible
 
   const ROOM = "Woodson Research Center, Rice University";
   const PHOTOS = [
@@ -72,22 +73,23 @@
     document.querySelector('[data-press="power"]').closest(".unit");
 
   // Put the splash below the power unit, and dim everything but that unit.
-  // Scrolled out of view, the unit needs no protecting: centre the card, and
-  // leave no hole in the scrim.
+  // The card shrinks to the room below the unit (panel.css caps its height
+  // by --top), so it never covers the power switch. Scrolled out of view, or
+  // with too little room below it to show the card, the unit is not
+  // protected: centre the card instead.
   function place() {
     const r = powerUnit().getBoundingClientRect();
     const w = innerWidth, h = innerHeight;
-    const card = splash.querySelector(".memoriam-card") || splash.firstElementChild;
-    // Measure the card as it would stand at the top (its height is capped
-    // by how much room lies below it).
-    splash.style.setProperty("--top", `${GAP}px`);
-    const ch = card ? card.offsetHeight : 0;
     const l = Math.max(0, r.left), t = Math.max(0, r.top);
     const rt = Math.min(w, r.right), b = Math.min(h, r.bottom);
     const visible = r.bottom >= GAP && r.top < h && rt > l && b > t;
-    let top;
-    if (r.bottom < GAP) top = Math.max(GAP, (h - ch) / 2);
-    else top = Math.max(GAP, Math.min(r.bottom + GAP, h - ch - GAP));
+    let top = r.bottom + GAP;
+    if (!visible || h - top < MIN_ROOM) {
+      // Measure the card standing at the top, where it may be tallest.
+      splash.style.setProperty("--top", `${GAP}px`);
+      const card = splash.querySelector(".memoriam-card");
+      top = Math.max(GAP, (h - (card ? card.offsetHeight : 0)) / 2);
+    }
     splash.style.setProperty("--top", `${top}px`);
     splash.style.setProperty(
       "--hole",
