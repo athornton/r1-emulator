@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rice R1 operator's station</title>
 <link rel="stylesheet" href="/static/panel.css">
+<script src="/static/memoriam.js" defer></script>
 <script src="/static/panel.js" defer></script>
 </head>
 <body class="watcher">
@@ -12,6 +13,14 @@
 <div id="banner" class="banner" hidden>
   <span id="banner-text">Someone else is operating this R1, so you can watch but not give it any input.</span>
   <button id="take-control" type="button" hidden>Take control</button>
+</div>
+
+<div id="memoriam" class="memoriam" role="dialog" aria-label="Dedication to Joel Cyprus" hidden>
+  <figure class="memoriam-card">
+    <img id="memoriam-photo" alt="">
+    <p class="memoriam-line">Dedicated to Joel Cyprus. May his memory be a blessing.</p>
+    <figcaption id="memoriam-credit" class="memoriam-credit"></figcaption>
+  </figure>
 </div>
 
 <main class="station">

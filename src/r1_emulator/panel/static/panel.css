@@ -531,3 +531,43 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
   }
   .tw-unit { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tw" "ctl" "pk"; }
 }
+
+/* ---------------------------------------------------------- dedication */
+
+/* The scrim dims the panel except the power unit's box (--hole, set by
+   memoriam.js) and takes no clicks; the card sits below that unit. */
+.memoriam {
+  position: fixed; inset: 0; z-index: 20;
+  pointer-events: none;
+  opacity: 1;
+}
+.memoriam[hidden] { display: none; }
+.memoriam::before {
+  content: ""; position: absolute; inset: 0;
+  background: rgba(14, 13, 11, .78);
+  clip-path: var(--hole, none);
+}
+.memoriam.fading { opacity: 0; transition: opacity var(--fade, 2s) ease-in; }
+.memoriam-card {
+  position: absolute; left: 50%; top: var(--top, 30vh);
+  transform: translateX(-50%);
+  margin: 0; width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--top, 30vh) - 12px);
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  text-align: center; pointer-events: auto; cursor: pointer;
+}
+.memoriam-card img {
+  display: block; min-height: 0; max-width: 100%; object-fit: contain;
+  flex: 0 1 auto; max-height: min(60vh, calc(100vh - var(--top, 30vh) - 110px));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .6);
+}
+.memoriam-line {
+  margin: 0; color: var(--engrave); font: 400 17px/1.4 Georgia, "Times New Roman", serif;
+  letter-spacing: .02em;
+}
+.memoriam-credit {
+  color: var(--engrave); opacity: .6; font: 400 11px/1.3 var(--label-font);
+}
+@media (prefers-reduced-motion: reduce) {
+  .memoriam.fading { transition: none; }
+}

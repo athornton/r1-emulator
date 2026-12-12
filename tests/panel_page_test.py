@@ -17,7 +17,7 @@ import pytest
 from r1_emulator.panel.state import LAMPS, Action, parse_action
 
 STATIC = importlib.resources.files("r1_emulator.panel") / "static"
-PAGE_FILES = ("index.html", "panel.css", "panel.js")
+PAGE_FILES = ("index.html", "panel.css", "panel.js", "memoriam.js")
 MEMORIAM_PHOTOS = (
     "cyprus-platter.jpg",
     "cyprus-chassis.jpg",
@@ -106,3 +106,23 @@ def test_memoriam_photos_in_package(name: str) -> None:
     data = (STATIC / name).read_bytes()
     assert data[:3] == b"\xff\xd8\xff"  # JPEG
     assert len(data) > 20_000
+
+
+DEDICATION = "Dedicated to Joel Cyprus. May his memory be a blessing."
+
+
+def test_splash_dedication_text() -> None:
+    assert DEDICATION in (STATIC / "index.html").read_text()
+
+
+def test_splash_photos_exist() -> None:
+    js = (STATIC / "memoriam.js").read_text()
+    files = re.findall(r'file:\s*"([^"]+\.jpg)"', js)
+    assert sorted(files) == sorted(MEMORIAM_PHOTOS[:4])
+    assert all((STATIC / f).is_file() for f in files)
+
+
+def test_panel_defers_to_memoriam() -> None:
+    js = (STATIC / "panel.js").read_text()
+    assert "R1Memoriam.onSnapshot" in js
+    assert js.count("R1Memoriam.isOpen()") >= 2  # document + crank keydown
