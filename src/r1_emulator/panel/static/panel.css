@@ -544,8 +544,12 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
 .memoriam[hidden] { display: none; }
 .memoriam::before {
   content: ""; position: absolute; inset: 0;
+  pointer-events: auto; /* swallows the dismissing click; the clip-path hole lets the power unit through */
   background: rgba(14, 13, 11, .78);
   clip-path: var(--hole, none);
+}
+.memoriam.fading, .memoriam.fading::before, .memoriam.fading .memoriam-card {
+  pointer-events: none;
 }
 .memoriam.fading { opacity: 0; transition: opacity var(--fade, 2s) ease-in; }
 .memoriam-card {
