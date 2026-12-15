@@ -330,6 +330,13 @@ class _Tokens:
                 raise self.error(
                     "EOV and NEO may not be inflected by not (1964 p.26)"
                 )
+            if isinstance(e, (Rel, And, Or)):
+                # 'not' applies to a Boolean operand (1964 p.23 rule 12);
+                # predicates combine only with 'and' and 'or' (p.25).
+                raise self.error(
+                    "not applies to a Boolean operand, not to a relation "
+                    "(1964 p.23, p.25)"
+                )
             return Not(_not_pred(self.line, e))
         if self.at("+"):
             raise self.error("a unary + makes an octal number (1964 p.8)")
@@ -368,7 +375,12 @@ class _Tokens:
         raise self.unexpected()
 
     def named(self, name: str, *, pred: bool) -> Pred:
-        if pred and name in ("EOV", "NEO"):
+        if name in ("EOV", "NEO"):
+            if not pred:
+                # p.7 vocabulary; p.26 calls them predicates, not operands.
+                raise self.error(
+                    "EOV and NEO stand only as predicates (1964 p.26)"
+                )
             return Flag(cast("FlagName", name))
         _genie_name(self.line, name)
         if self.is_function(name):

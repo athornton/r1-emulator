@@ -413,6 +413,20 @@ def test_predicates() -> None:
         stmt("A = 1.0 if B < C, D = 2.0")
 
 
+def test_eov_and_neo_are_not_operands() -> None:
+    for line in ("A = EOV", "A = NEO+1", "A = 1.0 if EOV+1 = 2"):
+        with pytest.raises(GenieError, match=r"stand only as predicates"):
+            stmt(line)
+
+
+def test_not_of_a_relation_is_refused() -> None:
+    # 1964 p.23 rule 12: not inflects a Boolean operand; p.25 joins
+    # predicates only with and/or.
+    with pytest.raises(GenieError, match=r"1964 p\.23, p\.25"):
+        stmt("A = 1.0 if not (B<C)")
+    assert isinstance(stmt("A = 1.0 if not(SL^2)"), CondAssign)
+
+
 def test_ap2_lines_are_recognised() -> None:
     (subr,) = parse(source("1964-subr.genie"), G64)
     stmts = subr.programs[0].body
@@ -430,7 +444,7 @@ def test_ap2_lines_are_recognised() -> None:
     assert isinstance(let_op[1], Ap2)
     # A register form first needs an operation code second.
     assert isinstance(stmt("T4 ADD X5"), Ap2)
-    with pytest.raises(GenieError):
+    with pytest.raises(GenieError, match="cannot read 'FOO' here"):
         stmt("T4 FOO X5")
 
 
