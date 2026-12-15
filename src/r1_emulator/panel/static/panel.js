@@ -304,6 +304,7 @@
     };
     crank.addEventListener("keydown", (ev) => {
       const k = KEY_NOTCHES[ev.key];
+      if (window.R1Memoriam?.isOpen()) return;
       if (!operator || !k || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       ev.preventDefault();
       crankTurn(Math.sign(k), Math.abs(k));
@@ -323,6 +324,7 @@
 
   document.addEventListener("keydown", (ev) => {
     wakeAudio();
+    if (window.R1Memoriam?.isOpen()) return;
     if (!operator || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (ev.target.closest("input, textarea, select")) return;
     if (!/^[0-7]$/.test(ev.key) || !readInLit()) return;
@@ -546,6 +548,7 @@
     showTapes(s);
     showMagTapes(s.mag_tapes);
     showNote();
+    window.R1Memoriam?.onSnapshot(s);
     // Ring when the count rises; a lower count is a restarted server.
     if (lastBell !== null && s.bell > lastBell) ding();
     lastBell = s.bell;

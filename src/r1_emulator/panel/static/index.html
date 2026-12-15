@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rice R1 operator's station</title>
 <link rel="stylesheet" href="/static/panel.css">
+<script src="/static/memoriam.js" defer></script>
 <script src="/static/panel.js" defer></script>
 </head>
 <body class="watcher">
@@ -12,6 +13,45 @@
 <div id="banner" class="banner" hidden>
   <span id="banner-text">Someone else is operating this R1, so you can watch but not give it any input.</span>
   <button id="take-control" type="button" hidden>Take control</button>
+</div>
+
+<div id="memoriam" class="memoriam" role="dialog" aria-label="Dedication to Joel Cyprus" hidden>
+  <figure class="memoriam-card">
+    <img id="memoriam-photo" alt="">
+    <p class="memoriam-line">Dedicated to Joel Cyprus. May his memory be a blessing.</p>
+    <figcaption id="memoriam-credit" class="memoriam-credit"></figcaption>
+  </figure>
+</div>
+
+<div id="people" class="people" role="dialog" aria-modal="true" aria-labelledby="people-heading" hidden>
+  <article class="people-page">
+    <button id="people-close" class="desk-btn people-close" type="button">Close</button>
+    <h2 id="people-heading">The people who built the R1</h2>
+
+    <p class="person"><b>Joel Cyprus:</b> A graduate student who helped build the R1 and wrote his Ph.D. thesis on it, finding the fewest distinct circuits needed for majority-logic synthesis of Boolean functions of four inputs. With Dwayne Chesnut, almost certainly the machine&rsquo;s heaviest user. Later, the faculty advisor of <em>A Brief History of the Rice Computer</em>.</p>
+    <p id="cyprus-paragraph" class="person placeholder">Professor Cyprus put a great deal of his time and energy into the development of <em>A Brief History of the Rice Computer</em> and offered encouragement and guidance to its author in ways that profoundly influenced that author's later career and life.  The author fondly remembers him as a person overflowing with kindness and generosity, who loved communicating knowledge.  May he long be remembered, not only as an excellent electrical engineer and a fine teacher, but more importantly, as a good man.</p>
+    <div id="people-photos" class="people-photos"></div>
+
+    <ul class="people-list">
+      <li><b>Zevi Salsburg:</b> Rice professor who, wanting a machine as powerful as Los Alamos&rsquo;s MANIAC II, began the project with Kilpatrick and Biedenharn in 1956; he used the R1 to study the packing of spheres in N-dimensional space.</li>
+      <li><b>John Kilpatrick:</b> Rice professor and co-founder; asked for the indirect addressing modes and a mnemonic assembly language, and ran what was probably the first nontrivial program, on the pentomino problem.</li>
+      <li><b>Larry Biedenharn:</b> Rice professor and the third of the project&rsquo;s founders.</li>
+      <li><b>Martin Graham:</b> Came from Brookhaven in 1957, having done the transformer coupling for MANIAC II, and designed the R1&rsquo;s hardware.</li>
+      <li><b>Joe Bighorse:</b> The project&rsquo;s head technician, who built most of Graham&rsquo;s designs; Graham called him the best technician he ever had.</li>
+      <li><b>Ted Schutz</b> and <b>Phil Deck:</b> Graduate students who helped build the machine.</li>
+      <li><b>Dwayne Chesnut:</b> Graduate student who helped build the machine and wrote his Ph.D. thesis on it, logging some 2,000 hours, mostly between midnight and eight in the morning.</li>
+      <li><b>Sigsby Rusk:</b> Took over the Computer Project after Graham left in 1966, and designed its analog-to-digital converter.</li>
+      <li><b>John Iliffe:</b> Principal designer of the R1&rsquo;s system software, built around codewords, the machine&rsquo;s lasting legacy and a forerunner of capability-based protection.</li>
+      <li><b>Jane Griffin (later Jodeit), Jo Kathryn Mann</b> and <b>Mary Shaw:</b> Wrote the system software with Iliffe.</li>
+    </ul>
+
+    <figure class="people-fig">
+      <img src="/static/r1folksg.jpg" alt="Some of the major figures in the Rice Computer Project, gathered in a group, 1959">
+      <figcaption>Some of the major figures in the Rice Computer Project, October 23, 1959. Photograph courtesy of Sigsby Rusk.</figcaption>
+    </figure>
+
+    <p class="people-more">Read more in <a href="https://softwarepreservation.computerhistory.org/Rice_Computer_Project/Thornton/r1rpt_ToC.html" target="_blank" rel="noopener"><em>A Brief History of the Rice Computer</em></a>.</p>
+  </article>
 </div>
 
 <main class="station">
@@ -243,6 +283,8 @@
   </div>
 
 </section>
+
+<p class="memoriam-foot"><a id="memoriam-link" class="engraved" href="#">In memoriam</a></p>
 </main>
 </body>
 </html>

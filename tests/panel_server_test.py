@@ -134,6 +134,13 @@ def test_index_and_static_served(site: Site) -> None:
     assert (status, body2) == (200, body)
 
 
+def test_photo_served_as_jpeg(site: Site) -> None:
+    status, body, resp = site.request("GET", "/static/cyprus-platter.jpg")
+    assert status == 200
+    assert resp.getheader("Content-Type") == "image/jpeg"
+    assert body[:3] == b"\xff\xd8\xff"
+
+
 @pytest.mark.parametrize(
     "path",
     [

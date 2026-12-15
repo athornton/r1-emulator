@@ -1,3 +1,6 @@
+import shutil
+from pathlib import Path
+
 from documenteer.conf.guide import *
 
 # The superpowers plans and specs are working notes, not part of the site.
@@ -11,6 +14,26 @@ exclude_patterns = [
 html_extra_path = [*globals().get("html_extra_path", []), "history"]
 # Copied in as-is, so linkcheck cannot see it as a document.
 linkcheck_ignore = [*globals().get("linkcheck_ignore", []), r"r1rpt/"]
+
+# The paper's two full-size photos are kept once, with the web panel, and
+# copied next to the paper when the site is built.
+R1RPT_SHARED_PHOTOS = ("cyprus.jpg", "r1folksg.jpg")
+_PANEL_STATIC = Path(__file__).parent.parent / "src/r1_emulator/panel/static"
+
+
+def _copy_shared_photos(app, exception):
+    # linkcheck and other builders have no r1rpt output to copy into.
+    if exception is not None or app.builder.format != "html":
+        return
+    paper = Path(app.outdir) / "r1rpt"
+    paper.mkdir(parents=True, exist_ok=True)
+    for name in R1RPT_SHARED_PHOTOS:
+        shutil.copy2(_PANEL_STATIC / name, paper / name)
+
+
+# documenteer.conf.guide defines no setup() to chain to.
+def setup(app):
+    app.connect("build-finished", _copy_shared_photos)
 
 # This is not a Rubin Observatory project: replace documenteer's Rubin logo,
 # favicon, colours, "Rubin docs" link and lsst.io analytics.
