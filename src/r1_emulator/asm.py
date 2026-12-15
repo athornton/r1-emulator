@@ -88,6 +88,7 @@ __all__ = [
     "assemble_file",
     "is_operation",
     "name_word",
+    "printer_char",
 ]
 
 # ------------------------------------------------------------ vocabulary
@@ -190,6 +191,15 @@ _NAME_LENGTH = 6  # AP1 retains the first six characters of a name
 # Printer codes for BCD and REF (BMO Table 2).  The blank is INFERRED from
 # REF, which fills names to 5 characters with code 25.
 _BCD_BLANK = 0o25
+
+
+def printer_char(code: int) -> str:
+    """Return the character a printer code (hexad) stands for in text.
+
+    This is `PRINTER_CHARS`, except that the blank, code 25, is a space.
+    BCD and REF fill with it, so printing text from words does too.
+    """
+    return " " if code == _BCD_BLANK else PRINTER_CHARS[code]
 
 
 def _printer_codes() -> dict[str, int]:
