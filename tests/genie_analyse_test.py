@@ -14,6 +14,7 @@ from r1_emulator.genie.analyse import (
     Type,
     analyse_set,
     rearrange,
+    rearrange_in,
     reorder,
     temporaries,
 )
@@ -128,9 +129,7 @@ def test_rearrange_keeps_a_numerator_first() -> None:
     assert got == BinOp("/", Name("A"), Num(2.0, "float"))
     got = rearrange(rhs("A/2.0*(B+C)"))
     b_c = BinOp("+", Name("B"), Name("C"))
-    assert got == BinOp(
-        "*", BinOp("/", b_c, Num(2.0, "float")), Name("A")
-    )
+    assert got == BinOp("*", BinOp("/", b_c, Num(2.0, "float")), Name("A"))
 
 
 def test_storage_classes_subr() -> None:
@@ -235,8 +234,10 @@ def test_type_inference_and_comment() -> None:
     text += "    N = K + 1\n    Y = N\nEND\n    DEFINE\nLEAVE\n"
     p = info(text, "F")
     assert p.comments == [
-        "line 4: equating unlike types: K is integer, right side is "
-        "floating point"
+        (
+            "line 4: equating unlike types: K is integer, right side is "
+            "floating point"
+        )
     ]
     assert p.symbols["K"].type is Type.INTEGER
     assert p.symbols["N"].type is Type.INTEGER
@@ -262,8 +263,13 @@ def test_compound_command_types_follow_coded_order() -> None:
 def test_vector_parameter_with_two_subscripts_is_allowed() -> None:
     # 1964 p.22 rule 9: any operand may take up to five subscripts.
     p = info(
-        wrap("INTEGER J,M", "J = 1, M = 2", "A = V_(J,M)", define=("VECTOR V",),
-             name="G").replace("G(D)", "G(V)"),
+        wrap(
+            "INTEGER J,M",
+            "J = 1, M = 2",
+            "A = V_(J,M)",
+            define=("VECTOR V",),
+            name="G",
+        ).replace("G(D)", "G(V)"),
         "G",
     )
     assert (p.symbols["V"].storage, p.symbols["V"].shape) == (
@@ -307,8 +313,10 @@ def test_distinct_left_sides() -> None:
 
 def test_execute_compound_is_split_in_coded_order() -> None:
     p = info(
-        wrap("EXECUTE SUM(x,y), x = 2a/b, y = ab, b = 4",
-             define=("FUNCTION SUM",)),
+        wrap(
+            "EXECUTE SUM(x,y), x = 2a/b, y = ab, b = 4",
+            define=("FUNCTION SUM",),
+        ),
         "F",
     )
     first, second = p.body
@@ -350,3 +358,58 @@ def test_1967_is_not_yet() -> None:
     (dset,) = parse(wrap("A = 1"), G64)
     with pytest.raises(GenieError, match="not implemented yet"):
         analyse_set(dset, Dialect.GENIE_1967)
+
+
+def test_library_shapes_are_exact() -> None:
+    # 1964 p.14 types each argument position.
+    with pytest.raises(GenieError, match=r"argument 1 of COL .*1964 p\.14"):
+        infos(wrap("K = COL(V)", define=("VECTOR V",)))
+    with pytest.raises(GenieError, match=r"argument 1 of VSPACE .*p\.14"):
+        infos(wrap("EXECUTE VSPACE(M, 3)", define=("MATRIX M",)))
+    with pytest.raises(GenieError, match=r"1964 p\.14"):
+        infos(wrap("K = LENGTH(M)", define=("MATRIX M",)))
+    # ROW of a vector is attested in NEWTN (1964 p.72); of a matrix, p.14.
+    infos(wrap("K = ROW(V)", define=("VECTOR V",)))
+    infos(wrap("K = ROW(M)", define=("MATRIX M",)))
+
+
+def test_reorder_follows_let_aliases() -> None:
+    # LET ALPHA=BETA substitutes BETA "throughout the program" (p.16), so
+    # Y = ALPHA+1.0 depends on BETA = 2.0, which is coded first.
+    p = info(wrap("LET ALPHA=BETA", "Y = ALPHA + 1.0, BETA = 2.0"), "F")
+    cmd = p.body[1]
+    assert isinstance(cmd, Assign)
+    assert targets(list(cmd.equations)) == ["BETA", "Y"]
+
+
+def test_boolean_strings_are_not_rearranged() -> None:
+    text = wrap(
+        "BOOLEAN P,Q,W",
+        "Q = TRUE, W = FALSE",
+        "P = TRUE",
+        "P = P - (Q*W)",
+        "A = 2.0",
+        "B = A - (A*A)",
+    )
+    p = info(text, "F")
+    boolean, numeric = p.body[3], p.body[5]
+    assert isinstance(boolean, Assign)
+    assert isinstance(numeric, Assign)
+    b_value = boolean.equations[0].value
+    assert rearrange_in(p, b_value) == b_value
+    assert rearrange(b_value) != b_value  # what the plain form would do
+    n_value = numeric.equations[0].value
+    a_a = BinOp("*", Name("A"), Name("A"))
+    assert terms(rearrange_in(p, n_value)) == [Neg(a_a), Name("A")]
+
+
+def test_nonscalar_strings_are_not_rearranged() -> None:
+    p = info(
+        wrap("C = M*(N+P)", define=("MATRIX M,N,P,C",)),
+        "F",
+    )
+    cmd = p.body[0]
+    assert isinstance(cmd, Assign)
+    value = cmd.equations[0].value
+    assert rearrange_in(p, value) == value
+    assert rearrange(value) != value

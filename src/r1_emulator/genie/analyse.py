@@ -4,8 +4,10 @@
 set into a `ProgramInfo`: its symbols (keyed by AP1 spelling, so names
 agree in their first five characters, 1964 p.6 and p.59), its comments
 on unlike types, and its body with compound commands in coded order
-(`reorder`, 1964 p.19).  `rearrange` (1964 p.88-89) and `temporaries`
-serve the code generator.
+(`reorder`, 1964 p.19).  `rearrange_in` (1964 p.88-89) and
+`temporaries` serve the code generator: `rearrange_in` rearranges only
+the numeric scalar strings, leaving those in `ProgramInfo.as_written`
+(Boolean or non-scalar strings) in the given order.
 
 Choices where the manual is silent (each is also noted where it is made):
 
@@ -23,13 +25,27 @@ Choices where the manual is silent (each is also noted where it is made):
 - A cycle among equations 2..n of a compound command codes the
   highest-numbered remaining equation first (p.19 "preference ... from
   right to left").
-- Library arguments are checked for shape.  A non-scalar position takes
-  a vector or a matrix: LENGTH and ROW are one routine (*210, p.14 and
-  p.54), and NEWTN applies ROW to a vector (p.72).  CONTROL's 'f' is any
-  name (p.14), so its arguments are not checked.
+- Library arguments are checked for shape, exactly as p.14 types each
+  position, except that ROW also takes a vector: NEWTN applies ROW to a
+  vector (p.72), and ROW is the same routine as LENGTH (*210, p.14 and
+  p.54).  CONTROL's 'f' is any name (p.14), so its arguments are not
+  checked.
 - Subscripts must be integer scalars (p.22 rules 8-9).
 - PUNCH and READ apply to externals and parameters only (p.32).
-- ``#END`` names the program's END sequence (POLY, SP64 p.99).
+- ``LET ALPHA=BETA`` is refused when ALPHA was declared: the alias
+  stands for BETA, whose type it takes (p.16 substitutes BETA
+  "throughout the program"), so ALPHA's own declaration would be lost.
+- A shape mismatch across ``=`` (a scalar stored into a vector, say) is
+  an error, not a comment: p.83's comment and unconverted store are for
+  unlike types, and p.20-23 give no store between shapes.
+- DATA and READ into a LET constant are refused: a LET constant has no
+  storage, its value being "used in the program each time" the name
+  appears (p.15).
+- Rearrangement (p.88-89) applies to numeric scalar strings only.  A
+  Boolean string, or one with a non-scalar term, keeps its given order:
+  p.88-89 speak of "arithmetic formulae", and commuting would put a
+  unary minus on a Boolean (refused by p.22 rule 10) or commute a matrix
+  product.
 - In `rearrange`, an element with name or number subscripts counts as a
   simple variable (p.22 rule 8 makes it "an element"), and a divisor
   never leads a x// string.
@@ -41,10 +57,10 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import cast
+from typing import Any, cast
 
 from .. import asm, isa
 from ..word import WORD_MASK, float_word, int_to_word
@@ -96,6 +112,7 @@ __all__ = [
     "Type",
     "analyse_set",
     "rearrange",
+    "rearrange_in",
     "reorder",
     "temporaries",
 ]
@@ -191,6 +208,10 @@ class ProgramInfo:
     is_function_def: bool  # a one-line function
     opcodes: dict[str, int] = field(default_factory=dict)
     """LET #NAME=+nnnnn (planner's call 16), keyed by source spelling."""
+    as_written: set[BinOp] = field(default_factory=set)
+    """The operations of Boolean or non-scalar strings.  `rearrange_in`
+    leaves a string in its given order when any operation of it is here
+    (1964 p.88-89 rearranges arithmetic formulae only)."""
 
 
 def _key(name: str) -> str:
@@ -200,32 +221,34 @@ def _key(name: str) -> str:
 # ------------------------------------------------------------ reordering
 
 
-def _names(e: Expr | Pred) -> set[str]:
-    """Return the AP1 spellings of the variables E mentions."""
+def _names(e: Expr | Pred, key: Callable[[str], str] = _key) -> set[str]:
+    """Return the keys of the variables E mentions."""
     match e:
         case Name(name=n):
-            return {_key(n)}
+            return {key(n)}
         case Sub(base=b, indices=ix):
-            return {_key(b)}.union(*(_names(i) for i in ix))
+            return {key(b)}.union(*(_names(i, key) for i in ix))
         case Call(args=args):
-            return set().union(*(_names(a) for a in args))
+            return set().union(*(_names(a, key) for a in args))
         case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _names(x)
+            return _names(x, key)
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
-            return _names(lhs) | _names(rhs)
+            return _names(lhs, key) | _names(rhs, key)
         case Power(base=b, exponent=x):
-            return _names(b) | _names(x)
+            return _names(b, key) | _names(x, key)
         case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
-            return _names(lhs) | _names(rhs)
+            return _names(lhs, key) | _names(rhs, key)
         case Num() | Address() | Flag():
             return set()
 
 
-def _target_key(target: Name | Sub) -> str:
-    return _key(target.name if isinstance(target, Name) else target.base)
+def _target_key(target: Name | Sub, key: Callable[[str], str] = _key) -> str:
+    return key(target.name if isinstance(target, Name) else target.base)
 
 
-def reorder(equations: Sequence[Equation]) -> list[Equation]:
+def reorder(
+    equations: Sequence[Equation], key: Callable[[str], str] = _key
+) -> list[Equation]:
     """Return the equations of a compound command in coded order.
 
     1964 p.19: with no interdependencies, the given order.  Otherwise the
@@ -233,10 +256,15 @@ def reorder(equations: Sequence[Equation]) -> list[Equation]:
     again and again, the highest-numbered uncoded one whose dependencies
     among 2..n are coded.  A cycle takes the highest-numbered remaining
     one (the manual is silent; it prefers "right to left").
+
+    KEY maps a source name to the name it stands for: by default its AP1
+    spelling.  The analyser passes one that also follows LET aliases, since
+    ``LET ALPHA=BETA`` substitutes BETA for ALPHA "throughout the
+    program" (p.16).
     """
     eqs = list(equations)
-    keys = [_target_key(eq.target) for eq in eqs]
-    uses = [_names(eq.value) for eq in eqs]
+    keys = [_target_key(eq.target, key) for eq in eqs]
+    uses = [_names(eq.value, key) for eq in eqs]
     dependent = any(
         keys[j] in uses[i]
         for i in range(len(eqs))
@@ -294,7 +322,7 @@ def _is_constant(e: Expr) -> bool:
 
 
 def _is_simple(e: Expr) -> bool:
-    """A simple variable: a name, or an element with simple subscripts."""
+    """Say whether E is a name, or an element with simple subscripts."""
     if isinstance(e, Name | Address):
         return True
     return isinstance(e, Sub) and all(
@@ -325,7 +353,7 @@ def _signed(op: str, e: Expr) -> tuple[str, Expr]:
     return op, e
 
 
-def _string(expr: BinOp) -> Expr:
+def _string(expr: BinOp, keep: Collection[Expr]) -> Expr:
     """Rearrange one +/- or x// string (1964 p.88-89).
 
     Constants go left, then complex terms by temporaries needed (most
@@ -337,10 +365,12 @@ def _string(expr: BinOp) -> Expr:
     """
     additive = expr.op in "+-"
     ops = "+-" if additive else "*/"
+    if any(n in keep for n in _chain(expr, ops)):
+        return BinOp(expr.op, _walk(expr.left, keep), _walk(expr.right, keep))
     items = _flatten(expr, ops)
     if additive:
         items = [_signed(op, e) for op, e in items]
-    items = [(op, rearrange(e)) for op, e in items]
+    items = [(op, _walk(e, keep)) for op, e in items]
     items = sorted(items, key=_rank)
     if not additive and items[0][0] == "/":
         lead = next(k for k, (op, _) in enumerate(items) if op == "*")
@@ -352,29 +382,54 @@ def _string(expr: BinOp) -> Expr:
     return acc
 
 
+def _chain(e: Expr, ops: str) -> list[BinOp]:
+    """Return the operations of the string whose last operation is E."""
+    out: list[BinOp] = []
+    while isinstance(e, BinOp) and e.op in ops:
+        out.append(e)
+        e = e.left
+    return out
+
+
+def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:
+    match expr:
+        case BinOp():
+            return _string(expr, keep)
+        case Neg(e=x):
+            return Neg(_walk(x, keep))
+        case Abs(e=x):
+            return Abs(_walk(x, keep))
+        case Not(e=x):
+            return Not(_walk(x, keep))
+        case Power(base=b, exponent=x):
+            return Power(_walk(b, keep), _walk(x, keep))
+        case Sub(base=b, indices=ix):
+            return Sub(b, tuple(_walk(i, keep) for i in ix))
+        case Call(name=n, args=args):
+            return Call(n, tuple(_walk(a, keep) for a in args))
+        case Num() | Name() | Address():
+            return expr
+
+
 def rearrange(expr: Expr) -> Expr:
     """Rearrange the +/- and x// strings of EXPR, at every level.
 
     See `_string` for the order (1964 p.88-89).  A parenthesised string
     inside another is one complex term of it.
+
+    Precondition: every string of EXPR is a numeric scalar string.
+    p.88-89 rearrange arithmetic formulae; a Boolean string or one with a
+    non-scalar term must keep its order.  Code generation uses
+    `rearrange_in`, which knows the types.
     """
-    match expr:
-        case BinOp():
-            return _string(expr)
-        case Neg(e=x):
-            return Neg(rearrange(x))
-        case Abs(e=x):
-            return Abs(rearrange(x))
-        case Not(e=x):
-            return Not(rearrange(x))
-        case Power(base=b, exponent=x):
-            return Power(rearrange(b), rearrange(x))
-        case Sub(base=b, indices=ix):
-            return Sub(b, tuple(rearrange(i) for i in ix))
-        case Call(name=n, args=args):
-            return Call(n, tuple(rearrange(a) for a in args))
-        case Num() | Name() | Address():
-            return expr
+    return _walk(expr, ())
+
+
+def rearrange_in(info: ProgramInfo, expr: Expr) -> Expr:
+    """Rearrange EXPR of INFO's program, leaving the strings in
+    ``info.as_written`` (Boolean or non-scalar) in their given order.
+    """
+    return _walk(expr, info.as_written)
 
 
 # ------------------------------------------------------------ analysis
@@ -412,8 +467,17 @@ def _symbol(key: str, groups: dict[str, str], storage: Storage) -> Symbol:
 
 
 def _octal_type(value: int) -> Type:
-    """An octal word's type: integer if its exponent field is +0."""
+    """Return an octal word's type: integer if its exponent is +0."""
     return Type.INTEGER if (value & WORD_MASK) >> 48 == 0 else Type.FLOAT
+
+
+def _num_type(n: Num) -> Type:
+    """Return a number's type (1964 p.8)."""
+    if n.kind == "int":
+        return Type.INTEGER
+    if n.kind == "float":
+        return Type.FLOAT
+    return _octal_type(int(n.value))
 
 
 def _fixed_value(item: LetItem, line: int) -> int:
@@ -461,7 +525,7 @@ class _SetAnalyser:
             sym.function = True
 
     def set_let(self, let: Let) -> None:
-        """A LET outside a program: only ``#NAME=+n`` (1964 p.15)."""
+        """Apply a LET outside a program: only ``#NAME=+n`` (1964 p.15)."""
         for item in let.items:
             if not item.address:
                 raise GenieError(
@@ -515,6 +579,7 @@ class _ProgramAnalyser:
         }
         self.opcodes = dict(sa.opcodes)
         self.comments: list[str] = []
+        self.as_written: set[BinOp] = set()
         self.aliases: dict[str, str] = {}
         self.seen: set[str] = set()
         self.loops: list[tuple[str, int]] = []
@@ -540,6 +605,10 @@ class _ProgramAnalyser:
         self.symbols[key] = sym
         return sym
 
+    def name_key(self, src: str) -> str:
+        """Return the key a source name stands for, through LET aliases."""
+        return self.resolve(_key(src))
+
     def resolve(self, key: str) -> str:
         while key in self.aliases:
             key = self.aliases[key]
@@ -553,9 +622,7 @@ class _ProgramAnalyser:
             )
         if key[0] == "B" or key in _SHORT_LOGICAL:
             type_ = Type.INTEGER
-        sym = Symbol(
-            key, type_, Shape.SCALAR, Storage.REGISTER, register=key
-        )
+        sym = Symbol(key, type_, Shape.SCALAR, Storage.REGISTER, register=key)
         self.symbols[key] = sym
         return sym
 
@@ -601,7 +668,7 @@ class _ProgramAnalyser:
         return sym
 
     def result(self) -> Symbol:
-        """RESULT: T7 for a scalar, codeword 240 otherwise (1964 p.78)."""
+        """Return RESULT: T7 for a scalar, else codeword 240 (1964 p.78)."""
         if _RESULT in self.symbols:
             return self.symbols[_RESULT]
         own = self.symbols.get(self.own)
@@ -672,6 +739,7 @@ class _ProgramAnalyser:
             self.comments,
             isinstance(unit, FunctionDef),
             self.opcodes,
+            self.as_written,
         )
 
     def labels(self, body: Sequence[Stmt]) -> None:
@@ -689,36 +757,28 @@ class _ProgramAnalyser:
 
     def statement(self, st: Stmt) -> list[Stmt]:
         """Analyse one statement; return it in coded form."""
-        match st:
-            case Declare():
-                self.declare(st)
-            case Let():
-                for item in st.items:
-                    self.let(item, st.line)
-            case Assign():
-                return [dataclasses.replace(st, equations=self.assign(st))]
-            case CondAssign():
-                self.cond_assign(st)
-            case Jump():
-                for label, pred in st.cases:
-                    self.label_ref(label, st.line)
-                    if pred is not None:
-                        self.pred(pred, st.line)
-            case For():
-                self.for_(st)
-            case Repeat():
-                if not self.loops:
-                    raise self.error(st.line, "REPEAT without FOR (1964 p.28)")
-                self.loops.pop()
-            case Execute():
-                return self.execute(st)
-            case Io():
-                self.io(st)
-            case Ap2():
-                self.ap2(st)
-            case _:
-                pass  # Rem, Bcd, Numbers: nothing to analyse
+        if isinstance(st, Assign):
+            return [dataclasses.replace(st, equations=self.assign(st))]
+        if isinstance(st, Execute):
+            return self.execute(st)
+        handlers: dict[type, Callable[[Any], None]] = {
+            Declare: self.declare,
+            Let: self.let_statement,
+            CondAssign: self.cond_assign,
+            Jump: self.jump,
+            For: self.for_,
+            Repeat: self.repeat,
+            Io: self.io,
+            Ap2: self.ap2,
+        }
+        # Rem, Bcd and Numbers have nothing to analyse.
+        if handler := handlers.get(type(st)):
+            handler(st)
         return [st]
+
+    def let_statement(self, st: Let) -> None:
+        for item in st.items:
+            self.let(item, st.line)
 
     # -- declarations and LET
 
@@ -769,9 +829,11 @@ class _ProgramAnalyser:
         declared = self.let_name(key, item.name, line)
         sym: Symbol | None
         if isinstance(item.value, Num):
-            sym = self.let_number(key, item, declared, line)
+            sym = self.let_number(key, item.name, item.value, declared, line)
         else:
-            sym = self.let_name_value(key, item, declared, line)
+            sym = self.let_name_value(
+                key, item.name, item.value, declared, line
+            )
         if sym is not None:
             self.symbols[key] = sym
 
@@ -792,10 +854,13 @@ class _ProgramAnalyser:
         return sym.type if sym else None
 
     def let_number(
-        self, key: str, item: LetItem, declared: Type | None, line: int
+        self,
+        key: str,
+        name: str,
+        value: Num,
+        declared: Type | None,
+        line: int,
     ) -> Symbol:
-        value = item.value
-        assert isinstance(value, Num)
         if value.kind == "octal":
             word = int(value.value) & WORD_MASK
             type_ = declared or _octal_type(word)
@@ -803,7 +868,7 @@ class _ProgramAnalyser:
             if declared is not Type.INTEGER:
                 raise self.error(
                     line,
-                    f"LET {item.name}={value.value}: declare {item.name} "
+                    f"LET {name}={value.value}: declare {name} "
                     "INTEGER first (1964 p.15)",
                 )
             word, type_ = int_to_word(int(value.value)), Type.INTEGER
@@ -811,7 +876,7 @@ class _ProgramAnalyser:
             if declared not in (None, Type.FLOAT):
                 raise self.error(
                     line,
-                    f"LET {item.name}: a floating point value for a name "
+                    f"LET {name}: a floating point value for a name "
                     "declared otherwise (1964 p.15)",
                 )
             word, type_ = float_word(float(value.value)), Type.FLOAT
@@ -820,16 +885,20 @@ class _ProgramAnalyser:
         )
 
     def let_name_value(
-        self, key: str, item: LetItem, declared: Type | None, line: int
+        self,
+        key: str,
+        name: str,
+        value: Name,
+        declared: Type | None,
+        line: int,
     ) -> Symbol | None:
-        assert isinstance(item.value, Name)
-        src = item.value.name
+        src = value.name
         other = _key(src)
         if other in ("TRUE", "FALSE"):
             if declared is not Type.BOOLEAN:
                 raise self.error(
                     line,
-                    f"LET {item.name}={src}: declare {item.name} BOOLEAN "
+                    f"LET {name}={src}: declare {name} BOOLEAN "
                     "first (1964 p.15)",
                 )
             word = TRUE_WORD if other == "TRUE" else FALSE_WORD
@@ -851,14 +920,14 @@ class _ProgramAnalyser:
         if other in VOCABULARY_1964:
             raise self.error(
                 line,
-                f"LET {item.name}={src}: a LET may name T4-T6, B3-B5, CC, "
+                f"LET {name}={src}: a LET may name T4-T6, B3-B5, CC, "
                 "SL or IL (1964 p.16, p.34)",
             )
         if declared is not None:
             raise self.error(
                 line,
-                f"LET {item.name}={src}: {item.name} is declared, and an "
-                f"alias takes {src}'s type (1964 p.16)",
+                f"LET {name}={src}: {name} is declared, and an "
+                f"alias takes {src}'s type",
             )
         # LET ALPHA=BETA: BETA is substituted for ALPHA (p.16).
         self.aliases[key] = other
@@ -867,7 +936,7 @@ class _ProgramAnalyser:
     # -- commands
 
     def check_distinct(self, eqs: Sequence[Equation], line: int) -> None:
-        keys = [_target_key(eq.target) for eq in eqs]
+        keys = [_target_key(eq.target, self.name_key) for eq in eqs]
         for k, key in enumerate(keys):
             if key in keys[:k]:
                 raise self.error(
@@ -878,7 +947,7 @@ class _ProgramAnalyser:
 
     def assign(self, st: Assign) -> tuple[Equation, ...]:
         self.check_distinct(st.equations, st.line)
-        ordered = reorder(st.equations)
+        ordered = reorder(st.equations, self.name_key)
         for eq in ordered:
             self.store(eq.target, self.expr(eq.value, st.line), st.line)
         return tuple(ordered)
@@ -905,8 +974,7 @@ class _ProgramAnalyser:
         if value[1] is not shape:
             raise self.error(
                 line,
-                f"{src} is a {shape.value}, right side is a "
-                f"{value[1].value} (1964 p.20-23)",
+                f"{src} is a {shape.value}, right side is a {value[1].value}",
             )
         if value[0] is not sym.type:
             self.comments.append(
@@ -915,8 +983,9 @@ class _ProgramAnalyser:
             )
 
     def label_ref(self, label: str, line: int) -> None:
-        """Check ``#label``; ``#END`` is the program's END (POLY, SP64
-        p.99)."""
+        """Check ``#label``.  "'END' is a label in every program and may be
+        transferred to" (1964 p.27).
+        """
         if label == "END":
             return
         sym = self.symbols.get(_key(label))
@@ -924,6 +993,17 @@ class _ProgramAnalyser:
             raise self.error(
                 line, f"{label} is not a label of this program (1964 p.27)"
             )
+
+    def jump(self, st: Jump) -> None:
+        for label, pred in st.cases:
+            self.label_ref(label, st.line)
+            if pred is not None:
+                self.pred(pred, st.line)
+
+    def repeat(self, st: Repeat) -> None:
+        if not self.loops:
+            raise self.error(st.line, "REPEAT without FOR (1964 p.28)")
+        self.loops.pop()
 
     def for_(self, st: For) -> None:
         """FOR P=A,B,C: scalar elements (1964 p.28)."""
@@ -952,7 +1032,7 @@ class _ProgramAnalyser:
         ((call, _),) = st.cases
         self.check_distinct(st.equations, st.line)
         head = Equation(Name(""), call)  # stands for the EXECUTE (p.30)
-        ordered = reorder([head, *st.equations])
+        ordered = reorder([head, *st.equations], self.name_key)
         out: list[Stmt] = []
         run: list[Equation] = []
 
@@ -968,7 +1048,9 @@ class _ProgramAnalyser:
                 flush()
                 self.call(call, st.line, explicit=True)
                 label = "" if out else st.label
-                out.append(Execute(((call, None),), (), line=st.line, label=label))
+                out.append(
+                    Execute(((call, None),), (), line=st.line, label=label)
+                )
             else:
                 self.store(eq.target, self.expr(eq.value, st.line), st.line)
                 run.append(eq)
@@ -978,13 +1060,15 @@ class _ProgramAnalyser:
     def io(self, st: Io) -> None:
         for name in st.names:
             sym = self.use(name, st.line)
-            if sym.storage in (Storage.LABEL,) or sym.function:
+            if sym.storage is Storage.LABEL or sym.function:
                 raise self.error(
                     st.line, f"{st.verb} {name}: not a variable (1964 p.31)"
                 )
             if st.verb in ("DATA", "READ") and sym.storage is Storage.CONSTANT:
                 raise self.error(
-                    st.line, f"{st.verb} {name}: {name} is a constant"
+                    st.line,
+                    f"{st.verb} {name}: {name} is a LET constant, with no "
+                    "storage (1964 p.15)",
                 )
             if st.verb in ("PUNCH", "READ") and sym.storage not in (
                 Storage.EXTERNAL,
@@ -999,7 +1083,8 @@ class _ProgramAnalyser:
     def ap2(self, st: Ap2) -> None:
         """Names first seen in an AP2 address are internal floating point
         scalars; register names keep their AP1 meaning (planner's call
-        15)."""
+        15).
+        """
         code = st.text.partition(";")[0]
         toks = code.split()
         if (
@@ -1063,37 +1148,21 @@ class _ProgramAnalyser:
     def expr(self, e: Expr, line: int) -> tuple[Type, Shape]:
         """Return the type and shape of E (1964 p.20-23)."""
         match e:
-            case Num(kind="int"):
-                return Type.INTEGER, Shape.SCALAR
-            case Num(kind="float"):
-                return Type.FLOAT, Shape.SCALAR
-            case Num(value=v):
-                return _octal_type(int(v)), Shape.SCALAR
+            case Num():
+                return _num_type(e), Shape.SCALAR
             case Name(name=n):
                 sym = self.use(n, line)
                 if sym.storage is Storage.LABEL:
                     raise self.error(
-                        line, f"{n} is a label; its address is #{n} (1964 p.27)"
+                        line,
+                        f"{n} is a label; its address is #{n} (1964 p.27)",
                     )
                 return sym.type, sym.shape
             case Address(label=label):
                 self.label_ref(label, line)
                 return Type.INTEGER, Shape.SCALAR
-            case Neg(e=x) | Abs(e=x):
-                type_ = self.scalar(x, line, "unary - and |...| (1964 p.22)")
-                if type_ is Type.BOOLEAN:
-                    raise self.error(
-                        line,
-                        "unary - and |...| apply to integer or floating "
-                        "point operands (1964 p.22)",
-                    )
-                return type_, Shape.SCALAR
-            case Not(e=x):
-                if self.scalar(x, line, "not (1964 p.23)") is not Type.BOOLEAN:
-                    raise self.error(
-                        line, "not applies to a Boolean operand (1964 p.23)"
-                    )
-                return Type.BOOLEAN, Shape.SCALAR
+            case Neg() | Abs() | Not():
+                return self.unary(e, line), Shape.SCALAR
             case BinOp():
                 return self.binop(e, line)
             case Power():
@@ -1104,6 +1173,23 @@ class _ProgramAnalyser:
                 return sym.type, Shape.SCALAR
             case Call():
                 return self.call(e, line, explicit=False)
+
+    def unary(self, e: Neg | Abs | Not, line: int) -> Type:
+        """Return the type of an inflected operand (1964 p.22-23)."""
+        if isinstance(e, Not):
+            if self.scalar(e.e, line, "not (1964 p.23)") is not Type.BOOLEAN:
+                raise self.error(
+                    line, "not applies to a Boolean operand (1964 p.23)"
+                )
+            return Type.BOOLEAN
+        type_ = self.scalar(e.e, line, "unary - and |...| (1964 p.22)")
+        if type_ is Type.BOOLEAN:
+            raise self.error(
+                line,
+                "unary - and |...| apply to integer or floating point "
+                "operands (1964 p.22)",
+            )
+        return type_
 
     def binop(self, e: BinOp, line: int) -> tuple[Type, Shape]:
         lt, ls = self.expr(e.left, line)
@@ -1120,10 +1206,13 @@ class _ProgramAnalyser:
             type_ = Type.FLOAT
         else:
             type_ = Type.INTEGER
-        return type_, self.shape(e.op, ls, rs, line)
+        shape = self.shape(e.op, ls, rs, line)
+        if type_ is Type.BOOLEAN or {ls, rs, shape} != {Shape.SCALAR}:
+            self.as_written.add(e)  # not rearranged (p.88-89)
+        return type_, shape
 
     def shape(self, op: str, ls: Shape, rs: Shape, line: int) -> Shape:
-        """The shape of ``l op r`` (1964 p.20-21 rules 1-5)."""
+        """Return the shape of ``l op r`` (1964 p.20-21 rules 1-5)."""
         s = Shape.SCALAR
         if ls is s and rs is s:
             return s
@@ -1154,8 +1243,8 @@ class _ProgramAnalyser:
         if short or base is Type.BOOLEAN:
             if exp is not Type.INTEGER:
                 raise self.error(
-                    line, "a logical operand's exponent is an integer "
-                    "(1964 p.21)"
+                    line,
+                    "a logical operand's exponent is an integer (1964 p.21)",
                 )
             return Type.BOOLEAN
         if exp is Type.BOOLEAN:
@@ -1179,12 +1268,11 @@ class _ProgramAnalyser:
             if len(call.args) != len(lib.args):
                 raise self.error(
                     line,
-                    f"{call.name} takes {len(lib.args)} arguments "
-                    "(1964 p.14)",
+                    f"{call.name} takes {len(lib.args)} arguments (1964 p.14)",
                 )
             got = [self.expr(a, line) for a in call.args]
             if lib.name != "CONTR":
-                self.library_shapes(call.name, lib.args, got, line)
+                self.library_shapes(lib.name, call.name, got, line)
             if isinstance(lib.result, Type):
                 return lib.result, Shape.SCALAR
             return got[0][0], lib.result
@@ -1199,18 +1287,24 @@ class _ProgramAnalyser:
 
     def library_shapes(
         self,
+        key: str,
         name: str,
-        want: Sequence[Shape],
         got: Sequence[tuple[Type, Shape]],
         line: int,
     ) -> None:
-        """Check library arguments: a non-scalar position takes a vector
-        or a matrix (ROW of a vector: NEWTN, 1964 p.72)."""
+        """Check library arguments' shapes as 1964 p.14 gives them.
+
+        ROW also takes a vector: NEWTN applies ROW to a vector (1964
+        p.72), and ROW is LENGTH's routine (*210, p.14 and p.54).
+        """
+        want = LIBRARY_1964[key].args
         for k, (w, (_, s)) in enumerate(zip(want, got, strict=True), 1):
-            if (w is Shape.SCALAR) != (s is Shape.SCALAR):
-                what = "a scalar" if w is Shape.SCALAR else "non-scalar"
+            allowed = {w, Shape.VECTOR} if key == "ROW" else {w}
+            if s not in allowed:
+                what = " or ".join(sorted(x.value for x in allowed))
                 raise self.error(
-                    line, f"argument {k} of {name} must be {what} (1964 p.14)"
+                    line,
+                    f"argument {k} of {name} must be a {what} (1964 p.14)",
                 )
 
 
