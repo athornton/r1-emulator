@@ -198,13 +198,16 @@ class Declare(_Statement):
 class LetItem:
     """One ``NAME=value`` of a LET (1964 p.15-16).
 
-    ``address`` is True for ``#NAME=+n``.  The value is a number (a minus
-    sign folded in) or a name: TRUE, FALSE, another name, or a register.
+    ``address`` is True for ``#NAME=+n``, and ``opcode`` is True when
+    that ``n`` has five octal digits, an operation code for AP2 lines
+    (planner's call 16).  The value is a number (a minus sign folded in) or
+    a name: TRUE, FALSE, another name, or a register.
     """
 
     name: str
     value: Num | Name
     address: bool = False
+    opcode: bool = False
 
 
 @dataclass(frozen=True)

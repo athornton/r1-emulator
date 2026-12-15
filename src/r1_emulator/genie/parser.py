@@ -689,12 +689,16 @@ class _Reader:
             toks.expect("=")
             given = toks.peek()
             value = self.let_value(toks)
-            if address and given.kind is TokenKind.OCTAL:
-                # Five octal digits are an operation code for AP2 lines;
-                # fewer are a fixed codeword address (planner's call 16).
-                if len(given.text) == len("+nnnnn"):
-                    self.opcodes.add(name)
-            items.append(LetItem(name, value, address))
+            # Five octal digits are an operation code for AP2 lines; fewer
+            # are a fixed codeword address (planner's call 16).
+            opcode = (
+                address
+                and given.kind is TokenKind.OCTAL
+                and len(given.text) == len("+nnnnn")
+            )
+            if opcode:
+                self.opcodes.add(name)
+            items.append(LetItem(name, value, address, opcode))
             if not toks.accept(","):
                 break
         toks.end()
