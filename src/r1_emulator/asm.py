@@ -718,7 +718,7 @@ class _Assembler:
         self, line: _Line, item: str, *, combined: bool = False
     ) -> tuple[int, bool]:
         """Return the code of one item of OPN and whether it sets @."""
-        m = re.fullmatch(r"([A-Z0-9]+)((?:->|→|\+[0-7]+)*)", item)
+        m = re.fullmatch(r"([.\u2190A-Z0-9]+)((?:->|→|\+[0-7]+)*)", item)
         if not m:
             raise AssemblyError(line.lineno, "OPN", f"cannot read {item!r}")
         base, options = m.groups()
@@ -1037,7 +1037,8 @@ def is_operation(token: str, opcodes: Collection[str] = ()) -> bool:
     """Say whether TOKEN is an operation code in an AP2 line.
 
     True for an AP1 or AP2 mnemonic (with options), ``IF(...)``, ``+`` and
-    five octal digits, or a name in OPCODES; pseudo-orders are not
+    five octal digits, or a name in OPCODES (spelled as in the source, not
+    through `ap2_name`); pseudo-orders are not
     operations.
     """
     name = token.lstrip("-")
@@ -1092,6 +1093,20 @@ def _ap2_addr(lineno: int, text: str) -> str:
     return prefix + "".join(out) + suffix
 
 
+def _ap2_aux(text: str) -> str:
+    """Translate AUX: absolute numbers follow AP2's rules, registers stay.
+
+    AL p.2 allows a blank, an absolute number, or the register forms
+    ``U-F``, ``Bi+1`` and so on; a bare number is decimal and ``+n`` octal,
+    as in ADDR, and AP1's AUX takes octal.
+    """
+    if text.isdigit():
+        return f"{int(text):o}"
+    if re.fullmatch(r"\+[0-7]+", text):
+        return text[1:]
+    return text
+
+
 def _ap2_fields(
     text: str, opcodes: Collection[str]
 ) -> tuple[str, str, str, list[str], str]:
@@ -1119,11 +1134,13 @@ def _ap2_translate(text: str, opcodes: Collection[str], lineno: int) -> str:
         )
     if opn.startswith("+") and re.fullmatch(r"\+[0-7]{5}", opn):
         opn = opn[1:]
+    elif opn in opcodes:
+        opn = ap2_name(opn)
     tag = rest.pop() if len(rest) > 1 and rest[-1] in _TAGS else ""
     operand = ""
     if rest:
         addr, comma, aux = _split_operand("".join(rest))
-        operand = _ap2_addr(lineno, addr) + comma + aux
+        operand = _ap2_addr(lineno, addr) + comma + _ap2_aux(aux)
     parts = [setu, opn, operand, tag, comment.strip()]
     body = " ".join(p for p in parts if p)
     return f"{ap2_name(label)} {body}" if label else f" {body}"
@@ -1135,8 +1152,12 @@ def ap2_line(text: str, *, opcodes: Mapping[str, int] | None = None) -> str:
     A label in column 1 stays there, and a blank-led line stays
     blank-led.  ``#`` becomes ``@``, a bare number is decimal (``d48``),
     ``+octal`` and ``++n`` are octal, names go through `ap2_name`, and the
-    names in OPCODES are operation codes.  Registers keep their AP1
-    meaning (planner's call 15).
+    names in OPCODES are operation codes.  The keys of OPCODES (and of
+    the OPCODES given to `is_operation`) are spelled as in the AP2 source,
+    as ``LET`` wrote them; they are emitted through `ap2_name`.  AUX
+    numbers follow the same rules as ADDR.  Registers keep their AP1
+    meaning (planner's call 15).  Internal whitespace is normalised to
+    single blanks.
 
     Raises
     ------
@@ -1152,9 +1173,8 @@ def _ap2_source(source: str) -> str:
     out = []
     for lineno, raw in enumerate(source.splitlines(), start=1):
         if m := _AP2_LET.fullmatch(raw):
-            name = ap2_name(m.group(1))
-            opcodes[name] = int(m.group(2), 8)
-            out.append(f"{name} EQU {m.group(2)}")
+            opcodes[m.group(1)] = int(m.group(2), 8)
+            out.append(f"{ap2_name(m.group(1))} EQU {m.group(2)}")
         elif raw.split(None, 1)[:1] == ["LET"]:
             raise AssemblyError(lineno, "OPN", "LET needs NAME=+nnnnn")
         else:

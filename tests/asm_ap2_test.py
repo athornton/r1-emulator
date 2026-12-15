@@ -117,7 +117,9 @@ def test_ap1_names_with_dot_and_arrow() -> None:
     assert prog.words[1] & 0o77777 == 1  # .J at word 3: 3 - (1 + 1)
 
 
-def test_cli_asm_ap2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_asm_ap2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     text = " LET QSR=+45061\n QSR #15\n CLA j\nj CLA Z\n"
     (tmp_path / "x.ap2").write_text(text)
     (tmp_path / "x.txt").write_text(text)
@@ -126,3 +128,16 @@ def test_cli_asm_ap2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["asm", "--ap2", str(tmp_path / "x.txt")]) == 0
     assert capsys.readouterr().out == first
     assert first
+
+
+def test_ap2_let_name_with_lower_case_is_an_opcode() -> None:
+    assert is_operation("Qsr", {"Qsr": 0o45061})
+    assert ap2_line(" Qsr #15", opcodes={"Qsr": 0o45061}) == " Q.SR @d15"
+    prog = assemble(" LET Qsr=+45061\n Qsr #15\n", ap2=True)
+    assert to_octal(prog.words[1]).split()[1] == "45061"
+
+
+def test_ap2_aux_numbers_are_decimal_unless_plus() -> None:
+    assert ap2_line(" CLA Z,10") == " CLA Z,12"
+    assert ap2_line(" CLA Z,+10") == " CLA Z,10"
+    assert ap2_line(" CLA Z,B1+X") == " CLA Z,B1+X"
