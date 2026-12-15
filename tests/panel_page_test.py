@@ -154,7 +154,7 @@ def test_people_page_names_everyone() -> None:
     html = (STATIC / "index.html").read_text()
     assert [p for p in PEOPLE if p not in html] == []
     assert 'id="cyprus-paragraph"' in html
-    assert "[Adam Thornton will write this paragraph.]" in html
+    assert "more importantly, as a good man" in html
     assert CHM in html
     assert 'id="memoriam-link"' in html
     assert 'id="people"' in html
