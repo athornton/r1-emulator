@@ -77,11 +77,14 @@ def test_symbol_table_overflow() -> None:
 def test_execute_passes_parameters() -> None:
     s = GenieSpirel1964()
     m = s.machine
-    cell = s.load_program("ONE", program(" T7 STO CELL\n TRA @PF\nCELL OCT 0\n"))
+    cell = s.load_program(
+        "ONE", program(" T7 STO CELL\n TRA @PF\nCELL OCT 0\n")
+    )
     assert s.execute("ONE", [1234]) is Halt.HTR
     assert m.mem[cell + 2] == 1234
     s.load_program(
-        "TWO", program(" CLA B6-2,U->T4\n CLA B6-1,U->T5\n SB6 B6-2\n TRA @PF\n")
+        "TWO",
+        program(" CLA B6-2,U->T4\n CLA B6-1,U->T5\n SB6 B6-2\n TRA @PF\n"),
     )
     assert s.execute("TWO", [11, 22]) is Halt.HTR
     assert m.a[4:6] == [11, 22]
@@ -94,7 +97,7 @@ def test_execute_passes_parameters() -> None:
 
 def test_run_tape_frames() -> None:
     tape = run_tape("PA")
-    assert tape[: 19] == octal_word_frames(ACTIVATE_STEX)
+    assert tape[:19] == octal_word_frames(ACTIVATE_STEX)
     assert tape[19:38] == octal_word_frames(EXECUTE_BY_NAME)
     assert tape[38] == CR
     assert len(tape) == 44

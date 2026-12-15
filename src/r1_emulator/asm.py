@@ -87,6 +87,7 @@ __all__ = [
     "assemble",
     "assemble_file",
     "is_operation",
+    "is_setu",
     "name_word",
     "printer_char",
 ]
@@ -1062,6 +1063,16 @@ def is_operation(token: str, opcodes: Collection[str] = ()) -> bool:
         or base in opcodes
         or bool(re.fullmatch(r"[0-7]{5}", base))
     )
+
+
+def is_setu(token: str) -> bool:
+    """Say whether TOKEN is a SETU field: a register form or octal digits.
+
+    In an AP2 line a SETU comes before the operation code, so a statement
+    whose first token is a SETU is AP2 only if its second token is an
+    operation code (planner's call 5).
+    """
+    return bool(token) and _parse_setu(token) is not None
 
 
 def _ap2_term(lineno: int, tok: str, *, octal: bool) -> str:
