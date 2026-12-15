@@ -1,0 +1,829 @@
+"""The 1964 GENIE code generator: one program's AP1 text.
+
+`generate` writes a program as AP1 (``NAME ORG`` ... ``END``) in the
+templates of the 1964 notes (*Notes on the Genie compiler*, appendix
+"Genie coding conventions", 1964 p.76-89) and the compile listings that
+survive: REMND (p.62), SUBR (p.63-65) and POLY (SP64 p.99).
+
+Layout (planner's call 3): the ←BGIN sequence, the code, the END
+sequence; then constants and internal scalars in order of first use;
+then the reference words, one block, in the p.50 AP1 form
+``NAME BCD NAME  0000`` (``A000`` sets the ``*`` bit, for a function or a
+non-scalar).
+
+Expressions (p.83-89, read against the listings):
+
+- Formulae are rearranged first (`rearrange_in`, p.88-89).
+- A scalar mentioned two or more times on the right side of an equation
+  is loaded into T6, T5, T4 before the formula (p.87, "storage of scalars
+  mentioned two or more times in one equation"); REMND's B goes to T6 and
+  A to T5, so the right-most is taken first.  Temporaries take the other
+  T registers from T4 up (REMND's T4, POLY's T4 beside Q in T6), then the
+  B6-list (p.79-80).  Fast registers the command names are not used.
+- ``l op r``: with r simple, l then ``op r``; with l simple, r then
+  ``op l``, or the reverse operation (BSF, VDF; SUBR word 74's
+  ``16700 ←ONEF``) when op does not commute; otherwise l, saved to a
+  temporary, then r, then the reverse operation on the temporary.  A
+  negated l is saved without its sign, which goes on the operand
+  (REMND's ``FAD -T4``).
+- The first load of a formula with operations is ``21740`` (CLA with
+  OP3 = 4), as every such load in the SUBR and POLY listings; a formula
+  that is one operand is loaded with CLA (SUBR word 53, ``j=1``).  A load
+  of T4-T7 folds into the next order's SETU (REMND words 6 and 11).
+- Floating division clears R first (``12700``, REMND word 6).
+
+Choices where the manual is silent (each is also noted where it is made):
+
+- Integer arithmetic uses ADD, SUB, IMP and IDV (their reverses BUS and
+  VDI); the manual gives no integer templates.  ``LDR @Z`` clears R
+  before IDV and VDI, which move R (exponent field included) into U.
+- A float raised to a constant integer 1-7 is multiplied out (p.84, SP64
+  p.99 words 40-41 and 47-50); every other power calls *215 (integer to
+  integer) or *216, with the exponent in R and the base in U (p.55).
+- A program with no parameters gets the k=1 scalar frame without the
+  store to ←T7ST.
+- A single parameter that is a fast register name (T4-T7, B1-B5) is the
+  "fast" case of p.77; uses of it in the program are the register.
+- Calls: one argument that is a name or number is loaded with
+  ``CLA x,U->T7`` (SUBR word 4); one computed argument goes to T7 by the
+  TSR's AUX (REMND word 7).  Several arguments are pushed as SUBR words
+  47-50 and 56-61 push them: ``CLA+2 PF+k-1,B6+1`` for a parameter,
+  ``Z BAU+2 @NAME,B6+1`` for an internal or named constant,
+  ``CLA+2 REF,B6+1`` for an external, and ``STO ←Pn,I->B1`` then
+  ``B1 BNA+2 @Z,B6+1`` for anything else (p.80-81).  ←Pn are numbered
+  through the program, never reused.
+- Integer arguments of SIN ... COT and FIX are floated; other arguments
+  are passed as they are.
+- A store into B1-B5 whose last order has its AUX in use is
+  ``CLA U,U->Bi``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import NoReturn
+
+from ..asm import ap2_name, name_word
+from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
+from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
+from .dialect import NOT_YET_1967, Dialect, GenieError
+from .library import LIBRARY_1964, Shape, Type
+from .nodes import (
+    Abs,
+    Address,
+    And,
+    Assign,
+    Bcd,
+    BinOp,
+    Call,
+    CondAssign,
+    Declare,
+    Equation,
+    Execute,
+    Expr,
+    Flag,
+    For,
+    Io,
+    Jump,
+    Let,
+    Name,
+    Neg,
+    Not,
+    Num,
+    Numbers,
+    Or,
+    Power,
+    Rel,
+    Rem,
+    Repeat,
+    Stmt,
+    Sub,
+)
+
+__all__ = ["generate", "name_order_fields"]
+
+_TEMPS = ("T4", "T5", "T6")  # p.87
+_FAST = frozenset({"T4", "T5", "T6", "T7", "B1", "B2", "B3", "B4", "B5"})
+_SAVE = 0o136  # SAVE, p.77
+_UNSAVE = 0o137  # UNSAVE, p.77
+_INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
+_FLOATED_ARGS = frozenset(
+    {"SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT", "FIX"}
+)
+_REGISTER_TEXT = re.compile(r"-?(\|T[4-7]\||T[4-7])")
+
+# Operations by type: (as written, reversed).  p.84; FDV clears R first
+# (12700, REMND word 6); VDF is 16700 (SUBR word 74).
+_FLOAT_OPS = {
+    "+": ("FAD", "FAD"),
+    "-": ("FSB", "BSF"),
+    "*": ("FMP", "FMP"),
+    "/": ("FDV+2000", "VDF"),
+}
+_INT_OPS = {  # the manual is silent: ADD, SUB, IMP, IDV
+    "+": ("ADD", "ADD"),
+    "-": ("SUB", "BUS"),
+    "*": ("IMP", "IMP"),
+    "/": ("IDV", "VDI"),
+}
+
+_NOT_YET = {
+    CondAssign: "conditional commands",
+    Jump: "CC=# jumps",
+    For: "FOR and REPEAT",
+    Repeat: "FOR and REPEAT",
+    Io: "DATA, PRINT, PUNCH and READ",
+    Bcd: "BCD",
+    Numbers: "NUMBERS",
+}
+
+
+def name_order_fields(name: str) -> tuple[int, int, int, int]:
+    """Return the (SETU, OPN, AUX, IM) fields that hold NAME's word.
+
+    They put bits 1-30 of `name_word` (the name in printer hexads) in an
+    order, for the I/O parameter words of 1964 p.65 (planner's call 8).
+    """
+    bits = name_word(name) >> 24
+    return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
+
+
+def _neg(text: str) -> str:
+    return text[1:] if text.startswith("-") else "-" + text
+
+
+def _abs(text: str) -> str:
+    text = text.removeprefix("-")
+    return text if text.startswith("|") else f"|{text}|"
+
+
+def _const_label(n: int) -> str:
+    """←NUMB, ←NUM2 ... ←NUM9, ←N10 ... (planner's call 4)."""
+    if n == 1:
+        return "←NUMB"
+    return f"←NUM{n}" if n < 10 else f"←N{n}"
+
+
+def _pf(k: int) -> str:
+    """The address of parameter k's word on the B6-list: PF+k-1 (p.79)."""
+    return "PF" if k == 1 else f"PF+d{k - 1}"
+
+
+@dataclass
+class _Order:
+    op: str
+    addr: str = ""
+    setu: str = ""
+    aux: str = ""
+    label: str = ""
+    comment: str = ""
+    aux_ok: bool = True  # False for TSR: its AUX acts before the call
+    fold: str = ""  # a T-register load that may become the next SETU
+
+    def text(self) -> str:
+        operand = self.addr + (f",{self.aux}" if self.aux else "")
+        body = " ".join(p for p in (self.setu, self.op, operand) if p)
+        line = f"{self.label} {body}" if self.label else f" {body}"
+        return f"{line}  ; {self.comment}" if self.comment else line
+
+
+class _Generator:
+    """The code of one program, statement by statement."""
+
+    def __init__(self, info: ProgramInfo) -> None:
+        self.info = info
+        self.orders: list[_Order] = []
+        self.storage: dict[str, str] = {}  # label -> data line, first use
+        self.constants: dict[int, str] = {}  # word -> label
+        self.numbered = 0
+        self.refs: dict[str, bool] = {}  # label -> * bit
+        self.p_count = 0
+        self.pending = ""
+        self.comment = ""
+        self.line = 0
+        self.preloaded: dict[str, str] = {}  # symbol name -> register
+        self.free: list[str] = []
+        self.params = info.params
+        k = len(self.params)
+        first = self.params[0] if k == 1 else None
+        self.fast = first is not None and first.name in _FAST
+        self.t7st = (
+            first is not None
+            and not self.fast
+            and first.shape is Shape.SCALAR
+        )
+        self.uses_pf = k > 1 or (
+            first is not None and not self.fast and not self.t7st
+        )
+
+    # -------------------------------------------------------- errors
+
+    def not_yet(self, what: str) -> NoReturn:
+        raise GenieError(self.line, f"not implemented yet: {what}")
+
+    # -------------------------------------------------------- emitting
+
+    def emit(self, op: str, addr: str = "", aux: str = "", setu: str = "") -> _Order:
+        order = _Order(op, addr, setu, aux, self.pending, self.comment)
+        self.pending = self.comment = ""
+        self.orders.append(order)
+        return order
+
+    def op(self, op: str, addr: str, aux: str = "") -> _Order:
+        """Emit an operation on U, folding a T-register load into SETU."""
+        last = self.orders[-1] if self.orders else None
+        if last is not None and last.fold and not last.aux:
+            self.orders.pop()
+            order = _Order(op, addr, last.fold, aux, last.label, last.comment)
+            self.orders.append(order)
+            return order
+        return self.emit(op, addr, aux)
+
+    def load(self, text: str, *, top: bool) -> None:
+        """Load an operand into U: CLA alone, 21740 in a formula."""
+        order = self.emit("CLA" if top else "CLA+40", text)
+        if not top and _REGISTER_TEXT.fullmatch(text):
+            order.fold = text
+
+    def to_register(self, reg: str) -> None:
+        """Copy U to a register by the last order's AUX, if it is free."""
+        last = self.orders[-1]
+        if not last.aux and last.aux_ok:
+            last.aux = f"U->{reg}"
+        elif reg.startswith("T"):
+            self.emit("STO", reg)
+        else:
+            self.emit("CLA", "U", f"U->{reg}")
+
+    def label_next(self, label: str) -> None:
+        if self.pending:
+            self.emit("NOP")
+        self.pending = label
+
+    # -------------------------------------------------------- storage
+
+    def keep(self, label: str, data: str) -> str:
+        self.storage.setdefault(label, data)
+        return label
+
+    def constant(self, word: int, data: str) -> str:
+        """Return the label of a constant word (planner's call 4)."""
+        word &= WORD_MASK
+        if word not in self.constants:
+            if word == float_word(1.0):
+                label = "←ONEF"
+            elif word == float_word(2.0**47):
+                label = "←TW47"
+            else:
+                self.numbered += 1
+                label = _const_label(self.numbered)
+            self.constants[word] = label
+        return self.keep(self.constants[word], data)
+
+    def tw47(self) -> str:
+        return self.constant(float_word(2.0**47), "DEC 140737488355328.0")
+
+    def ref(self, sym: Symbol) -> str:
+        """Return the label of an external's reference word (p.78-79)."""
+        star = sym.function or sym.shape is not Shape.SCALAR
+        self.refs.setdefault(sym.name, star)
+        return sym.name
+
+    def symbol(self, name: str) -> Symbol:
+        return self.info.symbols[ap2_name(name)]
+
+    # -------------------------------------------------------- operands
+
+    def value(self, sym: Symbol) -> str:
+        """Return the operand text of a scalar's value (p.79)."""
+        if sym.name in self.preloaded:
+            return self.preloaded[sym.name]
+        match sym.storage:
+            case Storage.REGISTER:
+                reg = sym.register
+                if reg in ("CC", ""):
+                    self.not_yet(f"{reg or sym.name} as a value")
+                return f"@{reg}" if reg.startswith("B") else reg
+            case Storage.PARAMETER if self.fast:
+                return sym.name
+            case Storage.PARAMETER if not self.t7st:
+                return "*" + _pf(sym.param_index)
+            case Storage.EXTERNAL:
+                return "*" + self.ref(sym)
+            case Storage.LABEL:
+                return "@" + sym.name
+            case _:
+                return self.storage_label(sym)
+
+    def number(self, n: Num, want: Type) -> str:
+        """Return a number's operand: an immediate integer below 2^15, or
+        a constant word.  An integer wanted floating is floated now
+        (p.84).
+        """
+        if n.kind == "octal":
+            word = int(n.value) & WORD_MASK
+            if want is Type.FLOAT and word >> 48 == 0:
+                x = float(mant_to_int(word))
+                return self.constant(float_word(x), f"DEC {x!r}")
+            return self.constant(word, f"OCT {word:o}")
+        if n.kind == "float" or want is Type.FLOAT:
+            x = float(n.value)
+            return self.constant(float_word(x), f"DEC {x!r}")
+        v = int(n.value)
+        if abs(v) <= 0o77777:
+            return f"@d{v}" if v >= 0 else f"-@d{-v}"
+        return self.constant(int_to_word(v), f"DEC {v}")
+
+    def operand(self, e: Expr, want: Type) -> str | None:
+        """Return E as one order's operand of type WANT, or None."""
+        match e:
+            case Num():
+                return self.number(e, want)
+            case Name(name=n):
+                sym = self.symbol(n)
+                if sym.function and sym.storage is Storage.EXTERNAL:
+                    return None
+                self.scalar(sym)
+                if want is Type.FLOAT and sym.type is Type.INTEGER:
+                    if sym.storage is Storage.CONSTANT:
+                        x = float(mant_to_int(sym.constant or 0))
+                        return self.constant(float_word(x), f"DEC {x!r}")
+                    return None
+                return self.value(sym)
+            case Address(label=label):
+                return "@" + ap2_name(label)
+            case Neg(e=x):
+                inner = self.operand(x, want)
+                return None if inner is None else _neg(inner)
+            case Abs(e=x):
+                inner = self.operand(x, want)
+                return None if inner is None else _abs(inner)
+        return None
+
+    def scalar(self, sym: Symbol) -> None:
+        if sym.shape is not Shape.SCALAR:
+            self.not_yet("vector and matrix operations")
+
+    def type_of(self, e: Expr) -> Type:
+        """Return the type of E (1964 p.20-22, p.84)."""
+        match e:
+            case Num(kind="octal"):
+                return (
+                    Type.INTEGER if int(e.value) >> 48 == 0 else Type.FLOAT
+                )
+            case Num(kind=kind):
+                return Type.INTEGER if kind == "int" else Type.FLOAT
+            case Name(name=n) | Sub(base=n):
+                return self.symbol(n).type
+            case Address():
+                return Type.INTEGER
+            case Neg(e=x) | Abs(e=x):
+                return self.type_of(x)
+            case Not():
+                return Type.BOOLEAN
+            case BinOp(left=lhs, right=rhs) | Power(base=lhs, exponent=rhs):
+                types = {self.type_of(lhs), self.type_of(rhs)}
+                if Type.BOOLEAN in types or self.logical(e):
+                    return Type.BOOLEAN
+                return Type.FLOAT if Type.FLOAT in types else Type.INTEGER
+            case Call(name=n):
+                lib = LIBRARY_1964.get(ap2_name(n))
+                if lib is not None:
+                    return (
+                        lib.result if isinstance(lib.result, Type) else Type.FLOAT
+                    )
+                return self.symbol(n).type
+        msg = f"no type for {e}"  # pragma: no cover
+        raise AssertionError(msg)
+
+    def logical(self, e: Expr) -> bool:
+        """Say whether E is SL^k or IL^k (p.21 rule 7)."""
+        return (
+            isinstance(e, Power)
+            and isinstance(e.base, Name)
+            and self.symbol(e.base.name).register in ("SL", "IL")
+        )
+
+    # -------------------------------------------------------- temporaries
+
+    def save(self) -> str:
+        """Save U as a temporary: T4 up, else the B6-list (p.79-80, p.87)."""
+        if self.free:
+            reg = self.free.pop(0)
+            self.to_register(reg)
+            return reg
+        self.emit("STO", "B6", "B6+1")
+        return "B6"
+
+    def use(self, op: str, temp: str, *, negate: bool) -> None:
+        if temp == "B6":
+            self.op(op, _neg("B6-1") if negate else "B6-1", "B6-1")
+            return
+        self.op(op, _neg(temp) if negate else temp)
+        self.free.append(temp)
+        self.free.sort()
+
+    # -------------------------------------------------------- expressions
+
+    def gen(self, e: Expr, want: Type, *, top: bool = False) -> None:
+        """Leave E's value in U, as type WANT (an integer may be floated)."""
+        if self.type_of(e) is Type.BOOLEAN:
+            self.not_yet("Boolean operations")
+        if want is Type.FLOAT and self.type_of(e) is Type.INTEGER:
+            self.floated(e)
+            return
+        if (text := self.operand(e, want)) is not None:
+            self.load(text, top=top)
+            return
+        match e:
+            case Neg(e=x):
+                self.gen(x, want)
+                self.emit("CLA", "-U")
+            case Abs(e=x):
+                self.gen(x, want)
+                self.emit("CLA", "|U|")
+            case BinOp():
+                self.binop(e, want)
+            case Power():
+                self.power(e, want)
+            case Call():
+                self.call(e)
+            case Name(name=n):  # a function executed implicitly (p.78)
+                self.call(Call(n, ()))
+            case Sub():
+                self.not_yet("subscripted variables")
+            case _:  # pragma: no cover
+                self.not_yet(type(e).__name__)
+
+    def floated(self, e: Expr) -> None:
+        """Float an integer: ``+53100 -A``, ``FMP ←TW47`` (p.84)."""
+        if (text := self.operand(e, Type.FLOAT)) is not None:
+            self.load(text, top=False)  # a constant, floated now
+            return
+        if (text := self.operand(e, Type.INTEGER)) is None:
+            self.gen(e, Type.INTEGER)
+            text = "U"
+        self.emit("53100", _neg(text))
+        self.emit("FMP", self.tw47())
+
+    def binop(self, e: BinOp, want: Type) -> None:
+        ops = _FLOAT_OPS if want is Type.FLOAT else _INT_OPS
+        forward, reverse = ops[e.op]
+        clear_r = forward == "IDV"  # R's exponent would reach U
+        if (right := self.operand(e.right, want)) is not None:
+            self.gen(e.left, want)
+            if clear_r:
+                self.emit("LDR", "@Z")
+            self.op(forward, right)
+        elif (left := self.operand(e.left, want)) is not None:
+            self.gen(e.right, want)
+            if clear_r:
+                self.emit("LDR", "@Z")
+            self.op(reverse, left)
+        else:
+            negate = isinstance(e.left, Neg)
+            first = e.left.e if isinstance(e.left, Neg) else e.left
+            self.gen(first, want)
+            temp = self.save()
+            self.gen(e.right, want)
+            if clear_r:
+                self.emit("LDR", "@Z")
+            self.use(reverse, temp, negate=negate)
+
+    def power(self, e: Power, want: Type) -> None:
+        """``A^B`` (p.21, p.84; SP64 p.99 words 40-41 and 47-50)."""
+        ex = e.exponent
+        k = None
+        if isinstance(ex, Num) and ex.kind == "int":
+            k = int(ex.value)
+        base_float = self.type_of(e.base) is Type.FLOAT
+        if want is Type.FLOAT and base_float and k is not None and 1 <= k <= 7:
+            self.multiplied(e.base, k)
+            return
+        exponent = self.operand(ex, want)
+        if exponent is not None:
+            self.gen(e.base, want)
+            self.emit("LDR", exponent)
+        else:
+            self.gen(ex, want)
+            temp = self.save()
+            self.gen(e.base, want)
+            if temp == "B6":
+                self.emit("LDR", "B6-1", "B6-1")
+            else:
+                self.emit("LDR", temp)
+                self.free.append(temp)
+                self.free.sort()
+        routine = _INT_POWER if want is Type.INTEGER else _FLOAT_POWER
+        self.tsr(f"@*{routine:o}")
+
+    def multiplied(self, base: Expr, k: int) -> None:
+        """A float to a constant power 1-7, multiplied out (p.84)."""
+        text = self.operand(base, Type.FLOAT)
+        reg = text if text and _REGISTER_TEXT.fullmatch(text) else ""
+        if k == 1:
+            self.gen(base, Type.FLOAT)
+        elif k == 2 and reg:
+            self.emit("FMP", reg, setu=reg)  # SP64 p.99 word 41
+        elif k == 2:
+            self.gen(base, Type.FLOAT)
+            self.emit("FMP", text or "U")
+        else:  # SP64 p.99 words 47-50: repeat FMP T7 k-1 times
+            if not reg:
+                self.gen(base, Type.FLOAT)
+            self.emit("SB1,ERM", f"@d{k - 1}", "U->T7", setu=reg)
+            self.emit("FMP", "T7", "B1-1")
+
+    # -------------------------------------------------------- calls
+
+    def tsr(self, target: str, aux: str = "") -> None:
+        """TSR, then ``SPF @*END+1`` if parameters are addressed through
+        PF (p.82, p.88).
+        """
+        self.emit("TSR", target, aux).aux_ok = False
+        if self.uses_pf:
+            self.emit("SPF", "@*END+1")
+
+    def call(self, c: Call) -> None:
+        """Execute a program or library function; its result is in U."""
+        key = ap2_name(c.name)
+        lib = LIBRARY_1964.get(key)
+        if lib is not None:
+            if key in ("INV", "TRAN"):
+                self.not_yet(f"{c.name} (milestone 2)")
+            if isinstance(lib.result, Shape) and not lib.explicit_only:
+                self.not_yet("vector and matrix results")
+            target = f"@*{lib.codeword:o}"
+        else:
+            sym = self.symbol(c.name)
+            if sym.shape is not Shape.SCALAR:
+                self.not_yet("vector and matrix results")
+            target = (
+                f"@*{sym.fixed:o}"
+                if sym.fixed is not None
+                else "@*" + self.ref(sym)
+            )
+        if len(c.args) == 1:
+            self.single(c.args[0], key, target)
+            return
+        for arg in c.args:
+            self.push(arg)
+        self.tsr(target)
+
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """One argument goes to T7 (p.80; SUBR word 4, REMND word 7)."""
+        if isinstance(arg, Name):
+            sym = self.symbol(arg.name)
+            if sym.shape is not Shape.SCALAR:
+                self.emit("CLA", self.representation(sym), "U->T7")
+                self.tsr(target)
+                return
+        want = self.type_of(arg)
+        if key in _FLOATED_ARGS and key in LIBRARY_1964:
+            want = Type.FLOAT
+        if isinstance(arg, Name | Num | Neg | Abs) and (
+            text := self.operand(arg, want)
+        ):
+            self.emit("CLA", text, "U->T7")
+            self.tsr(target)
+            return
+        self.gen(arg, want, top=True)
+        self.tsr(target, "U->T7")
+
+    def representation(self, sym: Symbol) -> str:
+        """The word a non-scalar is passed by: its * codeword address."""
+        if sym.storage is Storage.PARAMETER and not self.t7st:
+            return _pf(sym.param_index)
+        if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+            return self.ref(sym)
+        return self.not_yet("this non-scalar as an argument")
+
+    def storage_label(self, sym: Symbol) -> str:
+        """Return the label of a scalar stored in the program, or ""."""
+        match sym.storage:
+            case Storage.INTERNAL:
+                return self.keep(sym.name, "OCT 0")
+            case Storage.CONSTANT:
+                return self.keep(sym.name, f"OCT {sym.constant or 0:o}")
+            case Storage.LABEL:
+                return sym.name
+            case Storage.PARAMETER if self.t7st:
+                return self.keep("←T7ST", "OCT 0")
+        return ""
+
+    def push(self, arg: Expr) -> None:
+        """Push an argument's address on the B6-list (p.80-81)."""
+        sym = self.symbol(arg.name) if isinstance(arg, Name) else None
+        if sym is not None and not sym.function:
+            if sym.storage is Storage.PARAMETER and not (self.fast or self.t7st):
+                self.emit("CLA+2", _pf(sym.param_index), "B6+1")
+                return
+            if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+                self.emit("CLA+2", self.ref(sym), "B6+1")
+                return
+            if label := self.storage_label(sym):
+                self.emit("BAU+2", "@" + label, "B6+1", setu="Z")
+                return
+            if sym.shape is not Shape.SCALAR:
+                self.not_yet("this non-scalar as an argument")
+        self.p_count += 1
+        name = self.keep(f"←P{self.p_count}", "OCT 0")
+        self.gen(arg, self.type_of(arg), top=True)
+        self.emit("STO", name, "I->B1")
+        self.emit("BNA+2", "@Z", "B6+1", setu="B1")
+
+    # -------------------------------------------------------- commands
+
+    def statement(self, st: Stmt) -> None:
+        self.line = st.line
+        if st.label:
+            self.label_next(ap2_name(st.label))
+        self.comment = f"line {st.line}"
+        match st:
+            case Assign(equations=eqs):
+                self.command(eqs)
+            case Execute(cases=cases, equations=()):
+                if len(cases) != 1 or cases[0][1] is not None:
+                    self.not_yet("conditional EXECUTE")
+                self.command((), cases[0][0])
+            case Declare() | Let() | Rem():
+                pass
+            case _:
+                what = _NOT_YET.get(type(st), "embedded AP2")
+                self.not_yet(what)
+
+    def command(self, eqs: tuple[Equation, ...], call: Call | None = None) -> None:
+        """Code an arithmetic command or EXECUTE, setting up T4-T6."""
+        named = self.named_registers(eqs, call)
+        if call is not None:
+            self.free = [t for t in _TEMPS if t not in named]
+            self.call(call)
+        for eq in eqs:
+            self.free = [t for t in _TEMPS if t not in named]
+            self.equation(eq)
+        self.preloaded = {}
+
+    def named_registers(
+        self, eqs: tuple[Equation, ...], call: Call | None
+    ) -> set[str]:
+        """T4-T6 named in the command, which the compiler leaves alone."""
+        exprs: list[Expr] = [eq.value for eq in eqs]
+        exprs += [eq.target for eq in eqs if isinstance(eq.target, Name)]
+        if call is not None:
+            exprs.append(call)
+        named = set()
+        for e in exprs:
+            for n in _names(e):
+                sym = self.info.symbols.get(ap2_name(n))
+                if sym is not None and sym.register in _TEMPS:
+                    named.add(sym.register)
+        return named
+
+    def equation(self, eq: Equation) -> None:
+        if isinstance(eq.target, Sub):
+            self.not_yet("subscripted variables")
+        sym = self.symbol(eq.target.name)
+        if sym.shape is not Shape.SCALAR:
+            for n in _calls(eq.value):
+                if ap2_name(n) in ("INV", "TRAN"):
+                    self.not_yet(f"{n} (milestone 2)")
+            self.not_yet("vector and matrix stores")
+        value = rearrange_in(self.info, eq.value)
+        self.preload(value)
+        self.gen(value, self.type_of(value), top=True)
+        self.preloaded = {}
+        self.store(sym)
+
+    def preload(self, value: Expr) -> None:
+        """Load scalars mentioned twice or more into T6, T5, T4 (p.87)."""
+        counts: dict[str, int] = {}
+        syms: dict[str, Symbol] = {}
+        for n in reversed(_names(value)):
+            sym = self.info.symbols.get(ap2_name(n))
+            if sym is None or sym.function or sym.shape is not Shape.SCALAR:
+                continue
+            if sym.storage not in (
+                Storage.INTERNAL,
+                Storage.EXTERNAL,
+                Storage.PARAMETER,
+            ) or (sym.storage is Storage.PARAMETER and self.fast):
+                continue
+            counts[sym.name] = counts.get(sym.name, 0) + 1
+            syms[sym.name] = sym
+        for name, count in counts.items():
+            if count < 2 or not self.free:
+                continue
+            reg = self.free.pop()  # T6 first
+            self.emit("CLA", self.value(syms[name]), f"U->{reg}")
+            self.preloaded[name] = reg
+
+    def store(self, sym: Symbol) -> None:
+        """Store U in a scalar, unconverted (p.83)."""
+        match sym.storage:
+            case Storage.REGISTER:
+                if sym.register in ("SL", "IL", "CC", ""):
+                    self.not_yet(f"a store into {sym.register or sym.name}")
+                self.to_register(sym.register)
+            case Storage.PARAMETER if self.fast:
+                self.to_register(sym.name)
+            case Storage.INTERNAL | Storage.PARAMETER | Storage.EXTERNAL:
+                self.emit("STO", self.value(sym))
+            case _:  # pragma: no cover
+                self.not_yet(f"a store into {sym.name}")
+
+    # -------------------------------------------------------- the program
+
+    def prologue(self) -> None:
+        """The ←BGIN sequence (p.77; REMND words 1-3)."""
+        k = len(self.params)
+        self.pending = "←BGIN"
+        if self.fast:
+            self.emit("RPA,WTG", "END", setu="PF")
+            return
+        if self.uses_pf and k == 1:
+            self.emit("STO", "B6", "B6+1", setu="T7")
+        self.emit("TRA", f"@*{_SAVE:o}", "U->R", setu="-Z")
+        if self.t7st:
+            self.emit("STO", self.keep("←T7ST", "OCT 0"), setu="T7")
+        if self.uses_pf:
+            self.emit("SPF", f"@B6-d{k + 10}")  # planner's call 2
+            self.emit("RPA,WTG", "END+1", setu="PF")
+
+    def epilogue(self) -> None:
+        """The END sequence (p.77; REMND words 13-15)."""
+        if self.pending:
+            self.emit("NOP")
+        self.pending = "END"
+        if self.fast:
+            self.emit("TRA", "@Z")
+            return
+        self.emit("TRA", f"@*{_UNSAVE:o}")
+        if self.uses_pf:
+            self.emit("SB6", "@Z")
+        self.emit("TRA", "@PF", setu="T7")
+
+    def program(self) -> str:
+        self.prologue()
+        for st in self.info.body:
+            self.statement(st)
+        self.line = 0
+        self.epilogue()
+        lines = [f"{self.info.name} ORG"]
+        lines += [o.text() for o in self.orders]
+        lines += [f"{label} {data}" for label, data in self.storage.items()]
+        for label, star in self.refs.items():
+            lines.append(f"{label} BCD {label:<5}{'A000' if star else '0000'}")
+        lines.append(" END")
+        return "\n".join(lines) + "\n"
+
+
+def _calls(e: object) -> list[str]:
+    """Return the names of the functions E calls."""
+    match e:
+        case Call(name=n, args=args):
+            return [n] + [c for a in args for c in _calls(a)]
+        case Neg(e=x) | Abs(e=x) | Not(e=x):
+            return _calls(x)
+        case BinOp(left=lhs, right=rhs):
+            return _calls(lhs) + _calls(rhs)
+        case Power(base=b, exponent=x):
+            return _calls(b) + _calls(x)
+    return []
+
+
+def _names(e: object) -> list[str]:
+    """Return the names E mentions, left to right, with repeats."""
+    match e:
+        case Name(name=n):
+            return [n]
+        case Sub(indices=ix):
+            return [n for i in ix for n in _names(i)]
+        case Call(args=args):
+            return [n for a in args for n in _names(a)]
+        case Neg(e=x) | Abs(e=x) | Not(e=x):
+            return _names(x)
+        case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
+            return _names(lhs) + _names(rhs)
+        case Power(base=b, exponent=x):
+            return _names(b) + _names(x)
+        case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
+            return _names(lhs) + _names(rhs)
+        case Num() | Address() | Flag():
+            return []
+    return []  # pragma: no cover
+
+
+def generate(info: ProgramInfo, dialect: Dialect) -> str:
+    """Return the AP1 text of one analysed program, ``NAME ORG`` ... ``END``.
+
+    Raises
+    ------
+    GenieError
+        For a construct this milestone does not generate yet, ``"not
+        implemented yet: <what>"`` (INV and TRAN add ``" (milestone
+        2)"``); for 1967 GENIE.
+    """
+    if dialect is Dialect.GENIE_1967:
+        raise GenieError(0, NOT_YET_1967)
+    return _Generator(info).program()

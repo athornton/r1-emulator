@@ -1,0 +1,20 @@
+# REMND, the one-line function REMND(A,B) = A/B - INT(A/B) of 1964 GENIE
+# Example I, compiled January 1964.  From sources/102726212.pdf (*Notes on
+# the Genie compiler*), PDF page 62: words 1-15 of the compile listing.
+# Relocatable: word 1 is ←BGIN, END is word 13, and INT's reference word,
+# not printed, is word 16 ("SUBROUTINES REFERENCED INT").
+# The comments are the back-translation of PDF page 67 (",A" is its mark
+# for the immediate bit, L14 = END+1, L16 = the reference word).
+1    10 01000 02 4400 00136  ; L1 -Z TRA ,A*136,U->R   (←BGIN)
+2    01 40007 00 4100 77763  ; L2 SPF ,AB6+77763
+3    47 21641 00 0001 00010  ; PF RWT L14   (END+1)
+4    01 21700 06 0600 00001  ; CLA *PF+1,U->T4   ? back-translation reads T4; the octal AUX is 06 (U->T6), which word 6 needs (B)
+5    01 21700 05 0600 00000  ; CLA *PF+Z,U->T5   (A)
+6    05 12700 00 0000 00006  ; T5 12700 6   (A/B: FDV clearing R)
+7    01 40000 07 4401 00006  ; TSR ,A*L16,U->T7   (INT)
+10   01 40007 04 4401 00003  ; SPF ,A*L14,U->T4   (END+1)
+11   05 12700 00 0000 00006  ; T5 12700 6
+12   01 10400 07 1000 00004  ; FAD -4,U->T7   (-T4)
+13   01 01000 00 4400 00137  ; TRA ,A*137   (END)
+14   01 40006 00 4000 00000  ; L14 SB6 ,AZ
+15   07 01000 00 4200 00000  ; T7 TRA ,APF+Z
