@@ -268,6 +268,29 @@ def test_subscripts_and_powers() -> None:
         expr("A_(1,2,3,4,5,6)")
 
 
+def test_vector_with_two_subscripts_parses() -> None:
+    # 1964 p.22 rule 9: any operand may take up to five subscripts.
+    s = stmt("A = V_(J,M)", define=("VECTOR V",))
+    assert s == Assign((Equation(a("A"), Sub("V", (a("J"), a("M")))),), line=4)
+
+
+def test_newtn_horner_step_has_one_subscript() -> None:
+    newtn = body(source("1964-newtn.genie"))
+    assert at_line(newtn, 12) == Assign(
+        (
+            Equation(
+                a("FN"),
+                BinOp(
+                    "+",
+                    Sub("COEF", (a("M"),)),
+                    BinOp("*", a("FN"), a("GA")),
+                ),
+            ),
+        ),
+        line=12,
+    )
+
+
 def test_command_forms() -> None:
     (subr,) = parse(source("1964-subr.genie"), G64)
     stmts = subr.programs[0].body

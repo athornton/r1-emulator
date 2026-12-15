@@ -17,27 +17,20 @@ most 20 iterations are done.
 
 ## Transcription notes
 
-- **Listing line 15 (file line 12), `FN = COEF_(J,M)+FN*GA`: the
-  subscript is uncertain.** This transcription keeps the planner's
-  reading, two subscripts J and M with a faint comma. One product
-  subscript J·M would run past a vector of length L, so it is read as
-  two; COEF is then used as a matrix although it is declared VECTOR,
-  which 1964 p.22 rule 9 allows ("any operand may be subscripted by as
-  many as five integer operands").
+- **Listing line 15 (file line 12), `FN = COEF_M+FN*GA`: one subscript.**
+  The subscript is printed as a plain vertical stroke followed by `M`.
+  The stroke is a lister mark, not `J` (it has no hook at its foot,
+  unlike every `J` on the page) and not `1`. The reading rests on two
+  pieces of evidence:
+  - The same stroke-then-M appears on listing line 5, in the
+    declaration `INTEGERS J,K,L,M`, where it can only be `M`.
+  - p.71 says COEF is a vector "of length n" holding the coefficients
+    A(n-1), ..., A(0) of one polynomial. With FN starting at 1.0, the
+    loop over M is Horner's rule for P(GA): `FN = COEF_M + FN×GA`.
 
-  Evidence against it, found while transcribing:
-  - At 8× magnification the subscript shows a plain vertical stroke and
-    then `M`. The stroke has no hook at its foot, unlike every `J` on the
-    page (GUESS_J, POFR_J, `FOR J`), and no comma is visible. It is
-    shaped like the page's `1` (as in `1,1,L`).
-  - p.71 says COEF is "of length n", the coefficients of one polynomial,
-    and FN starts at 1.0, so the loop over M is Horner's rule for P(GA)
-    with `FN = COEF_M + FN×GA`.
-
-  So the line may read `COEF_(1M)` (1×M, that is COEF_M) or `COEF_M`
-  with a stray mark. Either runs the method p.71 describes; `COEF_(J,M)`
-  indexes a vector with two subscripts. This is reported to the
-  controller for a decision; the file follows the plan until then.
+  The plan first read the line as `COEF_(J,M)`, with a faint comma. That
+  reading would index a vector of length L with two subscripts, and the
+  page does not support it.
 - Listing line 4 prints `NEWTN(COEF,GUESS).= SEQ` with a space after
   `.=`; the file keeps it (spaces are ignored outside names and numbers,
   1964 p.39). A stray `:` before COEF is printing noise.

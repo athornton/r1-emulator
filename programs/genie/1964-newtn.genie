@@ -9,7 +9,7 @@ NEWTN(COEF,GUESS).= SEQ
     FOR K = 1,1,20
     FN = 1.0
     FOR M = 1,1,L
-    FN = COEF_(J,M)+FN*GA
+    FN = COEF_M+FN*GA
     REPEAT
     CC = #INIT if 1<K
     FO = FN, GO = GA
