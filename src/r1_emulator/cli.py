@@ -22,7 +22,9 @@ from .panel.state import PanelState
 from .word import to_octal
 
 
-def assemble(path: str, output: str | None, *, symbols: bool) -> int:
+def assemble(
+    path: str, output: str | None, *, symbols: bool, ap2: bool = False
+) -> int:
     """Assemble an AP1 source file into a listing (``.oct``).
 
     Parameters
@@ -33,6 +35,8 @@ def assemble(path: str, output: str | None, *, symbols: bool) -> int:
         File to write the listing to; `None` means standard output.
     symbols
         Whether to print the symbol table after the listing.
+    ap2
+        Whether the source is AP2 even without the ``.ap2`` suffix.
 
     Returns
     -------
@@ -40,7 +44,7 @@ def assemble(path: str, output: str | None, *, symbols: bool) -> int:
         Exit status: 1 if the source has an error.
     """
     try:
-        prog = asm.assemble_file(path)
+        prog = asm.assemble_file(path, ap2=True if ap2 else None)
     except asm.AssemblyError as exc:
         print(f"{path}: {exc}", file=sys.stderr)
         return 1
@@ -353,6 +357,11 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument(
         "--symbols", action="store_true", help="print the symbol table"
     )
+    a.add_argument(
+        "--ap2",
+        action="store_true",
+        help="the source is AP2 (implied by the .ap2 suffix)",
+    )
     d = sub.add_parser(
         "disasm", help="disassemble a transcribed listing (.oct)"
     )
@@ -441,7 +450,9 @@ def main(argv: list[str] | None = None) -> int:
             open_browser=not args.no_browser,
         )
     if args.cmd == "asm":
-        return assemble(args.file, args.output, symbols=args.symbols)
+        return assemble(
+            args.file, args.output, symbols=args.symbols, ap2=args.ap2
+        )
     if args.cmd == "disasm":
         return disasm(args.file)
     units = [mount.unit for mount in args.mag_tape]
