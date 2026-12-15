@@ -171,3 +171,34 @@ def test_people_page_photos_exist() -> None:
     assert used == set(MEMORIAM_PHOTOS)
     assert "people-photos" in html
     assert "people-photos" in js
+
+
+GROUP_KEY = (
+    "Ted Schutz",
+    "Ann Heard",
+    "Jo Kathryn Mann",
+    "Jane Griffin",
+    "Martin Graham",
+    "John Iliffe",
+    "Philip Deck",
+    "Tom Roth",
+    "Jim Peal",
+    "Joe Bighorse",
+)
+
+
+def test_group_photo_alt_names_the_key() -> None:
+    # The alt text gives what the caption doesn't: who is in the photo.
+    html = (STATIC / "index.html").read_text()
+    alt = re.search(r'src="/static/r1folksg\.jpg" alt="([^"]+)"', html)
+    assert alt is not None
+    assert [n for n in GROUP_KEY if n not in alt[1]] == []
+
+
+def test_overlays_close_without_a_mouse_or_a_close_button() -> None:
+    js = (STATIC / "memoriam.js").read_text()
+    # A click in the people page's margin closes it.
+    assert "ev.target === people) closePeople()" in js
+    # A keyboard or screen-reader click on the splash dismisses it; one on
+    # a panel control behind it is swallowed.
+    assert "ev.detail === 0 && !splash.contains(ev.target)" in js

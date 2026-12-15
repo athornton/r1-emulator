@@ -589,7 +589,8 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
 }
 
 /* A scrolling overlay of its own; it takes every click, so none reach the
-   panel, which keeps running underneath. */
+   panel, which keeps running underneath. A click in the margin beside the
+   page closes it. */
 .people {
   position: fixed; inset: 0; z-index: 30;
   overflow-y: auto; overscroll-behavior: contain;
@@ -602,10 +603,6 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
 }
 .people-close { position: absolute; top: 14px; right: 16px; }
 .people-page h2 { margin: 0 0 22px; font-weight: 400; font-size: 26px; line-height: 1.25; }
-.people-page h3 {
-  margin: 34px 0 10px; font: 400 11px var(--label-font);
-  letter-spacing: .12em; text-transform: uppercase; opacity: .6;
-}
 .people-page p { margin: 0 0 14px; }
 .people-page .placeholder { opacity: .6; font-style: italic; }
 .people-page a { color: var(--engrave); }

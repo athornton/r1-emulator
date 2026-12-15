@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import ast
 import re
+import shutil
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 ROOT = Path(__file__).parent.parent
 PAPER = ROOT / "docs/history/r1rpt"
@@ -47,3 +53,42 @@ def test_shared_photos_live_only_in_the_panel() -> None:
     for name in _shared():
         assert (STATIC / name).is_file()
         assert not (PAPER / name).exists()
+
+
+def _copy_hook() -> Callable[[object, BaseException | None], None]:
+    """docs/conf.py's build-finished hook, run without documenteer."""
+    tree = ast.parse((ROOT / "docs/conf.py").read_text())
+    func = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "_copy_shared_photos"
+    )
+    names: dict[str, Any] = {
+        "shutil": shutil,
+        "Path": Path,
+        "R1RPT_SHARED_PHOTOS": _shared(),
+        "_PANEL_STATIC": STATIC,
+    }
+    exec(compile(ast.Module([func], []), "docs/conf.py", "exec"), names)  # noqa: S102
+    return names["_copy_shared_photos"]
+
+
+def _app(fmt: str, outdir: Path) -> SimpleNamespace:
+    return SimpleNamespace(builder=SimpleNamespace(format=fmt), outdir=outdir)
+
+
+def test_html_build_gets_the_shared_photos(tmp_path: Path) -> None:
+    _copy_hook()(_app("html", tmp_path), None)
+    for name in _shared():
+        copied = tmp_path / "r1rpt" / name
+        assert copied.read_bytes() == (STATIC / name).read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("fmt", "exc"), [("html", RuntimeError("build failed")), ("", None)]
+)
+def test_failed_or_non_html_build_copies_nothing(
+    tmp_path: Path, fmt: str, exc: BaseException | None
+) -> None:
+    _copy_hook()(_app(fmt, tmp_path), exc)
+    assert not (tmp_path / "r1rpt").exists()
