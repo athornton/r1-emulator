@@ -220,6 +220,10 @@
   }
 
   closeBtn.addEventListener("click", closePeople);
+  // A click in the margin beside the page, not on it, closes it too.
+  people.addEventListener("click", (ev) => {
+    if (ev.target === people) closePeople();
+  });
   link.addEventListener("click", (ev) => {
     ev.preventDefault();
     replay(openPeople);
@@ -230,9 +234,12 @@
 
   // A click anywhere on the page dismisses the splash, except on the power
   // unit, whose own click is the switch (the lamps then bring it down).
+  // A click with no pointer behind it (detail 0) comes from the keyboard or
+  // a screen reader: on the splash itself it dismisses it, but on a panel
+  // control behind the splash it does nothing.
   document.addEventListener("click", (ev) => {
     if (!open || powerUnit().contains(ev.target)) return;
-    if (ev.detail === 0) {   // from the keyboard: not a dismissal, not an action
+    if (ev.detail === 0 && !splash.contains(ev.target)) {
       ev.preventDefault();
       ev.stopPropagation();
       return;

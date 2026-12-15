@@ -6,7 +6,7 @@ from interviews with the people who built and used it (1994). Start at
 
 Copied from the Computer History Museum's Software Preservation Group,
 <https://softwarepreservation.computerhistory.org/Rice_Computer_Project/Thornton/>,
-with its five photographs and stylesheet. The only changes to its pages:
+with its photographs and stylesheet. The only changes to its pages:
 trailing spaces are trimmed (the lint hooks require it), and the notes' links
 to the collection page (`../#…`) are now absolute URLs to it.
 
