@@ -6,6 +6,20 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.3.0'></a>
+## 0.3.0 (2026-12-15)
+
+### New features
+
+- The panel is dedicated to Joel Cyprus. The first time a browser opens it, a splash shows one of four photographs of him, leaving the power switch uncovered; it fades as the machine powers up, on a click or Escape, or after a few seconds. The "In memoriam" link at the foot of the panel replays it and then opens a page about the people who built the R1.
+- The panel has The Crank, a knob beside the field buttons after the hand crank on the real console's single-step switch: each notch presses the primed field's button, 60 notches to a turn (Thornton's history of the R1, note 58: 60 instructions per revolution). Drag it round, use the mouse wheel, or the arrow keys and Page Up/Down.
+- Add the DYNAMIC MEMORY TEST of 3/12/65 (`programs/dynamic-memory.ap1` and `.oct`). Only its source listing survives, so the tape is assembled from the source by `r1 asm`; every label lands on the address pencilled on the listing. It fills memory with pseudo-random words and then runs its test loop for ever, printing nothing on a good machine. Its "migrate if SL1 on" mode does not work as transcribed; the reasons are recorded as open question 22 in `docs/isa.md`.
+
+### Documentation
+
+- Publish Adam Thornton's *A Brief History of the Rice Computer, 1959-1971* with the docs (`docs/history/r1rpt/`, copied from the Computer History Museum's Software Preservation Group), linked from the front page.
+- The history's photograph of Joel Cyprus at work on the Arithmetic Unit is now the Woodson Research Center's scan (wrc05887).
+
 <a id='changelog-0.2.0'></a>
 ## 0.2.0 (2026-12-08)
 
