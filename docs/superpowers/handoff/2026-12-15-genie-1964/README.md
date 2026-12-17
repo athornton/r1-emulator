@@ -28,7 +28,8 @@ documentation.
 | 3 | Lexer, parser; POLY, SUBR/REMND, NEWTN transcribed | done, reviewed (454d0be..1c59f26) |
 | 4 | Analysis (`analyse.py`) | done, reviewed (1c59f26..1fcbbe9) |
 | 5 | Code generation I, REMND shape test | done, reviewed (1fcbbe9..fac3dbf) |
-| 6-10 | Codegen II and POLY, runtime, non-scalars, demos, CLI and docs | not started |
+| 6 | Code generation II, POLY listing and shape test | done, reviewed (f712704..ab8bf2f) |
+| 7-10 | Runtime, non-scalars, demos, CLI and docs | not started |
 
 ### Task 5 (finished 2026-12-17)
 
@@ -38,6 +39,16 @@ Resumed from the WIP commit 819b720 and finished in 05290df, 743fda2
 passed, 2 xfailed (both pre-existing); lint and typing clean. POLY and SUBR
 still stop at `CC=#` jumps and NEWTN at FOR, which are Task 6. Report:
 `task-5-report.md`; rulings and deferred minors are in `progress.md`.
+
+### Task 6 (finished 2026-12-17)
+
+ab8bf2f: predicates, Booleans, jumps, FOR/REPEAT, embedded AP2, BCD,
+NUMBERS, and POLY's March 1964 listing (SP64 p.99) with a shape test.
+Reviewed and approved with no fix round. Full suite: 1190 passed, 2
+xfailed. POLY now compiles; SUBR stops at vector and matrix operations
+and NEWTN at subscripted variables (Task 8). The FOR test, relation code,
+conditional layout and ←INCk/←FINk names are marked choices pending the
+1964 notes (CHM 102726212, p.85-87), which are not yet downloaded.
 
 ## To resume
 
@@ -49,10 +60,10 @@ still stop at `CC=#` jumps and NEWTN at FOR, which are Task 6. Report:
    mv .superpowers/sdd/2026-12-15-genie-1964/README.md .superpowers/sdd/2026-12-15-genie-1964/handoff-readme.md
    ```
 
-2. Continue at Task 6: regenerate its brief with the
-   subagent-driven-development skill's `scripts/task-brief PLAN 6`, and
+2. Continue at Task 7: regenerate its brief with the
+   subagent-driven-development skill's `scripts/task-brief PLAN 7`, and
    dispatch with the carry-forwards below.
-3. Continue with Tasks 7-10, then the final whole-branch review. Hand it the
+3. Continue with Tasks 8-10, then the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 

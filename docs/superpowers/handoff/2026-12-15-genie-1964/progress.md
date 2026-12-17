@@ -80,3 +80,20 @@ Task 5: fix fac3dbf (all 3 claimed; 1174 passed, 2 xfailed); scoped re-review di
 Task 5: fix round 1/5 (3 addressed, 0 open; commits 743fda2..fac3dbf)
 Task 5: minor (deferred): fast-callee detection covers only programs in the same compile; a call to a fast-parameter program compiled elsewhere is not detected (within the ruling; revisit with milestone 2 or if a demo needs it).
 Task 5: complete (commits 1fcbbe9..fac3dbf, review clean)
+Task 6: dispatched (BASE f712704, implementer opus)
+Task 6: implementer id a99ddb47a4c1cf9b4; carried: rearrange_in, self.reserved fast register, Generated/refs, fast_callees not_yet, fix _NOT_YET default label
+Task 6: DONE_WITH_CONCERNS ab8bf2f. lint/typing/test clean: 1190 passed, 2 xfailed. POLY shape test matches SP64 p.99 field for field (word 2 M 77763 vs listing 77764, asserted).
+Ruling: Task 6 concern 2 — `SL^k` shift follows POLY's listing (45015 LRS), not the brief's LUR 45010: the transcribed 1964 listing is the primary source; the brief's code is the planner's reading — cost if wrong: one opcode.
+Ruling: Task 6 concern 1 — FOR test sequence, relation code, conditional-command layout and ←INCk/←FINk names are implementer choices (marked in code; tests check behaviour) because 102726212 (1964 notes, p.85-87; SUBR words 141-146, 174-176) is not on this machine; downloading needs the user's OK — asked the user; verify against those pages when available — cost if wrong: word-level differences from the 1964 compiler, not wrong results.
+Task 6: minor (deferred): LET opcode in an AP2 line gets no implicit @ (IM=0), as asm.py does; pinned by a test.
+Task 6: minor (deferred): codegen64.py now 1328 lines in one class; plan a split before Task 7/8 non-scalars (final review to triage; with Task 5's note).
+Task 6: minor (deferred): POLY word 35 one uncertain digit, read 20001 (STO) like words 44 and 55; marked `?`.
+Task 6: review dispatched over f712704..ab8bf2f (opus)
+Task 6: review Approved (spec ✅; POLY p.99 transcription spot-checked against the page image, word 35 confirmed 20001; probes of loops, predicates, jumps, Booleans all correct).
+Task 6: minor (deferred): constant SL^k/IL^k with k outside 1..15 escapes as a raw AssemblyError (light(), @d{15-k}); check at generation and raise GenieError.
+Task 6: minor (deferred): integer relations decided by SUB of L-R can overflow for large opposite magnitudes; note or pin the range.
+Task 6: minor (deferred): constant zero FOR increment loops forever (PNZ test); record or test.
+Task 6: minor (deferred): REPEAT offsets count orders while resolve() counts words (_Order.size); safe today, unify or comment.
+Task 6: minor (deferred): ap2() decides internal storage by regex token scan; no test of an AP2 line referencing an internal scalar.
+Task 6: ⚠️ 1964 p.85-87 condensed-form derivation (brief Step 4) unverifiable without 102726212; docs/genie.md entries for the marked choices are Task 10.
+Task 6: complete (commits f712704..ab8bf2f, review clean)
