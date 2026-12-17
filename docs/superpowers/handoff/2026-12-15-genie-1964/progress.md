@@ -97,3 +97,28 @@ Task 6: minor (deferred): REPEAT offsets count orders while resolve() counts wor
 Task 6: minor (deferred): ap2() decides internal storage by regex token scan; no test of an AP2 line referencing an internal scalar.
 Task 6: ⚠️ 1964 p.85-87 condensed-form derivation (brief Step 4) unverifiable without 102726212; docs/genie.md entries for the marked choices are Task 10.
 Task 6: complete (commits f712704..ab8bf2f, review clean)
+Ruling: keep codegen64.py as one module through Tasks 7-9 (the plan's file structure); the split both reviewers suggest goes to the final review with the size minors — cost if wrong: a larger final-review refactor.
+Task 7: dispatched (BASE 3ffeb98, implementer opus); carried: Task 2 minor (spirel.py private _FLEX_LOWER/UPPER_CASE and _next_frame conflating code tables) since Task 7 adds devices.FLEX_LOWER/UPPER; SMBLZ/CNTXT stand-ins (F24); inline REMND copy (F13); asm.py docstring (F31); Task 5/6 interfaces.
+Task 7: implementer id ab890687ff6f1a882
+Task 7: DONE_WITH_CONCERNS, staged but uncommitted — git commit fails "1Password: failed to fill whole buffer" (signing); controller retried once, same error; signing not disabled; waiting on the user to unlock 1Password. lint/typing/test clean on the staged tree: 1211 passed, 2 xfailed. Flexowriter Table 1 checked against BMO p.48-49 images. spirel.py now uses devices case-shift constants (Task 2 minor addressed).
+Ruling: Task 7 concern 2 — analyse.py change (CONTROL's 4th argument accepts a label) is needed for the brief's own p.36 example CONTROL(2,+4010,0,MESS1); accept outside the brief's file list — cost if wrong: one relaxed check.
+Ruling: Task 7 concern 4 — test tolerance 1e-11 for √2 via *216 accepted provisionally (R1 base-256 mantissa precision near 1.4); reviewer to judge — cost if wrong: a looser test.
+Task 7: minor (deferred): domain-error messages other than SQR's, *216 with zero base, DATA details (lower case start; e or * exponent, SP64 p.32) are marked choices pending the 1964 notes; record in docs/genie.md (Task 10).
+Task 7: review dispatched over 3ffeb98..staged (diff file review-3ffeb98..staged-task7.diff; opus)
+Task 7: review Needs fixes — Important: DATA number overflowing a Python float (1e400 → inf) hangs float_word for ever; Review Focus 4.
+Task 7: minor (deferred): case-shift state resets to lower case per DATA item (stream state); malformed `1,(` reads ( as 0 silently; docstring overstates SP64 p.32 — mark as our choice.
+Task 7: minor (deferred): delete (177) / stop (127) frames masked & 0o77 on a data tape; a rubout should probably be ignored.
+Task 7: minor (deferred): CONTROL masks its form (`+14010` passes as 4010) and coerces non-integer n via mant_to_int; should fail.
+Task 7: minor (deferred): test_library_functions rel_tol=1e-12 below the ~1.8e-12 truncation bound; passes by input choice; use one mantissa-derived tolerance as test_powers does.
+Task 7: minor (deferred): EVEN failing on a non-integer word cites only p.14; mark as our choice.
+Task 7: minor (deferred): DATA K with -0 stores +0; unrecorded.
+Task 7: minor (deferred): PRINT of a label says "not implemented yet" when it is a program error.
+Task 7: minor (deferred): _Tape.frame duplicates GenieSpirel1964._next_frame feed/case skipping.
+Task 7: ⚠️ m.special[4] as P2 and _control's B6 offsets — compiled-code tests pass; Flexowriter codes not re-rendered by the reviewer (implementer did).
+Task 7: fix round 1 dispatched (resume ab890687ff6f1a882; findings task-7-findings-round-1.md; FIX_BASE = staged tree at review)
+Task 7: fix round 1 staged (tree 6fbaf83a0b96643c4c16307ec0b1e68f8a124403); scoped re-review dispatched over review-task7-fix-round-1.diff (sonnet)
+Task 7: fix round 1/5 (1 addressed, 0 open — DATA inf hang; staged, uncommitted)
+Task 7: minor (deferred): word.float_word still loops for ever on inf; both callers guard it now; a guard inside float_word would protect future callers.
+Task 7: minor (deferred): the new test covers only 1e400; -1e400 and 1e309 confirmed by direct check only.
+Task 7: complete (3ffeb98..staged, review clean) — commit pending on signing
+Task 7: committed f514985 (3ffeb98..f514985, review clean)

@@ -29,7 +29,8 @@ documentation.
 | 4 | Analysis (`analyse.py`) | done, reviewed (1c59f26..1fcbbe9) |
 | 5 | Code generation I, REMND shape test | done, reviewed (1fcbbe9..fac3dbf) |
 | 6 | Code generation II, POLY listing and shape test | done, reviewed (f712704..ab8bf2f) |
-| 7-10 | Runtime, non-scalars, demos, CLI and docs | not started |
+| 7 | Scalar runtime stand-ins, scalar I/O, run tape | done, reviewed (3ffeb98..f514985) |
+| 8-10 | Non-scalars, demos, CLI and docs | not started |
 
 ### Task 5 (finished 2026-12-17)
 
@@ -50,6 +51,17 @@ and NEWTN at subscripted variables (Task 8). The FOR test, relation code,
 conditional layout and ←INCk/←FINk names are marked choices pending the
 1964 notes (CHM 102726212, p.85-87), which are not yet downloaded.
 
+### Task 7 (finished 2026-12-17)
+
+f514985: `genie/runtime64.py` (the named Python stand-ins, with pages),
+`genie/run.py` (`run_1964` from the run tape), I/O statements in
+codegen64, Flexowriter Table 1 in `devices.py` (checked against BMO
+p.48-49), the POLY and REMND drivers and data, and spirel.py using the
+shared case-shift constants. One fix round (a DATA value like 1e400 hung
+`float_word`). Full suite: 1211 passed, 2 xfailed. Domain-error messages
+other than SQR's, *216 with a zero base and some DATA details are marked
+choices pending the 1964 notes.
+
 ## To resume
 
 1. Restore the workspace:
@@ -60,10 +72,10 @@ conditional layout and ←INCk/←FINk names are marked choices pending the
    mv .superpowers/sdd/2026-12-15-genie-1964/README.md .superpowers/sdd/2026-12-15-genie-1964/handoff-readme.md
    ```
 
-2. Continue at Task 7: regenerate its brief with the
-   subagent-driven-development skill's `scripts/task-brief PLAN 7`, and
+2. Continue at Task 8: regenerate its brief with the
+   subagent-driven-development skill's `scripts/task-brief PLAN 8`, and
    dispatch with the carry-forwards below.
-3. Continue with Tasks 8-10, then the final whole-branch review. Hand it the
+3. Continue with Tasks 9-10, then the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 
