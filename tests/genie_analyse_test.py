@@ -413,3 +413,21 @@ def test_nonscalar_strings_are_not_rearranged() -> None:
     value = cmd.equations[0].value
     assert rearrange_in(p, value) == value
     assert rearrange(value) != value
+
+
+def test_single_fast_parameter_is_its_register() -> None:
+    for reg, type_ in (("T5", Type.FLOAT), ("B4", Type.INTEGER)):
+        text = wrap(f"{reg} = {reg}+1").replace("F(D)", f"F({reg})")
+        (p,) = infos(text)
+        (sym,) = p.params
+        assert sym.name == reg
+        assert sym.storage is Storage.PARAMETER
+        assert sym.register == reg
+        assert sym.type is type_
+
+
+def test_register_among_several_parameters_is_refused() -> None:
+    with pytest.raises(GenieError, match=r"1964 p\.7"):
+        infos(wrap("A = 1.0").replace("F(D)", "F(T5,D)"))
+    with pytest.raises(GenieError, match=r"1964 p\.7"):
+        infos(wrap("A = 1.0").replace("F(D)", "F(T7)"))

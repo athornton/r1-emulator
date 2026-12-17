@@ -605,3 +605,18 @@ def test_library_1964() -> None:
 def test_is_setu() -> None:
     assert all(is_setu(t) for t in ("T4", "-Z", "|U|", "B1", "CC", "12"))
     assert not any(is_setu(t) for t in ("", "SLN", "FOO", "REM", "A"))
+
+
+def test_single_fast_parameter_is_accepted() -> None:
+    # A single fast parameter is a register used as itself (1964 p.77).
+    for reg in ("T5", "B4"):
+        text = f"    DEFINE\nF({reg}).=SEQ\nEND\n    DEFINE\nLEAVE\n"
+        (dset,) = parse(text, G64)
+        assert dset.programs[0].params == (reg,)
+
+
+def test_fast_parameter_refusals() -> None:
+    for params in ("T7", "B1", "B6", "PF", "SL", "Z", "T5,A", "A,B4"):
+        text = f"    DEFINE\nF({params}).=SEQ\nEND\n    DEFINE\nLEAVE\n"
+        with pytest.raises(GenieError, match=r"1964 p\.7"):
+            parse(text, G64)

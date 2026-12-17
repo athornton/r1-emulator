@@ -199,3 +199,22 @@ def test_prologue_k1_non_scalar() -> None:
     assert p.words[1] == PROLOGUE_1
     assert p.words[2] == 0o01_40007_00_4100_77764  # SPF @B6-11
     assert list(p.words[p.end - 1 : p.end + 2]) == EPILOGUE
+
+
+def test_single_fast_parameter_frame() -> None:
+    # p.77: ←BGIN PF RPA,WTG END ... END TRA Z; no SAVE, no UNSAVE.
+    cs = compile64(wrap("F(T5).=SEQ", "    RESULT = T5+1.0", "END"))
+    p = program(cs, "F")
+    assert fields(p.words[0]) == fields(0o47_21641_00_0001_00000)
+    assert cc_target(p.words[0], 1) == p.end
+    assert p.words[p.end - 1] == 0o01_01000_00_4000_00000
+    assert "136" not in p.ap1
+    assert "137" not in p.ap1
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    vt = s.lookup("F")
+    assert vt is not None
+    s.machine.a[5] = float_word(2.0)
+    halt = s.call(vt)
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert s.machine.a[7] == float_word(3.0)

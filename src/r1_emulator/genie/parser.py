@@ -28,7 +28,12 @@ from typing import cast
 from .. import asm
 from .dialect import NOT_YET_1967, Dialect, GenieError, refused_1967
 from .lexer import Token, TokenKind, tokenize
-from .library import LIBRARY_1964, PRIVATE_REFUSED, VOCABULARY_1964
+from .library import (
+    FAST_PARAMETERS_1964,
+    LIBRARY_1964,
+    PRIVATE_REFUSED,
+    VOCABULARY_1964,
+)
 from .nodes import (
     Abs,
     Address,
@@ -145,6 +150,20 @@ def _private(line: int, name: str) -> str:
     if asm.ap2_name(name) in VOCABULARY_1964:
         raise _vocabulary_error(line, name)
     return name
+
+
+def _parameters(line: int, text: str) -> tuple[str, ...]:
+    """Split and check a parameter list.
+
+    A single parameter may be a fast register (1964 p.77); every other
+    parameter is a private name (p.7).
+    """
+    params = _split_names(line, text)
+    if len(params) == 1 and asm.ap2_name(params[0]) in FAST_PARAMETERS_1964:
+        return params
+    for p in params:
+        _private(line, p)
+    return params
 
 
 def _genie_name(line: int, name: str) -> str:
@@ -531,9 +550,7 @@ class _Reader:
         if m["kind"] != "SEQ":
             raise GenieError(line, f".={m['kind']}: expected .=SEQ")
         name = _private(line, m["name"])
-        params = _split_names(line, m["params"])
-        for p in params:
-            _private(line, p)
+        params = _parameters(line, m["params"])
         set_opcodes = set(self.opcodes)
         body: list[Stmt] = []
         while self.k < len(self.stmts):
@@ -712,9 +729,7 @@ class _Reader:
 
     def function_def(self, st: Statement, m: re.Match[str]) -> FunctionDef:
         name = _private(st.line, m["name"])
-        params = _split_names(st.line, m["params"])
-        for p in params:
-            _private(st.line, p)
+        params = _parameters(st.line, m["params"])
         self.functions.add(asm.ap2_name(name))
         toks = self.tokens(m["rest"], st.line)
         value = toks.expression()

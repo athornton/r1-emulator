@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 __all__ = [
+    "FAST_PARAMETERS_1964",
     "LIBRARY_1964",
     "PRIVATE_REFUSED",
     "VOCABULARY_1964",
@@ -169,3 +170,11 @@ PRIVATE_REFUSED = frozenset("IRSUXZ")
 registers that have no use in the GENIE language (planner's call 15).  The
 other register names keep the uses the manual gives them (T4-T7, B3-B5:
 1964 p.34; SL, IL: p.21; CC: p.27)."""
+
+FAST_PARAMETERS_1964 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5"})
+"""The registers a program's single "fast" parameter may be (1964 p.77).
+
+It is the register used as itself, not a private name, so p.7 does not
+refuse it.  T7 is never usable (p.47, p.102); B1 and B2 are the
+compiler's (p.34).  A register among two or more parameters is refused
+by p.7."""

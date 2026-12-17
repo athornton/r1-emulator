@@ -65,7 +65,13 @@ from typing import Any, cast
 from .. import asm, isa
 from ..word import WORD_MASK, float_word, int_to_word
 from .dialect import NOT_YET_1967, Dialect, GenieError
-from .library import LIBRARY_1964, VOCABULARY_1964, Shape, Type
+from .library import (
+    FAST_PARAMETERS_1964,
+    LIBRARY_1964,
+    VOCABULARY_1964,
+    Shape,
+    Type,
+)
 from .nodes import (
     Abs,
     Address,
@@ -187,7 +193,7 @@ class Symbol:
     storage: Storage
     function: bool = False
     param_index: int = 0  # k (1-based) for PARAMETER
-    register: str = ""  # T4-T6, B3-B5, CC, SL, IL for REGISTER
+    register: str = ""  # T4-T6, B3-B5, CC, SL, IL; a fast parameter
     constant: int | None = None  # word value of a LET constant
     fixed: int | None = None  # LET #NAME=+addr
 
@@ -597,7 +603,12 @@ class _ProgramAnalyser:
         if any(p.name == key for p in self.params):
             raise self.error(self.unit.line, f"parameter {name} twice")
         base = self.symbols.get(key)
-        if base is None:
+        if key in FAST_PARAMETERS_1964:  # a single fast parameter (p.77)
+            type_ = Type.INTEGER if key[0] == "B" else Type.FLOAT
+            sym = Symbol(
+                key, type_, Shape.SCALAR, Storage.PARAMETER, register=key
+            )
+        elif base is None:
             sym = Symbol(key, Type.FLOAT, Shape.SCALAR, Storage.PARAMETER)
         else:
             sym = dataclasses.replace(base, storage=Storage.PARAMETER)

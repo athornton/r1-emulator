@@ -42,7 +42,7 @@ Choices where the manual is silent (each is also noted where it is made):
   integer) or *216, with the exponent in R and the base in U (p.55).
 - A program with no parameters gets the k=1 scalar frame without the
   store to ←T7ST.
-- A single parameter that is a fast register name (T4-T7, B1-B5) is the
+- A single parameter that is a fast register (T4-T6, B3-B5) is the
   "fast" case of p.77; uses of it in the program are the register.
 - Calls: one argument that is a name or number is loaded with
   ``CLA x,U->T7`` (SUBR word 4); one computed argument goes to T7 by the
@@ -68,7 +68,7 @@ from ..asm import ap2_name, name_word
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .dialect import NOT_YET_1967, Dialect, GenieError
-from .library import LIBRARY_1964, Shape, Type
+from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
 from .nodes import (
     Abs,
     Address,
@@ -105,7 +105,6 @@ from .nodes import (
 __all__ = ["generate", "name_order_fields"]
 
 _TEMPS = ("T4", "T5", "T6")  # p.87
-_FAST = frozenset({"T4", "T5", "T6", "T7", "B1", "B2", "B3", "B4", "B5"})
 _SAVE = 0o136  # SAVE, p.77
 _UNSAVE = 0o137  # UNSAVE, p.77
 _INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
@@ -208,7 +207,7 @@ class _Generator:
         self.params = info.params
         k = len(self.params)
         first = self.params[0] if k == 1 else None
-        self.fast = first is not None and first.name in _FAST
+        self.fast = first is not None and first.name in FAST_PARAMETERS_1964
         self.t7st = (
             first is not None and not self.fast and first.shape is Shape.SCALAR
         )
@@ -301,13 +300,13 @@ class _Generator:
         if sym.name in self.preloaded:
             return self.preloaded[sym.name]
         match sym.storage:
-            case Storage.REGISTER:
+            case Storage.REGISTER | Storage.PARAMETER if sym.register:
                 reg = sym.register
-                if reg in ("CC", ""):
-                    self.not_yet(f"{reg or sym.name} as a value")
+                if reg == "CC":
+                    self.not_yet("CC as a value")
                 return f"@{reg}" if reg.startswith("B") else reg
-            case Storage.PARAMETER if self.fast:
-                return sym.name
+            case Storage.REGISTER:
+                return self.not_yet(f"{sym.name} as a value")
             case Storage.PARAMETER if not self.t7st:
                 return "*" + _pf(sym.param_index)
             case Storage.EXTERNAL:
@@ -764,7 +763,7 @@ class _Generator:
             self.emit("NOP")
         self.pending = "END"
         if self.fast:
-            self.emit("TRA", "@Z")
+            self.emit("TRA", "Z")  # its address is set by ←BGIN's WTG
             return
         self.emit("TRA", f"@*{_UNSAVE:o}")
         if self.uses_pf:
