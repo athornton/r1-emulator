@@ -218,3 +218,72 @@ def test_single_fast_parameter_frame() -> None:
     halt = s.call(vt)
     assert halt is Halt.HTR, s.machine.halt_detail
     assert s.machine.a[7] == float_word(3.0)
+
+
+def run_fast(text: str, reg: int, value: float, **cells: float) -> int:
+    """Run F, whose fast parameter is T<reg>; return T7 (its result).
+
+    CELLS set F's internal scalars first.
+    """
+    cs = compile64(text)
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    p = program(cs, "F")
+    symbols = assemble(p.ap1).symbols
+    vt = s.lookup("F")
+    assert vt is not None
+    first = s.block(vt)[0]
+    for name, x in cells.items():
+        s.machine.mem[first + symbols[name].value - 1] = float_word(x)
+    s.machine.a[reg] = float_word(value)
+    halt = s.call(vt)
+    assert halt is Halt.HTR, s.machine.halt_detail
+    return s.machine.a[7]
+
+
+def test_fast_parameter_register_is_not_a_preload() -> None:
+    # B is mentioned twice, so it is preloaded; not into T6 (p.77, p.87).
+    text = wrap(
+        "F(T6).=SEQ",
+        "    A = B*B + 1.0",
+        "    RESULT = A + T6",
+        "END",
+    )
+    assert run_fast(text, 6, 10.0, B=3.0) == float_word(20.0)
+
+
+def test_fast_parameter_register_is_not_a_temporary() -> None:
+    text = wrap(
+        "F(T5).=SEQ",
+        "    A = (B*C + D*E)*(G*H + P*Q)",
+        "    RESULT = A + T5",
+        "END",
+    )
+    cells = {"B": 1.0, "C": 2.0, "D": 3.0, "E": 4.0}
+    cells |= {"G": 5.0, "H": 6.0, "P": 7.0, "Q": 8.0}
+    got = run_fast(text, 5, 1000.0, **cells)
+    assert got == float_word((2.0 + 12.0) * (30.0 + 56.0) + 1000.0)
+
+
+def test_reference_word_right_after_a_fast_end() -> None:
+    cs = compile64(
+        wrap("F(T5).=SEQ", "    RESULT = G(T5)", "END", define=("FUNCTION G",))
+    )
+    p = program(cs, "F")
+    g = assemble(p.ap1).symbols["G"].value
+    assert g == p.end + 1
+    assert p.refs == ((g, 1),)
+
+
+def test_call_of_a_fast_parameter_program_is_not_yet() -> None:
+    text = wrap(
+        "F(T5).=SEQ",
+        "    RESULT = T5 + 1.0",
+        "END",
+        "K(W).=SEQ",
+        "    RESULT = F(W)",
+        "END",
+        define=("FUNCTION F",),
+    )
+    with pytest.raises(GenieError, match=r"not implemented yet: .*fast"):
+        compile64(text)

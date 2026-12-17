@@ -102,7 +102,7 @@ from .nodes import (
     Sub,
 )
 
-__all__ = ["generate", "name_order_fields"]
+__all__ = ["Generated", "generate", "generate_program", "name_order_fields"]
 
 _TEMPS = ("T4", "T5", "T6")  # p.87
 _SAVE = 0o136  # SAVE, p.77
@@ -191,8 +191,11 @@ class _Order:
 class _Generator:
     """The code of one program, statement by statement."""
 
-    def __init__(self, info: ProgramInfo) -> None:
+    def __init__(
+        self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
+    ) -> None:
         self.info = info
+        self.fast_callees = fast_callees
         self.orders: list[_Order] = []
         self.storage: dict[str, str] = {}  # label -> data line, first use
         self.constants: dict[int, str] = {}  # word -> label
@@ -213,6 +216,11 @@ class _Generator:
         )
         self.uses_pf = k > 1 or (
             first is not None and not self.fast and not self.t7st
+        )
+        # A fast parameter's register holds it all through the program, so
+        # it is never a temporary or a preload (p.77, p.87).
+        self.reserved = (
+            {first.name} if first is not None and self.fast else set()
         )
 
     # -------------------------------------------------------- errors
@@ -559,6 +567,10 @@ class _Generator:
                 self.not_yet("vector and matrix results")
             target = f"@*{lib.codeword:o}"
         else:
+            if key in self.fast_callees:
+                # How a 1964 caller loads a fast parameter is not in our
+                # sources (p.77 gives only the callee's side).
+                self.not_yet(f"a call of {c.name}, whose parameter is fast")
             sym = self.symbol(c.name)
             if sym.shape is not Shape.SCALAR:
                 self.not_yet("vector and matrix results")
@@ -674,7 +686,9 @@ class _Generator:
     def named_registers(
         self, eqs: tuple[Equation, ...], call: Call | None
     ) -> set[str]:
-        """T4-T6 named in the command, which the compiler leaves alone."""
+        """T4-T6 named in the command, or held by a fast parameter, which
+        the compiler leaves alone.
+        """
         exprs: list[Expr] = [eq.value for eq in eqs]
         exprs += [eq.target for eq in eqs if isinstance(eq.target, Name)]
         if call is not None:
@@ -685,7 +699,7 @@ class _Generator:
                 sym = self.info.symbols.get(ap2_name(n))
                 if sym is not None and sym.register in _TEMPS:
                     named.add(sym.register)
-        return named
+        return named | self.reserved
 
     def equation(self, eq: Equation) -> None:
         if isinstance(eq.target, Sub):
@@ -770,7 +784,7 @@ class _Generator:
             self.emit("SB6", "@Z")
         self.emit("TRA", "@PF", setu="T7")
 
-    def program(self) -> str:
+    def program(self) -> Generated:
         self.prologue()
         for st in self.info.body:
             self.statement(st)
@@ -782,7 +796,7 @@ class _Generator:
         for label, star in self.refs.items():
             lines.append(f"{label} BCD {label:<5}{'A000' if star else '0000'}")
         lines.append(" END")
-        return "\n".join(lines) + "\n"
+        return Generated("\n".join(lines) + "\n", tuple(self.refs))
 
 
 def _calls(e: Expr) -> list[str]:
@@ -823,8 +837,24 @@ def _names(e: Pred) -> list[str]:
             return []
 
 
-def generate(info: ProgramInfo, dialect: Dialect) -> str:
-    """Return the AP1 text of one analysed program, ``NAME ORG`` ... ``END``.
+@dataclass(frozen=True)
+class Generated:
+    """One program's AP1 text and the labels of its reference words."""
+
+    ap1: str
+    refs: tuple[str, ...]  # in order; one contiguous block
+
+
+def generate_program(
+    info: ProgramInfo,
+    dialect: Dialect,
+    *,
+    fast_callees: frozenset[str] = frozenset(),
+) -> Generated:
+    """Return one analysed program's AP1 text and reference labels.
+
+    FAST_CALLEES are the programs of the set whose single parameter is a
+    fast register (AP1 spelling); a call of one is not generated yet.
 
     Raises
     ------
@@ -835,4 +865,12 @@ def generate(info: ProgramInfo, dialect: Dialect) -> str:
     """
     if dialect is Dialect.GENIE_1967:
         raise GenieError(0, NOT_YET_1967)
-    return _Generator(info).program()
+    return _Generator(info, fast_callees).program()
+
+
+def generate(info: ProgramInfo, dialect: Dialect) -> str:
+    """Return the AP1 text of one analysed program, ``NAME ORG`` ... ``END``.
+
+    See `generate_program`.
+    """
+    return generate_program(info, dialect).ap1

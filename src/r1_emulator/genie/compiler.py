@@ -13,8 +13,9 @@ from pathlib import Path
 
 from ..asm import assemble
 from .analyse import analyse_set
-from .codegen64 import generate
+from .codegen64 import generate_program
 from .dialect import NOT_YET_1967, Dialect, GenieError
+from .library import FAST_PARAMETERS_1964
 from .objfile import CompiledProgram
 from .parser import parse
 
@@ -35,16 +36,18 @@ class CompiledSet:
     """The compiler's comments, such as on unlike types (1964 p.83)."""
 
 
-def _compiled(name: str, ap1: str, fixed: int | None) -> CompiledProgram:
+def _compiled(
+    name: str, ap1: str, ref_labels: tuple[str, ...], fixed: int | None
+) -> CompiledProgram:
     """Assemble one program's AP1; find its END and reference words."""
     prog = assemble(ap1)
     end = prog.symbols["END"].value
-    refs = [
-        a
-        for a, text in prog.source.items()
-        if a > end + 2 and text.split()[1:2] == ["BCD"]
-    ]
-    blocks = ((min(refs), len(refs)),) if refs else ()
+    # The generator writes the reference words as one block, in order.
+    blocks = (
+        ((prog.symbols[ref_labels[0]].value, len(ref_labels)),)
+        if ref_labels
+        else ()
+    )
     return CompiledProgram(name, tuple(prog.block()), end, blocks, fixed, ap1)
 
 
@@ -60,14 +63,19 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
     if dialect is Dialect.GENIE_1967:
         raise GenieError(0, NOT_YET_1967)
     out = CompiledSet(dialect)
-    for dset in parse(text, dialect):
-        for info in analyse_set(dset, dialect):
-            ap1 = generate(info, dialect)
-            own = info.symbols.get(info.name)
-            fixed = own.fixed if own is not None else None
-            out.programs.append(_compiled(info.name, ap1, fixed))
-            out.ap1 += ap1
-            out.comments += info.comments
+    infos = [i for d in parse(text, dialect) for i in analyse_set(d, dialect)]
+    fast = frozenset(
+        i.name
+        for i in infos
+        if len(i.params) == 1 and i.params[0].name in FAST_PARAMETERS_1964
+    )
+    for info in infos:
+        gen = generate_program(info, dialect, fast_callees=fast)
+        own = info.symbols.get(info.name)
+        fixed = own.fixed if own is not None else None
+        out.programs.append(_compiled(info.name, gen.ap1, gen.refs, fixed))
+        out.ap1 += gen.ap1
+        out.comments += info.comments
     return out
 
 
