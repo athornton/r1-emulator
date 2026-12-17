@@ -1,4 +1,4 @@
-# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15
+# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17
 
 Work is paused partway through the plan, pending a move to another machine.
 This directory holds the execution state, which normally lives in the
@@ -27,25 +27,17 @@ documentation.
 | 2 | `GenieSpirel1964` in spirel.py | done, reviewed (74c0358..454d0be) |
 | 3 | Lexer, parser; POLY, SUBR/REMND, NEWTN transcribed | done, reviewed (454d0be..1c59f26) |
 | 4 | Analysis (`analyse.py`) | done, reviewed (1c59f26..1fcbbe9) |
-| 5 | Code generation I, REMND shape test | **interrupted: WIP commit, unreviewed** |
+| 5 | Code generation I, REMND shape test | done, reviewed (1fcbbe9..fac3dbf) |
 | 6-10 | Codegen II and POLY, runtime, non-scalars, demos, CLI and docs | not started |
 
-### Task 5 state
+### Task 5 (finished 2026-12-17)
 
-The implementer was stopped mid-task. Its uncommitted work was committed as
-one WIP commit, 819b720, right after 1fcbbe9:
-
-- new files: `genie/codegen64.py`, `genie/compiler.py`, `genie/objfile.py`,
-  `tests/genie_codegen_test.py`, `tests/genie_shape_test.py`,
-  `tests/support/genie.py`, and `programs/genie/1964-remnd-listing.oct`
-  (REMND's compiled words from the 1964 manual's PDF page 62);
-- a note added to `programs/genie/1964-subr.md`.
-
-At the WIP commit, the full suite passed (1162 passed, 2 xfailed), and
-the codegen and shape tests passed (12). The implementer's last note
-said the REMND shape test matches the manual, and that it was fixing a
-test that used the refused name `X`. No Task 5 report was written, and lint
-and typing were not run on the WIP.
+Resumed from the WIP commit 819b720 and finished in 05290df, 743fda2
+(single fast parameter, ruled in) and fac3dbf (review fixes). Reviewed over
+1fcbbe9..fac3dbf: one fix round, all findings addressed. Full suite: 1174
+passed, 2 xfailed (both pre-existing); lint and typing clean. POLY and SUBR
+still stop at `CC=#` jumps and NEWTN at FOR, which are Task 6. Report:
+`task-5-report.md`; rulings and deferred minors are in `progress.md`.
 
 ## To resume
 
@@ -57,18 +49,10 @@ and typing were not run on the WIP.
    mv .superpowers/sdd/2026-12-15-genie-1964/README.md .superpowers/sdd/2026-12-15-genie-1964/handoff-readme.md
    ```
 
-2. Regenerate the Task 5 brief with the subagent-driven-development
-   skill's `scripts/task-brief PLAN 5`.
-3. Dispatch a fresh Task 5 implementer with:
-   - the brief;
-   - this section, so it knows the WIP exists and finishes it rather than
-     starting over;
-   - the Task 5 carry-forwards from the ledger.
-
-   It writes `task-5-report.md`, runs `uvx --with nox-uv nox -s lint typing
-   test`, and commits. Review with BASE = 1fcbbe9, so the review covers
-   the WIP commit too.
-4. Continue with Tasks 6-10, then the final whole-branch review. Hand it the
+2. Continue at Task 6: regenerate its brief with the
+   subagent-driven-development skill's `scripts/task-brief PLAN 6`, and
+   dispatch with the carry-forwards below.
+3. Continue with Tasks 7-10, then the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 
@@ -80,6 +64,9 @@ and typing were not run on the WIP.
 - **NEWTN:** line 15 reads `COEF_M` (one subscript), not `COEF_(J,M)` as the
   plan's Review Focus 1 says. ROW accepts a vector. The Task 8 NEWTN
   expectations use Horner's rule over one coefficient vector.
+- **Tasks 6-9:** a call to a program whose single parameter is a fast
+  register is refused ("not implemented yet"); the 1964 caller convention
+  is unknown. Rule from the manual if a demo or listing needs it.
 - **Task 10:** spirel.py finds STEX through `parents[2]/"programs"`, so an
   installed wheel can't run `r1 genie --run`. Also document the spelling
   traps: `A = B|C|` is refused, and `w2*3` reads as w×2000.0.
@@ -88,5 +75,5 @@ and typing were not run on the WIP.
 
 - Milestones 2 (1967 GENIE with the 1968 SPIREL) and 3 (complex numbers)
   need their own plans.
-- For the user: mail the letter to Mrs. Cyprus, contact the WRC, and scan the
-  SPIREL book and the OSAGE documents.
+- For the user: contact the WRC, and scan the SPIREL book and the OSAGE
+  documents. (The letter to Mrs. Cyprus was mailed by 2026-12-17.)

@@ -55,3 +55,28 @@ Task 4: complete (commits 1c59f26..1fcbbe9, review clean)
 Task 5: dispatched (BASE 1fcbbe9, implementer a53ca37e79b302452, opus) with rearrange_in carry-forward
 Task 5: INTERRUPTED 2026-12-15 (user leaving; machine change). Implementer stopped mid-task. Its uncommitted work committed as WIP (see next line) — UNREVIEWED. Last implementer note: REMND shape test matches; it was fixing a test that used the refused name X. Full suite at WIP: 1162 passed, 2 xfailed; genie_codegen_test + genie_shape_test 12 passed. No task-5-report.md was written.
 Task 5: WIP commit 819b720 (unreviewed). Handoff in docs/superpowers/handoff/2026-12-15-genie-1964 (pushed). Resume per its README; review Task 5 with BASE 1fcbbe9.
+Resumed 2026-12-17 on the main checkout (user's machine), branch tickets/genie at 095e135; workspace restored from the handoff. User has mailed the letter to Mrs. Cyprus; WRC contact and scanning still open.
+Task 5: re-dispatched (finish WIP 819b720; review BASE 1fcbbe9; pre-dispatch HEAD 095e135; implementer opus)
+Task 5: implementer dispatched 2026-12-17 (id ab1f5865757697cff, opus); report → task-5-report.md
+Task 5: DONE_WITH_CONCERNS 05290df (on top of WIP 819b720). lint/typing/test clean: 1165 passed, 2 xfailed (pre-existing).
+Ruling: Task 5 concern 1 — a single fast parameter (1964 p.77; digest "a single fast parameter (a register name) saves only PF"; spec lists fast-register names in scope) is a register used as itself, not a private name, so call 15's p.7 refusal does not apply to it. The parser/analyser accept exactly one parameter that is a usable fast register (T4-T6 as float scalar, B3-B5 as integer; T7 never, per p.47/p.102); a register among several parameters stays refused. Generate and test the p.77 template — cost if wrong: one relaxed check and one template to remove.
+Ruling: Task 5 concern 3 — keep the brief's test names with per-line noqa: N802 (brief values verbatim) — cost: none.
+Task 5: minor (deferred): codegen64.py ~850 lines, not split (with analyse.py 1323 lines; final review to triage).
+Task 5: minor (deferred): sources/102726212.pdf absent on this machine (not in fetch_sources.sh); p.62/p.77 not re-rendered by the implementer.
+Task 5: concern-1 fix dispatched (resume ab1f5865757697cff)
+Task 5: concern-1 fix 743fda2 (fast single parameter T4-T6/B3-B5 accepted; p.77 template tested; fast-register set narrowed to the same six). lint/typing/test clean: 1170 passed, 2 xfailed.
+Ruling: callers still pass a single argument in T7, so a call to a program whose single parameter is a fast register would not load that register. Nothing in milestone 1 calls one, and the digest is silent on how a caller loads it — defer; CARRY TO TASKS 6-9: if any demo or listing calls a fast-parameter program, rule then (from the manual) — cost if wrong: a later caller fix.
+Task 5: review dispatched over 1fcbbe9..743fda2 (opus, id ad33ba4035e76a7af)
+Task 5: review Needs fixes — Important: (1) fast parameter's register taken as a temporary (silent miscompile); (2) reference block found by address/BCD guessing, misses a ref word at end+1 in fast programs. ⚠️ confirmed real: calls to a fast-parameter callee pass in T7 silently — Ruling: refuse with "not implemented yet" when the callee is known fast; the manual-backed caller convention is unknown — cost if wrong: one later feature. ⚠️ p.62/p.77 not re-rendered (PDF not on this machine; downloading 102726212 needs the user's OK) — deferred to the user.
+Task 5: minor (deferred): .oct header comment `PF RWT L14` vs brief `RPA,WTG` — one spelling.
+Task 5: minor (deferred): gen() calls type_of twice; quadratic on nested expressions.
+Task 5: minor (deferred): unlisted statement types reported as "embedded AP2" (_NOT_YET.get default).
+Task 5: minor (deferred): redundant STO T7 after a call whose result is already in T7.
+Task 5: minor (deferred): objfile _listing re-assembles ap1 instead of writing words (can drift); loads fills missing word numbers with 0 instead of ValueError.
+Task 5: minor (deferred): value() ignores `fixed` for EXTERNAL scalars (guard).
+Task 5: minor (deferred): codegen64.py 838 lines as one class; consider splitting before Task 6.
+Task 5: fix round 1 dispatched (resume ab1f5865757697cff; findings task-5-findings-round-1.md; FIX_BASE 743fda2)
+Task 5: fix fac3dbf (all 3 claimed; 1174 passed, 2 xfailed); scoped re-review dispatched over 743fda2..fac3dbf (sonnet, id ac2369902506ed23d)
+Task 5: fix round 1/5 (3 addressed, 0 open; commits 743fda2..fac3dbf)
+Task 5: minor (deferred): fast-callee detection covers only programs in the same compile; a call to a fast-parameter program compiled elsewhere is not detected (within the ruling; revisit with milestone 2 or if a demo needs it).
+Task 5: complete (commits 1fcbbe9..fac3dbf, review clean)
