@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 
 from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt
 from r1_emulator.genie import Dialect, GenieError
-from r1_emulator.genie.codegen64 import name_order_fields
+from r1_emulator.genie.analyse import analyse_set
+from r1_emulator.genie.codegen64 import generate, name_order_fields
 from r1_emulator.genie.compiler import compile_source, split_ap1
 from r1_emulator.genie.dialect import NOT_YET_1967
 from r1_emulator.genie.objfile import CompiledProgram, dumps, loads
+from r1_emulator.genie.parser import parse
 from r1_emulator.spirel import GenieSpirel1964
 from r1_emulator.word import float_word, int_to_word
 
 from .support.genie import compile64, fields, load_all, program, value_of
+
+PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
 
 PROLOGUE_1 = 0o10_01000_02_4400_00136
 EPILOGUE = [
@@ -116,8 +121,8 @@ def test_inv_and_tran_are_milestone_2() -> None:
 
 
 def test_not_implemented_yet_is_reported() -> None:
-    src = wrap("F(W).=SEQ", "    A = 1.0 if W < 2.0, 3.0", "END")
-    with pytest.raises(GenieError, match="not implemented yet"):
+    src = wrap("F(W).=SEQ", "    A = W", "    PRINT A", "END")
+    with pytest.raises(GenieError, match="not implemented yet: DATA, PRINT"):
         compile64(src)
 
 
@@ -287,3 +292,250 @@ def test_call_of_a_fast_parameter_program_is_not_yet() -> None:
     )
     with pytest.raises(GenieError, match=r"not implemented yet: .*fast"):
         compile64(text)
+
+
+def _orders(ap1: str) -> list[str]:
+    """Return the AP1 orders of a program, without labels or comments."""
+    out = []
+    for line in ap1.splitlines()[1:]:
+        code = line.split(";")[0]
+        if code[:1].isspace():
+            out.append(" ".join(code.split()))
+        else:
+            out.append(" ".join(code.split()[1:]))
+    return out
+
+
+def _contains(orders: list[str], run: list[str]) -> bool:
+    return any(orders[k : k + len(run)] == run for k in range(len(orders)))
+
+
+BOOLEAN_SET = wrap(
+    "F(W).=SEQ",
+    "    BOOLEANS P,Q,R1,R2,R3,R4,R5",
+    "    INTEGERS I1,I2,I3,I4,I5,I6,I7,I8",
+    "    P = TRUE",
+    "    Q = FALSE",
+    "    R1 = P+Q",
+    "    R2 = P*Q",
+    "    R3 = P-Q",
+    "    R4 = P/Q",
+    "    R5 = not P",
+    "    I1 = 1 if R1, 0",
+    "    I2 = 1 if R2, 0",
+    "    I3 = 1 if R3, 0",
+    "    I4 = 1 if R4, 0",
+    "    I5 = 1 if R5, 0",
+    "        SLN     +00004",
+    "    I6 = 1 if SL^13, 0",
+    "        ILN     +40000",
+    "    I7 = 1 if IL^1, 0",
+    "    I8 = 1 if NEO, 0",
+    "END",
+)
+
+
+def test_boolean_templates() -> None:
+    # 1964 p.84-85.
+    orders = _orders(program(compile64(BOOLEAN_SET), "F").ap1)
+    assert _contains(orders, ["CLA P", "ORU Q", "STO R1"])
+    assert _contains(orders, ["CLA P", "AND Q", "STO R2"])
+    assert _contains(orders, ["CLA P", "SYD Q", "ORU @77776", "STO R3"])
+    assert _contains(orders, ["CLA P", "SYS Q", "AND @77777", "STO R4"])
+    assert _contains(orders, ["CLA P", "-U ORU @77776", "STO R5"])
+    # SL^k with a constant k: SP64 p.99 words 4-6.
+    assert _contains(orders, ["CLA SL", "LRS @d2", "ORU @77776"])
+
+
+def test_light_with_a_variable_power() -> None:
+    orders = _orders(
+        program(
+            compile64(
+                wrap(
+                    "F(W).=SEQ",
+                    "    INTEGER K",
+                    "    K = 13",
+                    "    RESULT = 1.0 if SL^K, 0.0",
+                    "END",
+                )
+            ),
+            "F",
+        ).ap1
+    )
+    run = ["CLA K", "BUS @d15,U->R", "CLA SL", "LRS *R", "ORU @77776"]
+    assert _contains(orders, run)
+
+
+def test_booleans_and_lights_run() -> None:
+    cs = compile64(BOOLEAN_SET)
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("F", [0])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    got = [value_of(s, cs, "F", f"I{k}") for k in range(1, 9)]
+    want = [1, 0, 1, 0, 0, 1, 1, 1]
+    assert got == [int_to_word(v) for v in want]
+
+
+def test_control_program_runs() -> None:
+    cs = compile64((PROGRAMS / "demo-1964-control.genie").read_text())
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("CTRL", [0])
+    assert halt is Halt.HTR, s.machine.halt_detail
+
+    def get(name: str) -> int:
+        return value_of(s, cs, "CTRL", name)
+
+    # The compound command is coded b, c, a, y (p.19).
+    assert get("y") == float_word(31.0)
+    assert get("a") == float_word(25.0)
+    assert get("b") == int_to_word(6)
+    assert get("c") == int_to_word(10)
+    assert get("K") == float_word(2.0)
+    assert get("SUM") == int_to_word(9)  # FOR with step -2
+    assert get("T") == int_to_word(10)  # FOR B3
+    assert get("N") == float_word(4.0)  # the jump to NEXT skips L = 3
+    assert get("P") == float_word(1.0)  # the jump to SKIP is not taken
+    assert get("Q") == float_word(2.0)
+
+
+def test_control_program_loop_forms() -> None:
+    # p.86-87: REPEAT is CLA incr; FAD-> param; TRA ←FORk+m, and a
+    # B register counted by 1 steps in the TRA's AUX.
+    cs = compile64((PROGRAMS / "demo-1964-control.genie").read_text())
+    ap1 = program(cs, "CTRL").ap1
+    orders = _orders(ap1)
+    assert _contains(orders, ["CLA -@d2", "ADD-> J", "TRA ←FOR1+2"])
+    assert "TRA ←FOR2+1,B3+1" in orders
+    labels = [line.split()[0] for line in ap1.splitlines() if line[:1] == "←"]
+    assert {"←FOR1", "←RPT1", "←FOR2", "←RPT2"} <= set(labels)
+
+
+def test_for_with_a_computed_increment_runs() -> None:
+    # The general form: the increment's sign picks the test.
+    cs = compile64(
+        wrap(
+            "F(W).=SEQ",
+            "    INTEGERS IX,N0,U1,U2,N1,N2",
+            "    N0 = 0",
+            "    U1 = 2",
+            "    U2 = 0-3",
+            "    N1 = 0",
+            "    N2 = 0",
+            "    FOR IX = 1,U1,7",
+            "    N1 = N1+IX",
+            "    REPEAT",
+            "    FOR IX = 10,U2,1",
+            "    N2 = N2+IX",
+            "    REPEAT",
+            "    FOR IX = 3,1,2",
+            "    N0 = N0+1",
+            "    REPEAT",
+            "END",
+        )
+    )
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("F", [0])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert value_of(s, cs, "F", "N1") == int_to_word(1 + 3 + 5 + 7)
+    assert value_of(s, cs, "F", "N2") == int_to_word(10 + 7 + 4 + 1)
+    assert value_of(s, cs, "F", "N0") == int_to_word(0)  # no pass
+
+
+def test_predicates_and_conditional_execute_run() -> None:
+    cs = compile64(
+        wrap(
+            "F(W).=SEQ",
+            "    INTEGERS I1,I2,I3,I4,I5,I6,K",
+            "    A = 2.0",
+            "    I1 = 1 if A = 2.0 and A < 3.0, 0",
+            "    I2 = 1 if A /= 2.0 or A !< 3.0, 0",
+            "    I3 = 1 if A <= 2.0, 0",
+            "    I4 = 1 if A !<= 1.5, 0",
+            "    I5 = 1 if A < 1.0 or A = 2.0 and A !< 2.0, 0",
+            "    K = 3",
+            "    EXECUTE G(K) if K < 2, H(K) if K = 3, G(K)",
+            "    I6 = 1 if K = 3, 0",
+            "END",
+            "G(N).=SEQ",
+            "    RESULT = 1.0",
+            "END",
+            "H(N).=SEQ",
+            "    RESULT = 2.0",
+            "END",
+            define=("FUNCTIONS G,H",),
+        )
+    )
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("F", [0])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    got = [value_of(s, cs, "F", f"I{k}") for k in range(1, 7)]
+    assert got == [int_to_word(v) for v in (1, 0, 1, 1, 1, 1)]
+    assert s.machine.a[7] == float_word(2.0)  # H's result
+
+
+def test_numbers_and_bcd_words() -> None:
+    cs = compile64(
+        wrap(
+            "F(W).=SEQ",
+            "    CC = #ARND",
+            "CONST NUMBERS 36.5, -2.8, 6, +774777",
+            "MESS1 BCD TEMPUS FUGIT",
+            "ARND RESULT = W",
+            "END",
+        )
+    )
+    p = program(cs, "F")
+    symbols = assemble(p.ap1).symbols
+    const = symbols["CONST"].value
+    assert p.words[const - 1 : const + 3] == (
+        float_word(36.5),
+        float_word(-2.8),
+        int_to_word(6),
+        0o774777,
+    )
+    mess = symbols["MESS1"].value
+    text = assemble("A ORG\n BCD TEMPUS FUGIT\n END\n").block()
+    assert p.words[mess - 1 : mess + 1] == tuple(text)
+    assert symbols["ARND"].value == mess + 2
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("F", [float_word(5.0)])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert s.machine.a[7] == float_word(5.0)
+
+
+def test_ap2_uses_let_opcodes() -> None:
+    cs = compile64(
+        wrap(
+            "F(W).=SEQ",
+            "    LET #LIGHT=+42004",
+            "        LIGHT   +40000",
+            "    RESULT = W",
+            "END",
+        )
+    )
+    p = program(cs, "F")
+    assert "LIGHT EQU 42004" in p.ap1
+    assert 0o01_42004_00_0000_40000 in p.words  # a code has no @ of its own
+
+
+def test_unknown_statement_names_its_type() -> None:
+    (info,) = analyse_set(
+        parse(wrap("F(W).=SEQ", "    RESULT = W", "END"), Dialect.GENIE_1964)[
+            0
+        ],
+        Dialect.GENIE_1964,
+    )
+
+    @dataclasses.dataclass(frozen=True)
+    class Odd:
+        line: int = 1
+        label: str = ""
+
+    info.body.append(Odd())  # type: ignore[arg-type]
+    with pytest.raises(GenieError, match="not implemented yet: Odd"):
+        generate(info, Dialect.GENIE_1964)

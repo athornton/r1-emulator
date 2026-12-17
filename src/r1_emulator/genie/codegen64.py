@@ -56,15 +56,31 @@ Choices where the manual is silent (each is also noted where it is made):
   are passed as they are.
 - A store into B1-B5 whose last order has its AUX in use is
   ``CLA U,U->Bi``.
+
+Commands (1964 p.24-30, p.84-87; SP64 p.99):
+
+- Booleans and ``SL^k``/``IL^k`` are the p.84-85 templates.  The shift
+  of ``SL^k`` is the listing's 45015 (LRS) where p.85 reads LUR.
+- A jump is the SP64 p.99 template (words 4-32).  Transfers inside one
+  command are CC-relative, as in the listing.
+- Our choices, as 1964 p.85-87 and the SUBR loop listings (p.64-65) are
+  not on this machine: a relation is decided by the tests of L-R (see
+  `_REL_TESTS`); a conditional command or EXECUTE is coded case by case
+  as the jump is; the FOR test is described at `_Generator.for_`, with
+  computed increments and final values in ←INCk and ←FINk.
+- AP2 lines (p.35) are translated by `asm.ap2_line`; a LET operation
+  code they use becomes an EQU after ORG.  NUMBERS and BCD words go
+  where written (p.35-36).
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NoReturn
 
-from ..asm import ap2_name, name_word
+from ..asm import AssemblyError, ap2_line, ap2_name, name_word
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .dialect import NOT_YET_1967, Dialect, GenieError
@@ -73,6 +89,7 @@ from .nodes import (
     Abs,
     Address,
     And,
+    Ap2,
     Assign,
     Bcd,
     BinOp,
@@ -128,15 +145,22 @@ _INT_OPS = {  # the manual is silent: ADD, SUB, IMP, IDV
     "/": ("IDV", "VDI"),
 }
 
-_NOT_YET = {
-    CondAssign: "conditional commands",
-    Jump: "CC=# jumps",
-    For: "FOR and REPEAT",
-    Repeat: "FOR and REPEAT",
+_NOT_YET: dict[type, str] = {
     Io: "DATA, PRINT, PUNCH and READ",
-    Bcd: "BCD",
-    Numbers: "NUMBERS",
 }
+
+# A relation L r R is decided by the tests of L-R (our choice; see
+# `_Generator.test`).  POS is PSN or ZER (>= 0), NEG is NSN or ZER (<= 0),
+# PNZ is PSN and NZE (> 0), NNZ is NSN and NZE (< 0).
+_REL_TESTS = {
+    "=": "ZER",
+    "/=": "NZE",
+    "<": "NNZ",
+    "!<": "POS",
+    "<=": "NEG",
+    "!<=": "PNZ",
+}
+_LOOP_DIGITS = "123456789abcdefghijklmnopqrstuvwxyz"  # ←FORk, k (p.86)
 
 
 def name_order_fields(name: str) -> tuple[int, int, int, int]:
@@ -147,6 +171,19 @@ def name_order_fields(name: str) -> tuple[int, int, int, int]:
     """
     bits = name_word(name) >> 24
     return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
+
+
+@dataclass
+class _Loop:
+    """An open FOR: what its REPEAT needs (1964 p.86-87)."""
+
+    k: str  # the loop's digit, for ←FORk and ←RPTk
+    param: Symbol
+    head: str  # ←FORk, or the FOR's own label
+    m: int  # the test is at head+m
+    incr: str  # the increment's operand
+    step: float | None  # the constant increment, if it is one
+    exits: list[_Order]  # the test's transfers out of the loop
 
 
 def _neg(text: str) -> str:
@@ -170,6 +207,16 @@ def _pf(k: int) -> str:
     return "PF" if k == 1 else f"PF+d{k - 1}"
 
 
+class _Mark:
+    """A place in the code, the target of a CC-relative transfer.
+
+    ``pos`` is the index of the order there, set by `_Generator.place`.
+    """
+
+    def __init__(self) -> None:
+        self.pos: int | None = None
+
+
 @dataclass
 class _Order:
     op: str
@@ -180,8 +227,13 @@ class _Order:
     comment: str = ""
     aux_ok: bool = True  # False for TSR: its AUX acts before the call
     fold: str = ""  # a T-register load that may become the next SETU
+    target: _Mark | None = None  # addr becomes CC+n when resolved
+    size: int = 1  # words: more for BCD text
+    raw: str = ""  # an AP1 line translated from AP2, without its label
 
     def text(self) -> str:
+        if self.raw:
+            return f"{self.label}{self.raw}"
         operand = self.addr + (f",{self.aux}" if self.aux else "")
         body = " ".join(p for p in (self.setu, self.op, operand) if p)
         line = f"{self.label} {body}" if self.label else f" {body}"
@@ -222,6 +274,10 @@ class _Generator:
         self.reserved = (
             {first.name} if first is not None and self.fast else set()
         )
+        self.barrier = -1  # orders before a placed mark are not changed
+        self.loops: list[_Loop] = []
+        self.loop_count = 0
+        self.equ: dict[str, int] = {}  # LET opcodes used by AP2 lines
 
     # -------------------------------------------------------- errors
 
@@ -241,7 +297,12 @@ class _Generator:
     def op(self, op: str, addr: str, aux: str = "") -> _Order:
         """Emit an operation on U, folding a T-register load into SETU."""
         last = self.orders[-1] if self.orders else None
-        if last is not None and last.fold and not last.aux:
+        if (
+            last is not None
+            and last.fold
+            and not last.aux
+            and len(self.orders) != self.barrier
+        ):
             self.orders.pop()
             order = _Order(op, addr, last.fold, aux, last.label, last.comment)
             self.orders.append(order)
@@ -257,7 +318,7 @@ class _Generator:
     def to_register(self, reg: str) -> None:
         """Copy U to a register by the last order's AUX, if it is free."""
         last = self.orders[-1]
-        if not last.aux and last.aux_ok:
+        if not last.aux and last.aux_ok and len(self.orders) != self.barrier:
             last.aux = f"U->{reg}"
         elif reg.startswith("T"):
             self.emit("STO", reg)
@@ -268,6 +329,29 @@ class _Generator:
         if self.pending:
             self.emit("NOP")
         self.pending = label
+
+    def place(self, mark: _Mark) -> None:
+        """Put MARK at the next order; nothing before it changes after."""
+        mark.pos = self.barrier = len(self.orders)
+
+    def transfer(self, op: str, mark: _Mark) -> _Order:
+        """Emit a transfer to MARK, CC-relative (SP64 p.99 words 7-12)."""
+        order = self.emit(op)
+        order.target = mark
+        return order
+
+    def resolve(self) -> None:
+        """Write the CC+n address of every transfer to a mark."""
+        at = [0]
+        for o in self.orders:
+            at.append(at[-1] + o.size)
+        for k, o in enumerate(self.orders):
+            if o.target is not None:
+                if o.target.pos is None:  # pragma: no cover
+                    msg = "a mark was never placed"
+                    raise AssertionError(msg)
+                n = at[o.target.pos] - at[k] - 1
+                o.addr = f"CC+{n:o}" if n >= 0 else f"CC-{-n:o}"
 
     # -------------------------------------------------------- storage
 
@@ -436,7 +520,8 @@ class _Generator:
     def gen(self, e: Expr, want: Type, *, top: bool = False) -> None:
         """Leave E's value in U, as type WANT (an integer may be floated)."""
         if self.type_of(e) is Type.BOOLEAN:
-            self.not_yet("Boolean operations")
+            self.boolean(e)
+            return
         if want is Type.FLOAT and self.type_of(e) is Type.INTEGER:
             self.floated(e)
             return
@@ -545,6 +630,140 @@ class _Generator:
                 self.gen(base, Type.FLOAT)
             self.emit("SB1,ERM", f"@d{k - 1}", "U->T7", setu=reg)
             self.emit("FMP", "T7", "B1-1")
+
+    # -------------------------------------------------------- Booleans
+
+    def boolean(self, e: Expr) -> None:
+        """Leave a Boolean value in U (1964 p.84-85; SP64 p.99 words 4-6).
+
+        TRUE is ...7777 and FALSE ...7776 (p.20): bit 1 is the value.
+        """
+        match e:
+            case Power(base=Name(name=n), exponent=k) if self.logical(e):
+                self.light(self.symbol(n).register, k)
+            case Not(e=x):
+                self.boolean(x)
+                self.emit("ORU", "@77776", setu="-U")
+            case BinOp():
+                self.boolean_op(e)
+            case Call():
+                self.call(e)
+            case _:
+                text = self.operand(e, Type.BOOLEAN)
+                if text is None:  # a function executed implicitly (p.78)
+                    self.compute(e, Type.BOOLEAN)
+                else:
+                    self.emit("CLA", text)
+
+    def light(self, reg: str, k: Expr) -> None:
+        """``SL^k`` or ``IL^k`` (p.85; SP64 p.99 words 4-6).
+
+        The listing's shift is 45015, LRS (p.85 says LUR, 45010); the
+        listing's order is used, for both a constant and a variable k.
+        """
+        if isinstance(k, Num) and k.kind == "int":
+            self.emit("CLA", reg)
+            self.emit("LRS", f"@d{15 - int(k.value)}")
+        else:
+            self.gen(k, Type.INTEGER, top=True)
+            self.emit("BUS", "@d15", "U->R")
+            self.emit("CLA", reg)
+            self.emit("LRS", "*R")
+        self.emit("ORU", "@77776")
+
+    def boolean_op(self, e: BinOp) -> None:
+        """``+ * - /`` of Booleans (p.84-85), in the order written."""
+        right = self.operand(e.right, Type.BOOLEAN)
+        left = self.operand(e.left, Type.BOOLEAN)
+        if right is not None:
+            self.boolean(e.left)
+            self.boolean_apply(e.op, right)
+        elif left is not None and e.op != "/":  # ORU, AND, SYD commute
+            self.boolean(e.right)
+            self.boolean_apply(e.op, left)
+        else:
+            self.boolean(e.right)
+            temp = self.save()
+            self.boolean(e.left)
+            if temp == "B6":
+                self.boolean_apply(e.op, "B6-1", "B6-1")
+            else:
+                self.boolean_apply(e.op, temp)
+                self.free.append(temp)
+                self.free.sort()
+
+    def boolean_apply(self, op: str, text: str, aux: str = "") -> None:
+        match op:
+            case "+":
+                self.emit("ORU", text, aux)
+            case "*":
+                self.emit("AND", text, aux)
+            case "-":
+                self.emit("SYD", text, aux)
+                self.emit("ORU", "@77776")
+            case _:
+                self.emit("SYS", text, aux)
+                self.emit("AND", "@77777")
+
+    # -------------------------------------------------------- predicates
+
+    def test(self, p: Pred) -> str:
+        """Code P up to its test; return the test's name for IF(...).
+
+        A relation is coded as the difference of its sides, whose sign
+        and zero tests decide it: the manual's relation code is not in
+        our sources (1964 p.85 is not on this machine), so this is our
+        choice.  A Boolean is tested by its bit 1 (SP64 p.99 word 7).
+        """
+        match p:
+            case Rel(op=op, left=lhs, right=rhs):
+                types = {self.type_of(lhs), self.type_of(rhs)}
+                want = Type.FLOAT if Type.FLOAT in types else Type.INTEGER
+                diff = BinOp(
+                    "-",
+                    rearrange_in(self.info, lhs),
+                    rearrange_in(self.info, rhs),
+                )
+                self.gen(diff, want, top=True)
+                return _REL_TESTS[op]
+            case Flag(name=name):
+                return name
+            case And() | Or():  # pragma: no cover - branch_* take these
+                raise AssertionError(p)
+            case _:
+                self.boolean(rearrange_in(self.info, p))
+                return "ODD"
+
+    def branch_false(self, p: Pred, false: _Mark) -> None:
+        """Fall through when P holds, else go to FALSE (SP64 p.99 words
+        7-10: ``IF(...)TRA CC+1``, ``TRA`` on).
+        """
+        match p:
+            case And(l=lhs, r=rhs):
+                self.branch_false(lhs, false)
+                self.branch_false(rhs, false)
+            case Or(l=lhs, r=rhs):
+                true = _Mark()
+                self.branch_true(lhs, true)
+                self.branch_false(rhs, false)
+                self.place(true)
+            case _:
+                self.emit(f"IF({self.test(p)})TRA", "CC+1")
+                self.transfer("TRA", false)
+
+    def branch_true(self, p: Pred, true: _Mark) -> None:
+        """Go to TRUE when P holds, else fall through."""
+        match p:
+            case And(l=lhs, r=rhs):
+                false = _Mark()
+                self.branch_false(lhs, false)
+                self.branch_true(rhs, true)
+                self.place(false)
+            case Or(l=lhs, r=rhs):
+                self.branch_true(lhs, true)
+                self.branch_true(rhs, true)
+            case _:
+                self.transfer(f"IF({self.test(p)})TRA", true)
 
     # -------------------------------------------------------- calls
 
@@ -661,14 +880,21 @@ class _Generator:
             case Assign(equations=eqs):
                 self.command(eqs)
             case Execute(cases=cases, equations=()):
-                if len(cases) != 1 or cases[0][1] is not None:
-                    self.not_yet("conditional EXECUTE")
-                self.command((), cases[0][0])
+                self.cases([(call, pred) for call, pred in cases], None)
+            case CondAssign(target=target, cases=cases):
+                self.cases(list(cases), target)
+            case Jump(cases=cases):
+                self.jump(cases)
+            case For():
+                self.for_(st)
+            case Repeat():
+                self.repeat(st)
+            case Ap2() | Bcd() | Numbers():
+                self.inline(st)
             case Declare() | Let() | Rem():
                 pass
             case _:
-                what = _NOT_YET.get(type(st), "embedded AP2")
-                self.not_yet(what)
+                self.not_yet(_NOT_YET.get(type(st), type(st).__name__))
 
     def command(
         self, eqs: tuple[Equation, ...], call: Call | None = None
@@ -689,10 +915,14 @@ class _Generator:
         """T4-T6 named in the command, or held by a fast parameter, which
         the compiler leaves alone.
         """
-        exprs: list[Expr] = [eq.value for eq in eqs]
+        exprs: list[Pred] = [eq.value for eq in eqs]
         exprs += [eq.target for eq in eqs if isinstance(eq.target, Name)]
         if call is not None:
             exprs.append(call)
+        return self.registers_in(exprs)
+
+    def registers_in(self, exprs: Sequence[Pred]) -> set[str]:
+        """T4-T6 named in EXPRS, or held by a fast parameter."""
         named = set()
         for e in exprs:
             for n in _names(e):
@@ -753,6 +983,215 @@ class _Generator:
             case _:  # pragma: no cover
                 self.not_yet(f"a store into {sym.name}")
 
+    def temporaries_for(self, exprs: Sequence[Pred]) -> None:
+        """Free the T4-T6 that EXPRS and the program leave alone."""
+        named = self.registers_in(exprs)
+        self.free = [t for t in _TEMPS if t not in named]
+
+    def cases(
+        self,
+        cases: list[tuple[Expr, Pred | None]],
+        target: Name | Sub | None,
+    ) -> None:
+        """Code ``A = E1 if P1, ..., En+1`` (p.24), or a conditional
+        EXECUTE (p.30) when TARGET is None.
+
+        Each case is its predicate (falling through when it holds, as in
+        SP64 p.99 words 7-10), its command, and a transfer to the end.
+        The manual's template is not in our sources; this is our choice,
+        following the jump's case structure.
+        """
+        end = _Mark()
+        for k, (value, pred) in enumerate(cases):
+            last = k == len(cases) - 1
+            following = _Mark()
+            self.temporaries_for([value] if pred is None else [value, pred])
+            if pred is not None:
+                self.branch_false(pred, following)
+            if target is not None:
+                self.command((Equation(target, value),))
+            elif isinstance(value, Call):
+                self.command((), value)
+            if not last:
+                self.transfer("TRA", end)
+            self.place(following)
+        self.place(end)
+
+    def jump(self, cases: tuple[tuple[str, Pred | None], ...]) -> None:
+        """``CC = #A1 if P1, ..., #An+1`` (p.27; SP64 p.99 words 4-32).
+
+        Each case is the predicate, ``IF(...)TRA CC+1``, ``TRA`` to the
+        next case, ``CLA @label`` and a TRA to the shared store order,
+        ``20040`` with AUX U->CC.  A lone ``CC = #A`` is ``CLA @A,U->CC``
+        (word 37).  With no default, a case that fails at the end skips
+        the store (our choice; the listing always has a default).
+        """
+        if len(cases) == 1 and cases[0][1] is None:
+            self.emit("CLA", "@" + ap2_name(cases[0][0]), "U->CC")
+            return
+        store, after = _Mark(), _Mark()
+        self.temporaries_for([p for _, p in cases if p is not None])
+        for k, (label, pred) in enumerate(cases):
+            last = k == len(cases) - 1
+            following = after if last else _Mark()
+            if pred is not None:
+                self.branch_false(pred, following)
+            self.emit("CLA", "@" + ap2_name(label))
+            if pred is not None and not last:
+                self.transfer("TRA", store)
+            if not last:
+                self.place(following)
+        self.place(store)
+        self.emit("20040", aux="U->CC")
+        self.place(after)
+
+    # -------------------------------------------------------- loops
+
+    def for_(self, st: For) -> None:
+        """``FOR P = A,B,C`` (p.28, p.86-87).
+
+        A to P; then the test at ←FORk+m, which leaves the loop when P
+        has passed C: P-C > 0 for an increment B > 0, P-C < 0 for B < 0.
+        A constant B needs no sign test, and a constant integer C is in
+        the address field (the condensed forms).  Otherwise B and C are
+        computed once and stored in ←INCk and ←FINk, and B's sign picks
+        the test.  The orders of the test are our choice: 1964 p.86-87
+        and the SUBR loop listings (p.64-65) are not on this machine.
+        """
+        if self.loop_count == len(_LOOP_DIGITS):
+            self.not_yet(f"more than {len(_LOOP_DIGITS)} FOR loops")
+        k = _LOOP_DIGITS[self.loop_count]
+        self.loop_count += 1
+        if st.label:
+            head = ap2_name(st.label)
+        else:
+            head = f"←FOR{k}"
+            self.label_next(head)
+        start = len(self.orders)
+        sym = self.symbol(st.param)
+        want = sym.type
+        self.temporaries_for([st.first, st.step, st.last])
+        self.gen(rearrange_in(self.info, st.first), want, top=True)
+        self.store(sym)
+        step = _constant(st.step)
+        incr = self.loop_value(
+            st.step, want, f"←INC{k}", constant=step is not None
+        )
+        last = _constant(st.last) is not None
+        final = self.loop_value(st.last, want, f"←FIN{k}", constant=last)
+        self.barrier = len(self.orders)
+        m = len(self.orders) - start
+        exits: list[_Order] = []
+        sub = "FSB" if want is Type.FLOAT else "SUB"
+        if step is None:  # the general form: B's sign picks the test
+            negative, body = _Mark(), _Mark()
+            self.emit("CLA", incr)
+            self.transfer("IF(NSN)TRA", negative)
+            for test in ("PNZ", "NNZ"):
+                self.emit("CLA", self.value(sym))
+                self.emit(sub, final)
+                exits.append(self.emit(f"IF({test})TRA"))
+                if test == "PNZ":
+                    self.transfer("TRA", body)
+                    self.place(negative)
+            self.place(body)
+        else:
+            self.emit("CLA", self.value(sym))
+            self.emit(sub, final)
+            exits.append(self.emit(f"IF({'NNZ' if step < 0 else 'PNZ'})TRA"))
+        self.loops.append(_Loop(k, sym, head, m, incr, step, exits))
+
+    def loop_value(
+        self, e: Expr, want: Type, label: str, *, constant: bool
+    ) -> str:
+        """Return a FOR element's operand, storing it if it is computed."""
+        if constant and (text := self.operand(e, want)) is not None:
+            return text
+        self.gen(rearrange_in(self.info, e), want, top=True)
+        self.emit("STO", self.keep(label, "OCT 0"))
+        return label
+
+    def repeat(self, st: Repeat) -> None:
+        """REPEAT: ``CLA incr; FAD-> param; TRA ←FORk+m`` (p.86-87).
+
+        A fast T register adds in place (``T FAD incr,U->T``), and a B
+        register counted by +-1 steps in the TRA's AUX (``TRA
+        ←FORk+m,Bi+1``).
+        """
+        loop = self.loops.pop()
+        tail = ap2_name(st.label) if st.label else f"←RPT{loop.k}"
+        if not st.label:
+            self.label_next(tail)
+        start = len(self.orders)
+        sym = loop.param
+        back = f"{loop.head}+{loop.m:o}"
+        reg = sym.register
+        if reg.startswith("B") and loop.step in (1, -1):
+            self.emit("TRA", back, f"{reg}{'+' if loop.step > 0 else '-'}1")
+        else:
+            add = "FAD" if sym.type is Type.FLOAT else "ADD"
+            if reg.startswith("T"):
+                self.emit(add, loop.incr, f"U->{reg}", setu=reg)
+            elif reg:
+                self.emit("CLA", self.value(sym))
+                self.emit(add, loop.incr, f"U->{reg}")
+            else:
+                self.emit("CLA", loop.incr)
+                self.emit(f"{add}->", self.value(sym))
+            self.emit("TRA", back)
+        after = f"{tail}+{len(self.orders) - start:o}"
+        for order in loop.exits:
+            order.addr = after
+
+    # -------------------------------------------------------- inline words
+
+    def inline(self, st: Ap2 | Bcd | Numbers) -> None:
+        """Place an AP2 line, BCD text or NUMBERS where written (p.35-36)."""
+        match st:
+            case Ap2(text=text):
+                self.ap2(text)
+            case Bcd(text=text):
+                self.bcd(text)
+            case Numbers(values=values):
+                self.numbers(values)
+
+    def ap2(self, text: str) -> None:
+        """Place an AP2 line, translated by `asm.ap2_line` (p.35)."""
+        try:
+            line = ap2_line(" " + text, opcodes=self.info.opcodes)
+        except AssemblyError as exc:
+            raise GenieError(self.line, str(exc)) from None
+        for name, code in self.info.opcodes.items():
+            if re.search(
+                rf"(?<![\w.←]){re.escape(ap2_name(name))}(?![\w.])", line
+            ):
+                self.equ[ap2_name(name)] = code
+        for tok in re.findall(r"[.←A-Z][A-Za-z0-9.]*", line):
+            sym = self.info.symbols.get(tok)
+            if sym is not None and sym.storage in (
+                Storage.INTERNAL,
+                Storage.CONSTANT,
+            ):
+                self.storage_label(sym)
+        order = self.emit("")
+        order.raw = line
+
+    def bcd(self, text: str) -> None:
+        """BCD text in the program, 9 characters a word (p.36)."""
+        order = self.emit("BCD", text)
+        order.comment = ""  # the rest of a BCD line is its text
+        order.size = max(1, -(-len(text) // 9))
+
+    def numbers(self, values: tuple[Num, ...]) -> None:
+        """NUMBERS: real, integer or octal words in the program (p.35)."""
+        for n in values:
+            if n.kind == "octal":
+                self.emit("OCT", f"{int(n.value) & WORD_MASK:o}")
+            elif n.kind == "float":
+                self.emit("DEC", repr(float(n.value)))
+            else:
+                self.emit("DEC", str(int(n.value)))
+
     # -------------------------------------------------------- the program
 
     def prologue(self) -> None:
@@ -790,13 +1229,26 @@ class _Generator:
             self.statement(st)
         self.line = 0
         self.epilogue()
+        self.resolve()
         lines = [f"{self.info.name} ORG"]
+        lines += [f"{name} EQU {code:05o}" for name, code in self.equ.items()]
         lines += [o.text() for o in self.orders]
         lines += [f"{label} {data}" for label, data in self.storage.items()]
         for label, star in self.refs.items():
             lines.append(f"{label} BCD {label:<5}{'A000' if star else '0000'}")
         lines.append(" END")
         return Generated("\n".join(lines) + "\n", tuple(self.refs))
+
+
+def _constant(e: Expr) -> float | None:
+    """Return the value of a decimal number, signed or not, else None."""
+    match e:
+        case Num(value=v, kind="int" | "float"):
+            return v
+        case Neg(e=Num(value=v, kind="int" | "float")):
+            return -v
+        case _:
+            return None
 
 
 def _calls(e: Expr) -> list[str]:
