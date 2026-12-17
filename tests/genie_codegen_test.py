@@ -121,8 +121,10 @@ def test_inv_and_tran_are_milestone_2() -> None:
 
 
 def test_not_implemented_yet_is_reported() -> None:
-    src = wrap("F(W).=SEQ", "    A = W", "    PRINT A", "END")
-    with pytest.raises(GenieError, match="not implemented yet: DATA, PRINT"):
+    src = wrap("F(V).=SEQ", "    PRINT V", "END", define=("VECTOR V",))
+    with pytest.raises(
+        GenieError, match="not implemented yet: PRINT of vectors and matrices"
+    ):
         compile64(src)
 
 

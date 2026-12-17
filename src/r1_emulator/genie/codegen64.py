@@ -125,6 +125,8 @@ _TEMPS = ("T4", "T5", "T6")  # p.87
 _SAVE = 0o136  # SAVE, p.77
 _UNSAVE = 0o137  # UNSAVE, p.77
 _INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
+_IO = 0o212  # the I/O program, p.54
+_IO_OPS = {"DATA": 1, "PRINT": 2, "PUNCH": 3, "READ": 4}  # (B1), p.54
 _FLOATED_ARGS = frozenset(
     {"SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT", "FIX"}
 )
@@ -143,10 +145,6 @@ _INT_OPS = {  # the manual is silent: ADD, SUB, IMP, IDV
     "-": ("SUB", "BUS"),
     "*": ("IMP", "IMP"),
     "/": ("IDV", "VDI"),
-}
-
-_NOT_YET: dict[type, str] = {
-    Io: "DATA, PRINT, PUNCH and READ",
 }
 
 # A relation L r R is decided by the tests of L-R (our choice; see
@@ -871,7 +869,7 @@ class _Generator:
 
     # -------------------------------------------------------- commands
 
-    def statement(self, st: Stmt) -> None:
+    def statement(self, st: Stmt) -> None:  # noqa: C901 (one case per command)
         self.line = st.line
         if st.label:
             self.label_next(ap2_name(st.label))
@@ -891,10 +889,12 @@ class _Generator:
                 self.repeat(st)
             case Ap2() | Bcd() | Numbers():
                 self.inline(st)
+            case Io():
+                self.io(st)
             case Declare() | Let() | Rem():
                 pass
             case _:
-                self.not_yet(_NOT_YET.get(type(st), type(st).__name__))
+                self.not_yet(type(st).__name__)
 
     def command(
         self, eqs: tuple[Equation, ...], call: Call | None = None
@@ -1142,6 +1142,51 @@ class _Generator:
         after = f"{tail}+{len(self.orders) - start:o}"
         for order in loop.exits:
             order.addr = after
+
+    # -------------------------------------------------------- I/O
+
+    def io(self, st: Io) -> None:
+        """Code DATA, PRINT, PUNCH or READ (1964 p.31-33; p.65 words 200-206).
+
+        ``SB1 @op`` and ``TRA @*212``, then a parameter word for each
+        name, then a null word; the I/O program returns after the null.
+        """
+        words = [self.io_word(st.verb, name) for name in st.names]
+        self.emit("SB1", f"@{_IO_OPS[st.verb]}")
+        self.emit("TRA", f"@*{_IO:o}")
+        for setu, opn, address, aux in words:
+            self.emit(opn, address, aux, setu)
+        self.emit("OCT", "0")
+
+    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
+        """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
+        word (planner's call 8): the name in bits 1-30, and an address
+        field in bits 31-54.
+        """
+        sym = self.symbol(name)
+        if sym.shape is not Shape.SCALAR:
+            self.not_yet(f"{verb} of vectors and matrices")
+        match sym.storage:
+            case Storage.PARAMETER if self.fast:
+                return self.not_yet(f"{verb} of a fast parameter")
+            case Storage.PARAMETER if self.t7st:
+                address = self.keep("←T7ST", "OCT 0")
+            case Storage.PARAMETER:
+                address = "*" + _pf(sym.param_index)
+            case Storage.EXTERNAL if sym.fixed is None:
+                address = self.ref(sym)
+            case Storage.INTERNAL | Storage.CONSTANT:
+                address = self.storage_label(sym)
+            case _:
+                return self.not_yet(f"{verb} of {name}")
+        setu, opn, aux, im = name_order_fields(sym.name)
+        if im & 2:
+            address = f"|{address}|"
+        if im & 1:
+            address = "-" + address
+        if im & 4:
+            address = "@" + address
+        return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
 
     # -------------------------------------------------------- inline words
 

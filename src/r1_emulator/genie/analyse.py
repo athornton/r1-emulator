@@ -1281,7 +1281,12 @@ class _ProgramAnalyser:
                     line,
                     f"{call.name} takes {len(lib.args)} arguments (1964 p.14)",
                 )
-            got = [self.expr(a, line) for a in call.args]
+            got = [
+                self.control_f(a, line)
+                if lib.name == "CONTR" and k == 3
+                else self.expr(a, line)
+                for k, a in enumerate(call.args)
+            ]
             if lib.name != "CONTR":
                 self.library_shapes(lib.name, call.name, got, line)
             if isinstance(lib.result, Type):
@@ -1295,6 +1300,18 @@ class _ProgramAnalyser:
         for a in call.args:
             self.expr(a, line)
         return sym.type, sym.shape
+
+    def control_f(self, e: Expr, line: int) -> tuple[Type, Shape]:
+        """Type CONTROL's f, which may be a label.
+
+        1964 p.36 passes MESS1, the label of BCD text, as
+        ``CONTROL(2,+4010,0,MESS1)``.
+        """
+        if isinstance(e, Name) and self.use(e.name, line).storage is (
+            Storage.LABEL
+        ):
+            return Type.INTEGER, Shape.SCALAR
+        return self.expr(e, line)
 
     def library_shapes(
         self,

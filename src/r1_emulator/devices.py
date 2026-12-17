@@ -16,9 +16,38 @@ if TYPE_CHECKING:
 FLEX_CR = 0o024
 FLEX_TAB = 0o025
 FLEX_SPACE = 0o014
+FLEX_BACKSPACE = 0o026
+FLEX_UPPER_CASE = 0o074
+FLEX_LOWER_CASE = 0o076
 FLEX_FEED = 0o130
 FLEX_STOP = 0o127
 FLEX_DELETE = 0o177
+
+
+def _flex_table(digit_keys: str, pairs: dict[str, int]) -> dict[str, int]:
+    table = {chr(ord(digit_keys[0]) + k): 0o40 + k for k in range(26)}
+    table.update(pairs)
+    return table
+
+
+# BMO Table 1, "Flexowriter codes" (VII-22/23, PDF p.48-49): the code of
+# each key in lower and in upper case.  The upper-case Greek letters and
+# the pi key are left out: nothing here types them.
+FLEX_LOWER: dict[str, int] = _flex_table(
+    "a",
+    {str(d): d for d in range(10)}
+    | {"+": 0o20, "-": 0o21, "<": 0o72, ".": 0o37, "=": 0o36, "×": 0o35},
+)
+"""Lower-case characters and their Flexowriter codes (BMO Table 1)."""
+
+FLEX_UPPER: dict[str, int] = _flex_table(
+    "A",
+    {"(": 0o00, ")": 0o01, "*": 0o02, "#": 0o03, "/": 0o20, "→": 0o21}
+    | {"≤": 0o72, ",": 0o37, "|": 0o36},
+)
+"""Upper-case characters and their Flexowriter codes (BMO Table 1)."""
+
+_FLEX_CASE_FREE = {" ": FLEX_SPACE, "\n": FLEX_CR, "\t": FLEX_TAB}
 
 # BMO Table 2 (printer codes).  Symbols that cannot be read reliably from
 # the scan are given as "?".
@@ -200,6 +229,37 @@ class Printer:
         if op3:
             self.lines.append("".join(self.current or []).rstrip())
             self.current = None
+
+
+def flex_frames(text: str) -> list[int]:
+    """Return the frames that type ``text`` on the Flexowriter.
+
+    The frames start with a lower-case shift and shift case only when a
+    character needs it; a newline is a carriage return (BMO Table 1).
+
+    Raises
+    ------
+    ValueError
+        If a character has no Flexowriter code.
+    """
+    frames = [FLEX_LOWER_CASE]
+    upper = False
+    for ch in text:
+        if ch in _FLEX_CASE_FREE:
+            frames.append(_FLEX_CASE_FREE[ch])
+            continue
+        if ch in FLEX_LOWER:
+            want, code = False, FLEX_LOWER[ch]
+        elif ch in FLEX_UPPER:
+            want, code = True, FLEX_UPPER[ch]
+        else:
+            msg = f"no Flexowriter code for {ch!r}"
+            raise ValueError(msg)
+        if want != upper:
+            frames.append(FLEX_UPPER_CASE if want else FLEX_LOWER_CASE)
+            upper = want
+        frames.append(code)
+    return frames
 
 
 def octal_word_frames(word: int) -> list[int]:

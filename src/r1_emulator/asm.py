@@ -56,8 +56,9 @@ from word 1 with no ORG or END, and "pseudo-orders do not exist in AP2"
 ``ap2=True`` assembles a whole file; a name in parentheses in ADDR is
 dropped, as AP1 ignores it.
 
-Not implemented: continuation lines, FLX (the Flexowriter code table does
-not survive) and the self-loading tape output.
+Not implemented: continuation lines, FLX and the self-loading tape
+output.  (The Flexowriter code table FLX needs survives as BMO Table 1,
+`devices.FLEX_LOWER` and `devices.FLEX_UPPER`.)
 """
 
 from __future__ import annotations

@@ -30,7 +30,13 @@ from typing import TYPE_CHECKING, override
 from . import isa, octfile
 from .asm import assemble_file, name_word, printer_char
 from .cpu import Halt, Machine
-from .devices import FLEX_CR, FLEX_FEED, octal_word_frames
+from .devices import (
+    FLEX_CR,
+    FLEX_FEED,
+    FLEX_LOWER_CASE,
+    FLEX_UPPER_CASE,
+    octal_word_frames,
+)
 from .era import Era
 from .word import (
     SHORT_MASK,
@@ -88,7 +94,7 @@ SPIREL_ENTRY, SPIREL_STOP = 0o20, 0o21  # 1964 p.57
 ACTIVATE_STEX = 0o00000_3120_0000_00135  # control word, 1964 p.57, SP64 p.23
 EXECUTE_BY_NAME = 0o00000_3100_0000_00000
 
-_FLEX_LOWER_CASE, _FLEX_UPPER_CASE = 0o076, 0o074  # BMO Table 1
+_CASE_SHIFTS = (FLEX_LOWER_CASE, FLEX_UPPER_CASE)  # BMO Table 1
 _PROGRAMS = Path(__file__).resolve().parents[2] / "programs"
 _NAME_BITS = ((1 << 30) - 1) << 24  # bits 1-30 of a name word
 _LINE_WORDS = 12  # words per line of hexad print: 108 characters
@@ -658,12 +664,17 @@ class GenieSpirel1964(Spirel):
         self.machine.halt = Halt.HANG
         self.machine.halt_detail = f"GENIE: {message}"
 
-    def _next_frame(self) -> int | None:
-        """Return the next frame that is not a feed or a case shift."""
+    def _next_frame(self, *, hexad: bool = False) -> int | None:
+        """Return the next frame that is not a feed or a case shift.
+
+        A ``hexad`` frame carries printer code, in which 74 and 76 are
+        characters, not Flexowriter case shifts: only a feed is skipped.
+        """
         reader = self.machine.reader
         while (frame := reader.next_frame()) is not None:
-            if frame not in {FLEX_FEED, _FLEX_LOWER_CASE, _FLEX_UPPER_CASE}:
-                return frame
+            if frame == FLEX_FEED or (not hexad and frame in _CASE_SHIFTS):
+                continue
+            return frame
         return None
 
     def _read_run_tape(self, m: Machine) -> None:
@@ -701,7 +712,8 @@ class GenieSpirel1964(Spirel):
                 return
 
     def _execute_named(self, m: Machine) -> None:
-        frames = [self._next_frame() for _ in range(6)]
+        frames = [self._next_frame()]
+        frames += [self._next_frame(hexad=True) for _ in range(5)]
         got = [f for f in frames if f is not None]
         if len(got) < 6 or got[0] != FLEX_CR:
             self._fail("run tape: no program name after the control word")
