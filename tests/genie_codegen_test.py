@@ -6,16 +6,17 @@ import dataclasses
 
 import pytest
 
-from r1_emulator.asm import assemble
+from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt
 from r1_emulator.genie import Dialect, GenieError
+from r1_emulator.genie.codegen64 import name_order_fields
 from r1_emulator.genie.compiler import compile_source, split_ap1
 from r1_emulator.genie.dialect import NOT_YET_1967
 from r1_emulator.genie.objfile import CompiledProgram, dumps, loads
 from r1_emulator.spirel import GenieSpirel1964
 from r1_emulator.word import float_word, int_to_word
 
-from .support.genie import compile64, fields, load_all, program
+from .support.genie import compile64, fields, load_all, program, value_of
 
 PROLOGUE_1 = 0o10_01000_02_4400_00136
 EPILOGUE = [
@@ -50,26 +51,31 @@ def test_prologue_and_epilogue_k2() -> None:
 
 
 def test_prologue_k5() -> None:
-    cs = compile64(
-        wrap("G(A,B,C,D,E).=SEQ", "    RESULT = A+B+C+D+E", "END")
-    )
+    cs = compile64(wrap("G(A,B,C,D,E).=SEQ", "    RESULT = A+B+C+D+E", "END"))
     assert program(cs, "G").words[1] == 0o01_40007_00_4100_77760
 
 
-def test_single_scalar_parameter_goes_to_T7ST() -> None:
+def test_single_scalar_parameter_goes_to_T7ST() -> None:  # noqa: N802 (the listing's name)
     cs = compile64(wrap("H(Y).=SEQ", "    RESULT = Y+1.0", "END"))
     ap1 = program(cs, "H").ap1
-    assert any(line.split()[:3] == ["T7", "STO", "←T7ST"] for line in
-               ap1.splitlines())
+    assert any(
+        line.split()[:3] == ["T7", "STO", "←T7ST"] for line in ap1.splitlines()
+    )
     assert not any(" SPF " in f" {line} " for line in ap1.splitlines())
     w = program(cs, "H").words
     assert w[0] == PROLOGUE_1
 
 
-def test_integer_is_floated_with_TW47() -> None:
+def test_integer_is_floated_with_TW47() -> None:  # noqa: N802 (the listing's name)
     cs = compile64(
-        wrap("F(W).=SEQ", "    INTEGER K", "    K = 3", "    A = K + 1.5",
-             "    RESULT = A", "END")
+        wrap(
+            "F(W).=SEQ",
+            "    INTEGER K",
+            "    K = 3",
+            "    A = K + 1.5",
+            "    RESULT = A",
+            "END",
+        )
     )
     p = program(cs, "F")
     assert "53100" in p.ap1
@@ -104,9 +110,7 @@ def test_objfile_round_trip() -> None:
 
 def test_inv_and_tran_are_milestone_2() -> None:
     for line in ("    EXECUTE INV(A)", "    B = TRAN(A)"):
-        src = wrap(
-            "F(W).=SEQ", line, "END", define=("MATRICES A,B",)
-        )
+        src = wrap("F(W).=SEQ", line, "END", define=("MATRICES A,B",))
         with pytest.raises(GenieError, match="milestone 2"):
             compile64(src)
 
@@ -119,8 +123,9 @@ def test_not_implemented_yet_is_reported() -> None:
 
 def test_1967_is_not_yet() -> None:
     with pytest.raises(GenieError, match="1967"):
-        compile_source(wrap("F(W).=SEQ", "    RESULT = W", "END"),
-                       Dialect.GENIE_1967)
+        compile_source(
+            wrap("F(W).=SEQ", "    RESULT = W", "END"), Dialect.GENIE_1967
+        )
     assert NOT_YET_1967
 
 
@@ -164,3 +169,33 @@ def test_scalar_programs_run() -> None:
     assert m.mem[cells + 3] == float_word(304.0)
     assert m.mem[cells + 3] != int_to_word(304)
     assert m.mem[cells + 4] == float_word(4.0)
+
+
+def test_value_of_reads_an_internal_scalar() -> None:
+    cs = compile64(
+        wrap("F(W).=SEQ", "    A = W + 1.5", "    RESULT = A", "END")
+    )
+    s = GenieSpirel1964()
+    load_all(s, cs)
+    halt = s.execute("F", [float_word(2.0)])  # one scalar: its value (p.80)
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert value_of(s, cs, "F", "A") == float_word(3.5)
+    assert value_of(s, cs, "F", "←T7ST") == float_word(2.0)
+
+
+def test_name_order_fields_hold_the_name_word() -> None:
+    setu, opn, aux, im = name_order_fields("INT")
+    word = setu << 48 | opn << 33 | aux << 27 | im << 24
+    assert word == name_word("INT")
+
+
+def test_prologue_k1_non_scalar() -> None:
+    cs = compile64(
+        wrap("V(Q).=SEQ", "    RESULT = 1.0", "END", define=("VECTOR Q",))
+    )
+    p = program(cs, "V")
+    first = assemble("A ORG\n T7 STO B6,B6+1\n END\n").block()[0]
+    assert p.words[0] == first
+    assert p.words[1] == PROLOGUE_1
+    assert p.words[2] == 0o01_40007_00_4100_77764  # SPF @B6-11
+    assert list(p.words[p.end - 1 : p.end + 2]) == EPILOGUE

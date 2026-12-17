@@ -94,6 +94,7 @@ from .nodes import (
     Numbers,
     Or,
     Power,
+    Pred,
     Rel,
     Rem,
     Repeat,
@@ -166,7 +167,7 @@ def _const_label(n: int) -> str:
 
 
 def _pf(k: int) -> str:
-    """The address of parameter k's word on the B6-list: PF+k-1 (p.79)."""
+    """Return the address of parameter k's word on the B6-list (p.79)."""
     return "PF" if k == 1 else f"PF+d{k - 1}"
 
 
@@ -209,9 +210,7 @@ class _Generator:
         first = self.params[0] if k == 1 else None
         self.fast = first is not None and first.name in _FAST
         self.t7st = (
-            first is not None
-            and not self.fast
-            and first.shape is Shape.SCALAR
+            first is not None and not self.fast and first.shape is Shape.SCALAR
         )
         self.uses_pf = k > 1 or (
             first is not None and not self.fast and not self.t7st
@@ -224,7 +223,9 @@ class _Generator:
 
     # -------------------------------------------------------- emitting
 
-    def emit(self, op: str, addr: str = "", aux: str = "", setu: str = "") -> _Order:
+    def emit(
+        self, op: str, addr: str = "", aux: str = "", setu: str = ""
+    ) -> _Order:
         order = _Order(op, addr, setu, aux, self.pending, self.comment)
         self.pending = self.comment = ""
         self.orders.append(order)
@@ -359,7 +360,8 @@ class _Generator:
             case Abs(e=x):
                 inner = self.operand(x, want)
                 return None if inner is None else _abs(inner)
-        return None
+            case Not() | BinOp() | Power() | Sub() | Call():
+                return None
 
     def scalar(self, sym: Symbol) -> None:
         if sym.shape is not Shape.SCALAR:
@@ -369,9 +371,7 @@ class _Generator:
         """Return the type of E (1964 p.20-22, p.84)."""
         match e:
             case Num(kind="octal"):
-                return (
-                    Type.INTEGER if int(e.value) >> 48 == 0 else Type.FLOAT
-                )
+                return Type.INTEGER if int(e.value) >> 48 == 0 else Type.FLOAT
             case Num(kind=kind):
                 return Type.INTEGER if kind == "int" else Type.FLOAT
             case Name(name=n) | Sub(base=n):
@@ -388,14 +388,14 @@ class _Generator:
                     return Type.BOOLEAN
                 return Type.FLOAT if Type.FLOAT in types else Type.INTEGER
             case Call(name=n):
-                lib = LIBRARY_1964.get(ap2_name(n))
-                if lib is not None:
-                    return (
-                        lib.result if isinstance(lib.result, Type) else Type.FLOAT
-                    )
-                return self.symbol(n).type
-        msg = f"no type for {e}"  # pragma: no cover
-        raise AssertionError(msg)
+                return self.result_type(n)
+
+    def result_type(self, name: str) -> Type:
+        """Return the type of a call's result (a non-scalar's is FLOAT)."""
+        lib = LIBRARY_1964.get(ap2_name(name))
+        if lib is None:
+            return self.symbol(name).type
+        return lib.result if isinstance(lib.result, Type) else Type.FLOAT
 
     def logical(self, e: Expr) -> bool:
         """Say whether E is SL^k or IL^k (p.21 rule 7)."""
@@ -436,6 +436,10 @@ class _Generator:
         if (text := self.operand(e, want)) is not None:
             self.load(text, top=top)
             return
+        self.compute(e, want)
+
+    def compute(self, e: Expr, want: Type) -> None:
+        """Leave in U the value of E, which is not one order's operand."""
         match e:
             case Neg(e=x):
                 self.gen(x, want)
@@ -453,7 +457,7 @@ class _Generator:
                 self.call(Call(n, ()))
             case Sub():
                 self.not_yet("subscripted variables")
-            case _:  # pragma: no cover
+            case Num() | Address() | Not():  # pragma: no cover
                 self.not_yet(type(e).__name__)
 
     def floated(self, e: Expr) -> None:
@@ -519,7 +523,7 @@ class _Generator:
         self.tsr(f"@*{routine:o}")
 
     def multiplied(self, base: Expr, k: int) -> None:
-        """A float to a constant power 1-7, multiplied out (p.84)."""
+        """Multiply out a float to a constant power 1-7 (p.84)."""
         text = self.operand(base, Type.FLOAT)
         reg = text if text and _REGISTER_TEXT.fullmatch(text) else ""
         if k == 1:
@@ -592,7 +596,7 @@ class _Generator:
         self.tsr(target, "U->T7")
 
     def representation(self, sym: Symbol) -> str:
-        """The word a non-scalar is passed by: its * codeword address."""
+        """Return the word a non-scalar is passed by: its codeword address."""
         if sym.storage is Storage.PARAMETER and not self.t7st:
             return _pf(sym.param_index)
         if sym.storage is Storage.EXTERNAL and sym.fixed is None:
@@ -616,7 +620,9 @@ class _Generator:
         """Push an argument's address on the B6-list (p.80-81)."""
         sym = self.symbol(arg.name) if isinstance(arg, Name) else None
         if sym is not None and not sym.function:
-            if sym.storage is Storage.PARAMETER and not (self.fast or self.t7st):
+            if sym.storage is Storage.PARAMETER and not (
+                self.fast or self.t7st
+            ):
                 self.emit("CLA+2", _pf(sym.param_index), "B6+1")
                 return
             if sym.storage is Storage.EXTERNAL and sym.fixed is None:
@@ -653,7 +659,9 @@ class _Generator:
                 what = _NOT_YET.get(type(st), "embedded AP2")
                 self.not_yet(what)
 
-    def command(self, eqs: tuple[Equation, ...], call: Call | None = None) -> None:
+    def command(
+        self, eqs: tuple[Equation, ...], call: Call | None = None
+    ) -> None:
         """Code an arithmetic command or EXECUTE, setting up T4-T6."""
         named = self.named_registers(eqs, call)
         if call is not None:
@@ -735,7 +743,7 @@ class _Generator:
     # -------------------------------------------------------- the program
 
     def prologue(self) -> None:
-        """The ←BGIN sequence (p.77; REMND words 1-3)."""
+        """Emit the ←BGIN sequence (p.77; REMND words 1-3)."""
         k = len(self.params)
         self.pending = "←BGIN"
         if self.fast:
@@ -751,7 +759,7 @@ class _Generator:
             self.emit("RPA,WTG", "END+1", setu="PF")
 
     def epilogue(self) -> None:
-        """The END sequence (p.77; REMND words 13-15)."""
+        """Emit the END sequence (p.77; REMND words 13-15)."""
         if self.pending:
             self.emit("NOP")
         self.pending = "END"
@@ -778,7 +786,7 @@ class _Generator:
         return "\n".join(lines) + "\n"
 
 
-def _calls(e: object) -> list[str]:
+def _calls(e: Expr) -> list[str]:
     """Return the names of the functions E calls."""
     match e:
         case Call(name=n, args=args):
@@ -789,10 +797,13 @@ def _calls(e: object) -> list[str]:
             return _calls(lhs) + _calls(rhs)
         case Power(base=b, exponent=x):
             return _calls(b) + _calls(x)
-    return []
+        case Sub(indices=ix):
+            return [c for i in ix for c in _calls(i)]
+        case Num() | Name() | Address():
+            return []
 
 
-def _names(e: object) -> list[str]:
+def _names(e: Pred) -> list[str]:
     """Return the names E mentions, left to right, with repeats."""
     match e:
         case Name(name=n):
@@ -811,7 +822,6 @@ def _names(e: object) -> list[str]:
             return _names(lhs) + _names(rhs)
         case Num() | Address() | Flag():
             return []
-    return []  # pragma: no cover
 
 
 def generate(info: ProgramInfo, dialect: Dialect) -> str:

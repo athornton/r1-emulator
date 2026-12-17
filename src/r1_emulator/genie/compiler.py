@@ -45,9 +45,7 @@ def _compiled(name: str, ap1: str, fixed: int | None) -> CompiledProgram:
         if a > end + 2 and text.split()[1:2] == ["BCD"]
     ]
     blocks = ((min(refs), len(refs)),) if refs else ()
-    return CompiledProgram(
-        name, tuple(prog.block()), end, blocks, fixed, ap1
-    )
+    return CompiledProgram(name, tuple(prog.block()), end, blocks, fixed, ap1)
 
 
 def compile_source(text: str, dialect: Dialect) -> CompiledSet:
