@@ -24,7 +24,13 @@ from r1_emulator.spirel import (
     name_word,
     run_tape,
 )
-from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
+from r1_emulator.word import (
+    SHORT_MASK,
+    float_value,
+    float_word,
+    int_to_word,
+    mant_to_int,
+)
 
 from .support.genie import compile64, value_of
 
@@ -289,10 +295,17 @@ def test_stand_ins_are_listed() -> None:
         0o205,
         0o206,
         0o207,
+        0o210,
+        0o211,
         0o212,
+        0o213,
+        0o214,
         0o215,
         0o216,
         0o217,
+        0o220,
+        0o223,
+        0o226,
         0o227,
         0o230,
     }
@@ -302,6 +315,7 @@ def test_stand_ins_are_listed() -> None:
     install(s)
     names = s.stand_in_names()
     assert "*172" in names
+    assert "trampoline" in names
     assert {f"*{n:o}" for n in STAND_INS} <= set(names)
 
 
@@ -382,3 +396,127 @@ def test_overflows_stop_the_run() -> None:
         _, result = run(*body)
         assert result.halt is Halt.HANG
         assert result.detail.startswith("GENIE:")
+
+
+# ------------------------------------------------------- non-scalars
+
+
+def test_vspace_inside_stex_domain() -> None:
+    _, result = run("    EXECUTE VSPACE(V,3)", define=("VECTOR V",))
+    ok(result)
+    s = result.spirel
+    m = s.machine
+    vt = s.lookup("V")
+    assert vt is not None
+    first, n = s.block(vt)
+    assert n == 3
+    assert m.mem[0o101] <= first - 1
+    assert first + n <= m.mem[0o102]
+    assert m.mem[first - 1] & SHORT_MASK == vt  # STEX's back-reference
+    assert [m.mem[first + k] for k in range(n)] == [0, 0, 0]
+
+
+def _vector(s: GenieSpirel1964, name: str) -> list[float]:
+    vt = s.lookup(name)
+    assert vt is not None
+    first, n = s.block(vt)
+    return [float_value(s.machine.mem[first + k]) for k in range(n)]
+
+
+def test_vector_operations_run() -> None:
+    _, result = run(
+        "    INTEGERS K,N",
+        "    DATA A",
+        "    N = LENGTH(A)",
+        "    EXECUTE VSPACE(B,N)",
+        "    FOR K = 1,1,N",
+        "    B_(N+1-K) = A_K + 0.5",
+        "    REPEAT",
+        "    D = A * B",
+        "    C = B",
+        "    E = 3.0 C",
+        "    A = A * 2.0",
+        "    PRINT N,D,C,E",
+        define=("VECTORS A,B,C,E",),
+        data="3, 1.0, 2.0, 4.0\n",
+    )
+    ok(result)
+    s = result.spirel
+    assert _vector(s, "B") == [4.5, 2.5, 1.5]
+    assert _vector(s, "C") == [4.5, 2.5, 1.5]
+    assert _vector(s, "E") == [13.5, 7.5, 4.5]
+    assert _vector(s, "A") == [2.0, 4.0, 8.0]
+    assert result.printer[:3] == [
+        "DATA A",
+        "N     +3",
+        "D     +1.550000000000e+01",
+    ]
+    assert result.printer[3:] == format_lines(
+        "C", Shape.VECTOR, [[float_word(x) for x in (4.5, 2.5, 1.5)]]
+    ) + format_lines(
+        "E", Shape.VECTOR, [[float_word(x) for x in (13.5, 7.5, 4.5)]]
+    )
+    # U* (240) is null after the stores: each moved its block to a name.
+    assert s.machine.mem[0o240] == 0
+
+
+def test_matrix_space_elements_and_print() -> None:
+    _, result = run(
+        "    INTEGERS K,L,NR,NC",
+        "    EXECUTE MSPACE(M,2,3)",
+        "    NR = ROW(M), NC = COL(M)",
+        "    FOR K = 1,1,NR",
+        "    FOR L = 1,1,NC",
+        "    M_(K,L) = 10 K + L",
+        "    REPEAT",
+        "    REPEAT",
+        "    PRINT NR,NC,M",
+        define=("MATRIX M",),
+    )
+    ok(result)
+    assert result.printer == [
+        "NR    +2",
+        "NC    +3",
+        *format_lines(
+            "M",
+            Shape.MATRIX,
+            [[int_to_word(10 * i + j) for j in (1, 2, 3)] for i in (1, 2)],
+        ),
+    ]
+
+
+def test_data_of_a_matrix_that_exists() -> None:
+    _, result = run(
+        "    EXECUTE MSPACE(M,1,1)",
+        "    DATA M",
+        "    PRINT M",
+        define=("MATRIX M",),
+        data="2, 2, 1.0, 2.0, 3.0, 4.0\n",
+    )
+    ok(result)
+    assert result.printer == [
+        "DATA M",
+        *format_lines(
+            "M",
+            Shape.MATRIX,
+            [
+                [float_word(1.0), float_word(2.0)],
+                [float_word(3.0), float_word(4.0)],
+            ],
+        ),
+    ]
+
+
+def test_vector_errors_stop_the_run() -> None:
+    for body, data, message in (
+        (("    D = A * B",), "", "GENIE: *223: a null vector"),
+        (
+            ("    DATA A,B", "    D = A * B"),
+            "2, 1.0, 2.0\n3, 1.0, 2.0, 3.0\n",
+            "GENIE: *223: vectors of lengths 2 and 3",
+        ),
+        (("    DATA A",), "-1, 2.0\n", "GENIE: DATA A: the length -1"),
+    ):
+        _, result = run(*body, define=("VECTORS A,B",), data=data)
+        assert result.halt is Halt.HANG
+        assert result.detail.startswith(message), result.detail

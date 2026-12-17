@@ -121,9 +121,10 @@ def test_inv_and_tran_are_milestone_2() -> None:
 
 
 def test_not_implemented_yet_is_reported() -> None:
-    src = wrap("F(V).=SEQ", "    PRINT V", "END", define=("VECTOR V",))
+    src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
     with pytest.raises(
-        GenieError, match="not implemented yet: PRINT of vectors and matrices"
+        GenieError,
+        match=r"vector and matrix arithmetic \(milestone 2\)",
     ):
         compile64(src)
 
@@ -403,12 +404,17 @@ def test_control_program_runs() -> None:
 
 
 def test_control_program_loop_forms() -> None:
-    # p.86-87: REPEAT is CLA incr; FAD-> param; TRA ←FORk+m, and a
-    # B register counted by 1 steps in the TRA's AUX.
+    # p.86-87: REPEAT is CLA incr; FAD-> param; TRA ←FORk+m, FAD-> for an
+    # integer too (SUBR word 175), and a B register counted by 1 steps in
+    # the TRA's AUX.  The test of an explicit integer increment is CLA
+    # final; IF(NEG)SKP param (POS for a positive one, SUBR words 143-145).
     cs = compile64((PROGRAMS / "demo-1964-control.genie").read_text())
     ap1 = program(cs, "CTRL").ap1
     orders = _orders(ap1)
-    assert _contains(orders, ["CLA -@d2", "ADD-> J", "TRA ←FOR1+2"])
+    assert _contains(orders, ["CLA -@d2", "FAD-> J", "TRA ←FOR1+2"])
+    assert _contains(
+        orders, ["STO J", "CLA @d1", "IF(NEG)SKP J", "TRA ←RPT1+3"]
+    )
     assert "TRA ←FOR2+1,B3+1" in orders
     labels = [line.split()[0] for line in ap1.splitlines() if line[:1] == "←"]
     assert {"←FOR1", "←RPT1", "←FOR2", "←RPT2"} <= set(labels)

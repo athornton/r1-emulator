@@ -15,8 +15,13 @@ Conventions (1964 p.14, p.54-56, p.80; REMND and SUBR listings p.62-65):
 - The I/O program (*212) is reached by TRA, so it returns through P2:
   ``SB1 @op`` selects the operation, the parameter words follow the TRA
   and end with a null word, and control returns after the null.
-- CONTROL (*230) takes four parameters on the B6-list, drops them and
-  returns through PF.
+- CONTROL (*230), VSPACE (*213) and MSPACE (*214) take their
+  parameters on the B6-list, drop them and return through PF.
+- The non-scalar programs (*210, *211, *220, *223, *226; 1964 p.55,
+  p.82-83) take codeword addresses in T7 or B1 and B2, where a null B1
+  or B2 means U* (240).  Vectors and matrices have the standard forms
+  of p.82, made through the transcribed STEX (*135) by `call_stex`.
+  An operand is freed only when it is U* (planner's call 10).
 - An error stops the run: `Halt.HANG` and ``"GENIE: <message>"``
   (planner's call 13).  The messages are ours, except where a page is
   cited.
@@ -26,7 +31,8 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
+import weakref
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from ..asm import printer_char
@@ -42,6 +48,7 @@ from ..devices import (
     FLEX_UPPER_CASE,
     octal_word_frames,
 )
+from ..spirel import GENIE_ACCUMULATOR, STEX_PROGRAM, codeword
 from ..word import (
     SHORT_MASK,
     WORD_MASK,
@@ -63,6 +70,7 @@ __all__ = [
     "STAND_INS",
     "Operand",
     "StandIn",
+    "call_stex",
     "decode_parameter",
     "fail",
     "format_lines",
@@ -80,6 +88,7 @@ _HALF = (1 << 27) - 1
 _NO_TAG = 4  # the tag triad of a word with no tag (SP64 p.31)
 _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 _SL14 = light(14)
+_STEX = 0o135  # STEX's codeword once activated (SP64 p.40)
 _DATA, _PRINT, _PUNCH, _READ = 1, 2, 3, 4  # (B1) for *212, 1964 p.54
 
 
@@ -181,20 +190,16 @@ def format_lines(
 def print_lines(s: GenieSpirel1964, operand: Operand) -> list[str]:
     """Return the printer lines of PRINT for OPERAND, read from memory.
 
-    Raises
-    ------
-    NotImplementedError
-        For a vector or matrix that is not null: not in this milestone yet.
+    A vector or matrix is read through its codeword; its ``*`` bit tells
+    a matrix (1964 p.82).  A null codeword prints the name only.
     """
     mem = s.machine.mem
     if operand.kind == "scalar":
         return format_lines(
             operand.name, Shape.SCALAR, [[mem[operand.address]]]
         )
-    if mem[operand.address] == 0:
-        return format_lines(operand.name, Shape.VECTOR, None)
-    msg = "PRINT of vectors and matrices"
-    raise NotImplementedError(msg)
+    shape = Shape.MATRIX if mem[operand.address] & _STAR else Shape.VECTOR
+    return format_lines(operand.name, shape, _rows(s, operand.address))
 
 
 # --------------------------------------------------------- parameter words
@@ -513,38 +518,430 @@ def _read(m: Machine, operand: Operand, name_bits: int) -> str | None:
 def _io(s: GenieSpirel1964, m: Machine) -> None:
     """*212, the I/O program: (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ.
 
-    Scalars only, in this milestone.  With SL14 off, DATA prints ``DATA
-    NAME`` before each item (1964 p.32).
+    DATA and PRINT take scalars, vectors and matrices; PUNCH and READ
+    take scalars only, in this milestone.  With SL14 off, DATA prints
+    ``DATA NAME`` before each item (1964 p.32).
     """
-    op = m.b[1]
-    at = m.special[4]  # P2: the word after the TRA
+    _io_from(s, m, m.b[1], m.special[4])  # P2: the word after the TRA
+
+
+def _io_from(s: GenieSpirel1964, m: Machine, op: int, at: int) -> None:
+    """Do the I/O of the parameter words from AT on, then return.
+
+    DATA of a vector or matrix makes it through STEX, and goes on with
+    the next word when STEX has returned.
+    """
     while (word := m.mem[at]) != 0:
         operand = decode_parameter(m, at)
         at += 1
-        if operand.kind != "scalar":
-            fail(m, "I/O of vectors and matrices not implemented")
+        if op == _DATA and not m.light_on(SL, _SL14):
+            m.printer.lines.append(f"DATA {operand.name}")
+        if op == _DATA and operand.kind == "array":
+            _data_array(
+                s, m, operand, functools.partial(_resume_io, s, op=op, at=at)
+            )
             return
-        error = None
-        if op == _DATA:
-            if not m.light_on(SL, _SL14):
-                m.printer.lines.append(f"DATA {operand.name}")
-            value = _read_decimal(m)
-            if isinstance(value, str):
-                error = value
-            else:
-                m.mem[operand.address] = value
-        elif op == _PRINT:
-            m.printer.lines.extend(print_lines(s, operand))
-        elif op == _PUNCH:
-            _punch(m, operand, word & _NAME_BITS)
-        elif op == _READ:
-            error = _read(m, operand, word & _NAME_BITS)
-        else:
-            error = f"I/O operation {op} unknown"
+        error = _io_one(s, m, op, operand, word & _NAME_BITS)
         if error is not None:
             fail(m, error)
             return
     m.b[0] = at + 1
+
+
+def _resume_io(s: GenieSpirel1964, m: Machine, *, op: int, at: int) -> None:
+    _io_from(s, m, op, at)
+
+
+def _io_one(
+    s: GenieSpirel1964, m: Machine, op: int, operand: Operand, name_bits: int
+) -> str | None:
+    """Do one operation other than DATA of an array; return an error."""
+    if op == _PRINT:
+        m.printer.lines.extend(print_lines(s, operand))
+        return None
+    if op not in (_DATA, _PUNCH, _READ):
+        return f"I/O operation {op} unknown"
+    if operand.kind == "array":
+        verb = "PUNCH" if op == _PUNCH else "READ"
+        return f"not implemented yet: {verb} of vectors and matrices"
+    if op == _PUNCH:
+        _punch(m, operand, name_bits)
+        return None
+    if op == _READ:
+        return _read(m, operand, name_bits)
+    value = _read_decimal(m)
+    if isinstance(value, str):
+        return value
+    m.mem[operand.address] = value
+    return None
+
+
+def _data_array(
+    s: GenieSpirel1964,
+    m: Machine,
+    operand: Operand,
+    then: Callable[[Machine], None],
+) -> None:
+    """Read a vector, ``n, e1..en``, or a matrix, ``m, n`` and then the
+    rows (1964 p.31-32), made anew through STEX; then THEN.
+
+    The parameter word has no room for a shape (planner's call 8), so a
+    matrix is told by the ``*`` bit of the codeword it has already, from
+    MSPACE, say; a null codeword reads a vector.  This is our choice.
+    """
+    at = operand.address
+    who = f"DATA {operand.name}"
+    dims = []
+    for _ in range(2 if m.mem[at] & _STAR else 1):
+        word = _read_decimal(m)
+        if isinstance(word, str):
+            fail(m, word)
+            return
+        n = mant_to_int(word)
+        if word >> 48 != 0 or n <= 0:
+            fail(m, f"{who}: the length {_number(word)} is not positive")
+            return
+        dims.append(n)
+
+    def filled(m: Machine) -> None:
+        for row in _cells(s, at):
+            for cell in row:
+                value = _read_decimal(m)
+                if isinstance(value, str):
+                    fail(m, value)
+                    return
+                m.mem[cell] = value
+        then(m)
+
+    _create(s, m, at, (dims[0], dims[1] if len(dims) == 2 else None), filled)
+
+
+# ---------------------------------------------------------- non-scalars
+
+
+@dataclass
+class _Return:
+    """What `call_stex` keeps of a stand-in while STEX runs."""
+
+    pf: int
+    b1: int
+    b2: int
+    u: int
+    r: int
+    t7: int
+    then: Callable[[Machine, int], None]
+
+
+@dataclass
+class _Trampoline:
+    """The word STEX returns to, and the stand-ins waiting for it."""
+
+    address: int
+    pending: list[_Return] = field(default_factory=list)
+
+
+_TRAMPOLINES: weakref.WeakKeyDictionary[GenieSpirel1964, _Trampoline] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def call_stex(
+    s: GenieSpirel1964,
+    m: Machine,
+    codeword_address: int,
+    length: int,
+    then: Callable[[Machine, int], None],
+) -> None:
+    """Run the transcribed STEX (*135) from a stand-in, then THEN.
+
+    STEX frees the block of the codeword at CODEWORD_ADDRESS if it is not
+    null, and takes a block of LENGTH words and a header unless LENGTH
+    is 0 (``programs/spirel-154-stex.md``).  The stand-in's PF, B1, B2,
+    U, R and T7 are kept here; B1 and B2 are set for STEX and PF to the
+    trampoline, which `install` made.  When STEX returns there, they are
+    restored, CC is set to return through PF, and ``then(m, b1)`` is
+    called with STEX's B1: the first word of the new block, or 0 if
+    there was no room.  THEN sets the codeword, and finishes the
+    stand-in or calls `call_stex` again.
+    """
+    trampoline = _TRAMPOLINES[s]
+    stex = s.block(STEX_PROGRAM)[0]
+    if s.block(_STEX)[0] != stex:
+        fail(m, "vectors and matrices need STEX activated (1964 p.57, p.82)")
+        return
+    trampoline.pending.append(
+        _Return(m.b[7], m.b[1], m.b[2], m.a[1], m.r, m.a[7], then)
+    )
+    m.b[1] = codeword_address & SHORT_MASK
+    m.b[2] = length & SHORT_MASK
+    m.b[7] = trampoline.address
+    m.b[0] = stex
+
+
+def _trampoline(s: GenieSpirel1964, m: Machine) -> None:
+    """Where STEX returns to a stand-in: see `call_stex`."""
+    pending = _TRAMPOLINES[s].pending
+    if not pending:
+        fail(m, "STEX returned to the trampoline with no stand-in waiting")
+        return
+    back = pending.pop()
+    first = m.b[1]
+    m.b[7], m.b[1], m.b[2] = back.pf, back.b1, back.b2
+    m.a[1], m.r, m.a[7] = back.u, back.r, back.t7
+    m.b[0] = back.pf
+    back.then(m, first)
+
+
+def _create(
+    s: GenieSpirel1964,
+    m: Machine,
+    at: int,
+    dims: tuple[int, int | None],
+    then: Callable[[Machine], None],
+) -> None:
+    """Make the codeword at AT label a new vector or matrix of zeros.
+
+    DIMS is (rows, None) for a vector of that length and (rows, columns)
+    for a matrix, in the standard forms of 1964 p.82, made through STEX;
+    then THEN.  A length of 0 only frees the old block.  STEX may move
+    blocks, so addresses are read again after each call.
+    """
+    rows, cols = dims
+
+    def made(m: Machine, first: int) -> None:
+        if rows == 0:
+            then(m)
+            return
+        if first == 0:
+            fail(m, "no room for a vector or matrix (STEX)")
+            return
+        m.load_words(first, [0] * rows)
+        m.mem[at] = codeword(
+            rows,
+            first - 1,
+            index=1,
+            modifiers=("B1",),
+            indirect=cols is not None,
+        )
+        row(m, 1)
+
+    def row(m: Machine, i: int) -> None:
+        if cols is None or i > rows:
+            then(m)
+            return
+        call_stex(
+            s, m, s.block(at)[0] + i - 1, cols, lambda m, f: row_made(m, f, i)
+        )
+
+    def row_made(m: Machine, first: int, i: int) -> None:
+        if first == 0 or cols is None:
+            fail(m, "no room for a matrix row (STEX)")
+            return
+        m.load_words(first, [0] * cols)
+        m.mem[s.block(at)[0] + i - 1] = codeword(
+            cols, first - 1, index=1, modifiers=("B2",)
+        )
+        row(m, i + 1)
+
+    call_stex(s, m, at, rows, made)
+
+
+def _cells(s: GenieSpirel1964, at: int) -> list[list[int]]:
+    """Return the addresses of the elements of the codeword at AT, by row.
+
+    A vector is one row; a matrix (``*`` bit) has a row per codeword of
+    its block.  A null codeword has no rows.
+    """
+    mem = s.machine.mem
+    if mem[at] == 0:
+        return []
+    first, n = s.block(at)
+    if not mem[at] & _STAR:
+        return [[first + k for k in range(n)]]
+    rows = []
+    for i in range(n):
+        row_first, row_n = s.block(first + i)
+        rows.append([row_first + k for k in range(row_n)])
+    return rows
+
+
+def _rows(s: GenieSpirel1964, at: int) -> list[list[int]] | None:
+    """Return the words of the non-scalar at AT by row, None if null."""
+    mem = s.machine.mem
+    if mem[at] == 0:
+        return None
+    return [[mem[cell] for cell in row] for row in _cells(s, at)]
+
+
+def _number(word: int) -> int | float:
+    """Return a word's value: an integer if its exponent field is +0."""
+    return mant_to_int(word) if word >> 48 == 0 else float_value(word)
+
+
+def _dimensions(s: GenieSpirel1964, at: int) -> tuple[int, int | None]:
+    """Return (rows, columns) of a matrix, (length, None) of a vector."""
+    cells = _cells(s, at)
+    if not s.machine.mem[at] & _STAR:
+        return len(cells[0]), None
+    return len(cells), len(cells[0]) if cells else 0
+
+
+def _operand(m: Machine, register: int) -> int:
+    """Return the codeword address in B1 or B2; null means U* (p.82)."""
+    return m.b[register] or GENIE_ACCUMULATOR
+
+
+def _length(s: GenieSpirel1964, m: Machine) -> None:
+    """*210 LENGTH and ROW: T7 holds the ``*`` codeword address; the
+    integer length, or number of rows, goes to U and T7 (1964 p.14).
+    A null codeword gives 0.
+    """
+    cw = m.mem[m.a[7] & SHORT_MASK]
+    _result(m, int_to_word(cw >> 39 & SHORT_MASK))
+
+
+def _col(s: GenieSpirel1964, m: Machine) -> None:
+    """*211 COL: the number of columns of a matrix (1964 p.14).
+
+    It is the length of the first row; a null matrix gives 0.
+    """
+    at = m.a[7] & SHORT_MASK
+    if m.mem[at] == 0:
+        _result(m, int_to_word(0))
+        return
+    if not m.mem[at] & _STAR:
+        fail(m, "COL of a vector (1964 p.14: 'A' matrix)")
+        return
+    cols = _dimensions(s, at)[1] or 0
+    _result(m, int_to_word(cols))
+
+
+def _space_parameter(m: Machine, at: int, who: str) -> int | None:
+    """Return the integer at the address in the B6-list word AT."""
+    word = m.mem[m.mem[at] & SHORT_MASK]
+    n = mant_to_int(word)
+    if word >> 48 != 0 or n < 0:
+        fail(m, f"{who}: {_number(word)} is not an integer 0 or more")
+        return None
+    return n
+
+
+def _vspace(s: GenieSpirel1964, m: Machine) -> None:
+    """*213 VSPACE(A,B): make vector A of length B, of zeros (1964 p.14).
+
+    STEX frees A's old block.  The parameters are dropped from the
+    B6-list.
+    """
+    b6 = m.b[6]
+    at = m.mem[b6 - 2] & SHORT_MASK
+    n = _space_parameter(m, b6 - 1, "VSPACE")
+    m.b[6] = b6 - 2
+    if n is not None:
+        _create(s, m, at, (n, None), lambda m: None)
+
+
+def _mspace(s: GenieSpirel1964, m: Machine) -> None:
+    """*214 MSPACE(A,B,C): make matrix A, B rows by C columns, of zeros
+    (1964 p.14).  STEX frees A's old blocks.
+    """
+    b6 = m.b[6]
+    at = m.mem[b6 - 3] & SHORT_MASK
+    rows = _space_parameter(m, b6 - 2, "MSPACE")
+    cols = _space_parameter(m, b6 - 1, "MSPACE") if rows is not None else None
+    m.b[6] = b6 - 3
+    if rows is not None and cols is not None:
+        _create(s, m, at, (rows, cols), lambda m: None)
+
+
+def _fill(s: GenieSpirel1964, at: int, rows: list[list[int]]) -> None:
+    mem = s.machine.mem
+    for cells, words in zip(_cells(s, at), rows, strict=True):
+        for cell, word in zip(cells, words, strict=True):
+            mem[cell] = word
+
+
+def _copy(s: GenieSpirel1964, m: Machine) -> None:
+    """*220: copy the non-scalar at (B2) to (B1); a null B1 is set to 240
+    first (1964 p.55).
+    """
+    dest = m.b[1] = _operand(m, 1)
+    src = m.b[2]
+    if dest == src:
+        _return_via_pf(m)
+        return
+    if m.mem[src] == 0:
+        call_stex(s, m, dest, 0, lambda m, _: None)
+        return
+
+    def copied(m: Machine) -> None:
+        _fill(s, dest, _rows(s, src) or [])
+
+    _create(s, m, dest, _dimensions(s, src), copied)
+
+
+def _scale(s: GenieSpirel1964, m: Machine) -> None:
+    """*226: the floating scalar in U times the non-scalar at (B1), into
+    U* (1964 p.55).  U* itself is scaled in place: an operand in U* is
+    consumed (planner's call 10).
+    """
+    x = _number(m.a[1])
+    src = _operand(m, 1)
+    if m.mem[src] == 0:
+        fail(m, "*226: a null vector or matrix")
+        return
+
+    def scaled(m: Machine) -> None:
+        rows = []
+        for row in _rows(s, src) or []:
+            products = [x * _number(word) for word in row]
+            if not all(math.isfinite(p) for p in products):
+                fail(m, "*226: the result is too large")
+                return
+            rows.append([float_word(p) for p in products])
+        _fill(s, GENIE_ACCUMULATOR, rows)
+
+    if src == GENIE_ACCUMULATOR:
+        scaled(m)
+        if m.halt is not Halt.HANG:
+            _return_via_pf(m)
+        return
+    _create(s, m, GENIE_ACCUMULATOR, _dimensions(s, src), scaled)
+
+
+def _multiply(s: GenieSpirel1964, m: Machine) -> None:
+    """*223: the scalar product of the vectors at (B1) and (B2), to U and
+    T7 (1964 p.55).  An operand in U* is freed (planner's call 10).
+    Matrix products are milestone 2.
+    """
+    ats = (_operand(m, 1), _operand(m, 2))
+    vectors = []
+    for at in ats:
+        if m.mem[at] == 0:
+            fail(m, "*223: a null vector or matrix")
+            return
+        if m.mem[at] & _STAR:
+            fail(m, "not implemented yet: *223 of matrices (milestone 2)")
+            return
+        vectors.append([_number(w) for w in (_rows(s, at) or [[]])[0]])
+    a, b = vectors
+    if len(a) != len(b):
+        fail(m, f"*223: vectors of lengths {len(a)} and {len(b)}")
+        return
+    total = sum(x * y for x, y in zip(a, b, strict=True))
+    if isinstance(total, int):
+        if abs(total) >= _INTEGER_RANGE:
+            fail(m, "*223: the result is too large")
+            return
+        word = int_to_word(total)
+    elif not math.isfinite(total):
+        fail(m, "*223: the result is too large")
+        return
+    else:
+        word = float_word(total)
+    if GENIE_ACCUMULATOR in ats:
+        call_stex(s, m, GENIE_ACCUMULATOR, 0, lambda m, _: _result(m, word))
+        return
+    _result(m, word)
 
 
 # ------------------------------------------------------------ registry
@@ -563,10 +960,17 @@ def _registry() -> dict[int, StandIn]:
         StandIn(0o205, "ATAN", _atan, p14),
         StandIn(0o206, "TAN", _tan, p14),
         StandIn(0o207, "COT", _cot, p14),
+        StandIn(0o210, "LENGTH, ROW", _length, p14),
+        StandIn(0o211, "COL", _col, p14),
         StandIn(0o212, "I/O", _io, "1964 p.31-33, p.54, p.65"),
+        StandIn(0o213, "VSPACE", _vspace, p14),
+        StandIn(0o214, "MSPACE", _mspace, p14),
         StandIn(0o215, "int^int", _int_power, "1964 p.21, p.55"),
         StandIn(0o216, "float^float", _float_power, "1964 p.21, p.55"),
         StandIn(0o217, "FIX", _fix, p14),
+        StandIn(0o220, "copy", _copy, "1964 p.55, p.83"),
+        StandIn(0o223, "multiply, vectors", _multiply, "1964 p.55"),
+        StandIn(0o226, "scalar times non-scalar", _scale, "1964 p.55, p.82"),
         StandIn(0o227, "EVEN", _even, "1964 p.14, p.55"),
         StandIn(0o230, "CONTROL", _control, "1964 p.14, p.36, p.80"),
     ]
@@ -578,9 +982,19 @@ STAND_INS: dict[int, StandIn] = _registry()
 
 
 def install(s: GenieSpirel1964) -> None:
-    """Register every stand-in in S as a native program, and name it."""
+    """Register every stand-in in S as a native program, and name it.
+
+    It also takes the one-word trampoline of `call_stex`, which must be
+    done before STEX is activated.
+    """
     for number, stand_in in STAND_INS.items():
         s.native(number, functools.partial(stand_in.routine, s))
         s.stand_ins_named[f"*{number:o}"] = (
             f"{stand_in.name} ({stand_in.source})"
         )
+    address = s.take(1)
+    s.machine.native[address] = functools.partial(_trampoline, s)
+    _TRAMPOLINES[s] = _Trampoline(address)
+    s.stand_ins_named["trampoline"] = (
+        "where STEX returns to a stand-in that called it (runtime64)"
+    )

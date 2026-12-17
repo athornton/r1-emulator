@@ -63,20 +63,43 @@ Commands (1964 p.24-30, p.84-87; SP64 p.99):
   of ``SL^k`` is the listing's 45015 (LRS) where p.85 reads LUR.
 - A jump is the SP64 p.99 template (words 4-32).  Transfers inside one
   command are CC-relative, as in the listing.
-- Our choices, as 1964 p.85-87 and the SUBR loop listings (p.64-65) are
-  not on this machine: a relation is decided by the tests of L-R (see
-  `_REL_TESTS`); a conditional command or EXECUTE is coded case by case
-  as the jump is; the FOR test is described at `_Generator.for_`, with
-  computed increments and final values in ←INCk and ←FINk.
+- A conditional equation is SUBR words 146-173 (1964 p.64-65): the
+  scalars named twice or more in it are loaded first, each case leaves
+  its value in U, and one store follows.  A conditional EXECUTE is
+  coded case by case as the jump is (our choice).
+- FOR and REPEAT are the p.86-87 templates, as SUBR words 141-145 and
+  174-176 have them; computed increments and final values are kept in
+  ←INCk and ←FINk after END, not in the code as p.86 has them (our
+  choice).
+- A relation is decided by the tests of L-R (`_REL_TESTS`, our choice
+  from before the notes were to hand; SUBR's listing tests with
+  ``IF(...)SKP`` of the other side, words 105, 153 and 162).
 - AP2 lines (p.35) are translated by `asm.ap2_line`; a LET operation
   code they use becomes an EQU after ORG.  NUMBERS and BCD words go
   where written (p.35-36).
+
+Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
+
+- Subscripts go into B1 ... B5 by p.81's procedure.  An index that is
+  a name or number is loaded with ``21740 J,U->B1`` in a formula and with
+  CLA for a store (SUBR words 55, 76); an element is then addressed
+  through the codeword, ``*PF+k`` or ``*REF`` (words 56, 100).  A
+  stored element's value waits on the B6-list while the indices are
+  loaded (words 75-100), except a value of one operand, loaded after
+  them, and 0, stored as Z (word 114).
+- A non-scalar is passed by its ``*`` codeword address: its parameter
+  word or its reference word.  The scalar product of two vectors is
+  ``CLA V1,U->B1``, ``CLA V2,U->B2``, ``TSR *223`` (words 24-30).
+- A non-scalar equation copies a named operand to U* with *220, scales
+  it with *226 if a scalar multiplies it (planner's call 10; words
+  31-36), and ends with the store template of p.83 (words 37-44).
+  Other non-scalar arithmetic is milestone 2.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -126,6 +149,9 @@ _SAVE = 0o136  # SAVE, p.77
 _UNSAVE = 0o137  # UNSAVE, p.77
 _INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
 _IO = 0o212  # the I/O program, p.54
+_STEX = 0o135  # STEX, once activated (p.82-83; SP64 p.40)
+_COPY, _MULTIPLY, _SCALE = 0o220, 0o223, 0o226  # p.55
+_ACCUMULATOR = 0o240  # U*, the non-scalar accumulator (p.82)
 _IO_OPS = {"DATA": 1, "PRINT": 2, "PUNCH": 3, "READ": 4}  # (B1), p.54
 _FLOATED_ARGS = frozenset(
     {"SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT", "FIX"}
@@ -180,7 +206,7 @@ class _Loop:
     head: str  # ←FORk, or the FOR's own label
     m: int  # the test is at head+m
     incr: str  # the increment's operand
-    step: float | None  # the constant increment, if it is one
+    step: int | None  # the explicit integer increment, if it is one
     exits: list[_Order]  # the test's transfers out of the loop
 
 
@@ -546,7 +572,7 @@ class _Generator:
             case Name(name=n):  # a function executed implicitly (p.78)
                 self.call(Call(n, ()))
             case Sub():
-                self.not_yet("subscripted variables")
+                self.load(self.element(e, store=False), top=False)
             case Num() | Address() | Not():  # pragma: no cover
                 self.not_yet(type(e).__name__)
 
@@ -562,6 +588,9 @@ class _Generator:
         self.emit("FMP", self.tw47())
 
     def binop(self, e: BinOp, want: Type) -> None:
+        if self.nonscalar(e.left) or self.nonscalar(e.right):
+            self.scalar_product(e)
+            return
         ops = _FLOAT_OPS if want is Type.FLOAT else _INT_OPS
         forward, reverse = ops[e.op]
         clear_r = forward == "IDV"  # R's exponent would reach U
@@ -628,6 +657,176 @@ class _Generator:
                 self.gen(base, Type.FLOAT)
             self.emit("SB1,ERM", f"@d{k - 1}", "U->T7", setu=reg)
             self.emit("FMP", "T7", "B1-1")
+
+    # -------------------------------------------------------- non-scalars
+
+    def nonscalar(self, e: Expr) -> Symbol | None:
+        """Return E's symbol if E names a vector or matrix, else None."""
+        if not isinstance(e, Name):
+            return None
+        sym = self.info.symbols.get(ap2_name(e.name))
+        if sym is None or sym.function or sym.shape is Shape.SCALAR:
+            return None
+        return sym
+
+    def element(self, sub: Sub, *, store: bool) -> str:
+        """Load SUB's indices into B1 ... Bn; return the element's operand.
+
+        p.81: the indices that are not numbers or simple names are
+        computed left to right, all but the last kept on the B6-list;
+        then from right to left each goes into its B register.  The last
+        computed one goes in as soon as it is computed, so that loading a
+        simple index on its right through U cannot lose it.  An index
+        is loaded with 21740 in a formula and with CLA for a store
+        (SUBR words 55 and 76).
+        """
+        base = self.symbol(sub.base)
+        text = self.element_base(base)
+        n = len(sub.indices)
+        for k in range(1, n + 1):
+            if f"B{k}" in self.reserved:
+                self.not_yet(f"a subscript in B{k}, the fast parameter")
+        simple = [
+            self.operand(ix, Type.INTEGER)
+            if isinstance(ix, Name | Num)
+            else None
+            for ix in sub.indices
+        ]
+        computed = [k for k, s in enumerate(simple) if s is None]
+        last = computed[-1] if computed else None
+        for k in computed:
+            self.gen(rearrange_in(self.info, sub.indices[k]), Type.INTEGER)
+            if k == last:
+                self.to_register(f"B{k + 1}")
+            else:
+                self.emit("STO", "B6", "B6+1")
+        for k in reversed(range(n)):
+            if k == last:
+                continue
+            reg = f"B{k + 1}"
+            if (index := simple[k]) is None:
+                self.emit("CLA", "B6-1", "B6-1")
+                self.emit("CLA", "U", f"U->{reg}")
+            else:
+                self.emit("CLA" if store else "CLA+40", index, f"U->{reg}")
+        return text
+
+    def element_base(self, sym: Symbol) -> str:
+        """Return the indirect address of a non-scalar's codeword (p.81)."""
+        if sym.shape is Shape.SCALAR:
+            return self.not_yet(f"subscripts of the scalar {sym.name}")
+        if sym.storage is Storage.PARAMETER and not (self.fast or self.t7st):
+            return "*" + _pf(sym.param_index)
+        if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+            return "*" + self.ref(sym)
+        return self.not_yet(f"subscripts of {sym.name}")
+
+    def to_b(self, sym: Symbol, reg: str) -> None:
+        """Load a non-scalar's codeword address into B1 or B2."""
+        self.emit("CLA", self.representation(sym), f"U->{reg}")
+
+    def scalar_product(self, e: BinOp) -> None:
+        """``V1 * V2`` of two vectors: *223, the result in U (SUBR words
+        24-30).  Other non-scalar arithmetic in a formula is milestone 2.
+        """
+        left, right = self.nonscalar(e.left), self.nonscalar(e.right)
+        if e.op != "*" or left is None or right is None:
+            self.not_yet("vector and matrix arithmetic (milestone 2)")
+        if Shape.MATRIX in (left.shape, right.shape):
+            self.not_yet("matrix products (milestone 2)")
+        self.to_b(left, "B1")
+        self.to_b(right, "B2")
+        self.tsr(f"@*{_MULTIPLY:o}")
+
+    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
+        """Code a vector or matrix equation: the value in U*, then stored.
+
+        A named operand is copied to U* first (*220, p.83), since *226
+        consumes its operand (planner's call 10; SUBR words 31-33); a
+        scalar times it is ``LDR`` the scalar and ``R TSR *226`` (words
+        34-36), or the scalar computed into U.
+        """
+        value = rearrange_in(self.info, value)
+        if (sym := self.nonscalar(value)) is not None:
+            self.copy_to_accumulator(sym)
+        elif isinstance(value, BinOp) and value.op == "*":
+            left, right = (
+                self.nonscalar(value.left),
+                self.nonscalar(value.right),
+            )
+            if (left is None) == (right is None):
+                self.not_yet("vector and matrix arithmetic (milestone 2)")
+            sym = left or right
+            scalar = value.right if left is not None else value.left
+            if sym is None or _mentions(scalar, self.nonscalar):
+                self.not_yet("vector and matrix arithmetic (milestone 2)")
+            self.copy_to_accumulator(sym)
+            self.scale(scalar)
+        else:
+            self.not_yet("vector and matrix arithmetic (milestone 2)")
+        self.store_accumulator(target)
+
+    def copy_to_accumulator(self, sym: Symbol) -> None:
+        """Copy a named non-scalar to U* (p.83: CLA A,U->B2; Z TSR *220)."""
+        self.to_b(sym, "B2")
+        self.tsr(f"@*{_COPY:o}", "U->B1", setu="Z")
+
+    def scale(self, scalar: Expr) -> None:
+        """U* times a floating scalar: *226 with the scalar in U and B1
+        null (SUBR words 34-35).  A computed scalar may have used B1, so
+        B1 is cleared after it.
+        """
+        text = self.operand(scalar, Type.FLOAT)
+        if text is not None:
+            self.emit("LDR", text)
+            self.tsr(f"@*{_SCALE:o}", setu="R")
+            return
+        self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
+        self.emit("SB1", "@Z")
+        self.tsr(f"@*{_SCALE:o}")
+
+    def store_accumulator(self, target: Symbol) -> None:
+        """Store U* in a named non-scalar: the template of p.83 (SUBR
+        words 37-44).  STEX frees the target's old storage, U*'s codeword
+        moves to the target, and the block's back-reference is updated.
+        """
+        self.to_b(target, "B1")
+        self.tsr(f"@*{_STEX:o}", "U->B2", setu="Z")
+        self.emit("LDR->", f"{_ACCUMULATOR:o}", "R->B2", setu="Z")
+        self.emit("STO", "@B1", setu="R")
+        self.emit("RPA,WTG", "B2", setu="B1")
+
+    def store_element(self, target: Sub, value: Expr) -> None:
+        """Store VALUE in an element (SUBR words 70-100 and 113-114)."""
+        if (
+            isinstance(value, Num)
+            and value.kind != "octal"
+            and value.value == 0
+        ):
+            self.emit("STO", self.element(target, store=True), setu="Z")
+            return
+        want = self.type_of(value)
+        if isinstance(value, Name | Num) and (
+            text := self.operand(value, want)
+        ):
+            at = self.element(target, store=True)
+            self.emit("CLA", text)
+            self.emit("STO", at)
+            return
+        self.gen(value, want, top=True)
+        self.store_u(target)
+
+    def store_u(self, target: Name | Sub) -> None:
+        """Store U in TARGET; an element's indices are loaded while U
+        waits on the B6-list (SUBR words 170-173).
+        """
+        if isinstance(target, Name):
+            self.store(self.symbol(target.name))
+            return
+        self.emit("STO", "B6", "B6+1")
+        at = self.element(target, store=True)
+        self.emit("CLA", "B6-1", "B6-1")
+        self.emit("STO", at)
 
     # -------------------------------------------------------- Booleans
 
@@ -765,11 +964,11 @@ class _Generator:
 
     # -------------------------------------------------------- calls
 
-    def tsr(self, target: str, aux: str = "") -> None:
+    def tsr(self, target: str, aux: str = "", setu: str = "") -> None:
         """TSR, then ``SPF @*END+1`` if parameters are addressed through
         PF (p.82, p.88).
         """
-        self.emit("TSR", target, aux).aux_ok = False
+        self.emit("TSR", target, aux, setu).aux_ok = False
         if self.uses_pf:
             self.emit("SPF", "@*END+1")
 
@@ -878,9 +1077,9 @@ class _Generator:
             case Assign(equations=eqs):
                 self.command(eqs)
             case Execute(cases=cases, equations=()):
-                self.cases([(call, pred) for call, pred in cases], None)
+                self.cases([(call, pred) for call, pred in cases])
             case CondAssign(target=target, cases=cases):
-                self.cases(list(cases), target)
+                self.cond_assign(target, cases)
             case Jump(cases=cases):
                 self.jump(cases)
             case For():
@@ -932,25 +1131,30 @@ class _Generator:
         return named | self.reserved
 
     def equation(self, eq: Equation) -> None:
+        value = rearrange_in(self.info, eq.value)
         if isinstance(eq.target, Sub):
-            self.not_yet("subscripted variables")
+            self.preload([value])
+            self.store_element(eq.target, value)
+            self.preloaded = {}
+            return
         sym = self.symbol(eq.target.name)
         if sym.shape is not Shape.SCALAR:
             for n in _calls(eq.value):
                 if ap2_name(n) in ("INV", "TRAN"):
                     self.not_yet(f"{n} (milestone 2)")
-            self.not_yet("vector and matrix stores")
-        value = rearrange_in(self.info, eq.value)
-        self.preload(value)
+            self.nonscalar_assign(sym, eq.value)
+            return
+        self.preload([value])
         self.gen(value, self.type_of(value), top=True)
         self.preloaded = {}
         self.store(sym)
 
-    def preload(self, value: Expr) -> None:
+    def preload(self, exprs: Sequence[Pred]) -> None:
         """Load scalars mentioned twice or more into T6, T5, T4 (p.87)."""
         counts: dict[str, int] = {}
         syms: dict[str, Symbol] = {}
-        for n in reversed(_names(value)):
+        names = [n for e in exprs for n in _names(e)]
+        for n in reversed(names):
             sym = self.info.symbols.get(ap2_name(n))
             if sym is None or sym.function or sym.shape is not Shape.SCALAR:
                 continue
@@ -988,18 +1192,12 @@ class _Generator:
         named = self.registers_in(exprs)
         self.free = [t for t in _TEMPS if t not in named]
 
-    def cases(
-        self,
-        cases: list[tuple[Expr, Pred | None]],
-        target: Name | Sub | None,
-    ) -> None:
-        """Code ``A = E1 if P1, ..., En+1`` (p.24), or a conditional
-        EXECUTE (p.30) when TARGET is None.
+    def cases(self, cases: list[tuple[Expr, Pred | None]]) -> None:
+        """Code a conditional EXECUTE (p.30).
 
         Each case is its predicate (falling through when it holds, as in
-        SP64 p.99 words 7-10), its command, and a transfer to the end.
-        The manual's template is not in our sources; this is our choice,
-        following the jump's case structure.
+        SP64 p.99 words 7-10), its EXECUTE, and a transfer to the end.
+        This is our choice, following the jump's case structure.
         """
         end = _Mark()
         for k, (value, pred) in enumerate(cases):
@@ -1008,14 +1206,51 @@ class _Generator:
             self.temporaries_for([value] if pred is None else [value, pred])
             if pred is not None:
                 self.branch_false(pred, following)
-            if target is not None:
-                self.command((Equation(target, value),))
-            elif isinstance(value, Call):
+            if isinstance(value, Call):
                 self.command((), value)
             if not last:
                 self.transfer("TRA", end)
             self.place(following)
         self.place(end)
+
+    def cond_assign(
+        self,
+        target: Name | Sub,
+        cases: tuple[tuple[Expr, Pred | None], ...],
+    ) -> None:
+        """Code ``A = E1 if P1, ..., En+1`` (p.24) as SUBR words 146-173.
+
+        The scalars named twice or more in the predicates and values are
+        loaded into T6, T5, T4 first (word 146).  Each case is its
+        predicate, its value left in U and a transfer to the store
+        (words 147-167); the store follows the last case (words 170-173).
+        Without a default, a last case that fails skips the store, as
+        the jump's does (our choice; the listing has a default).
+        """
+        sym = self.symbol(
+            target.base if isinstance(target, Sub) else target.name
+        )
+        if isinstance(target, Name) and sym.shape is not Shape.SCALAR:
+            self.not_yet("conditional vector and matrix equations")
+        exprs: list[Pred] = [v for v, _ in cases]
+        exprs += [p for _, p in cases if p is not None]
+        self.temporaries_for([*exprs, target])
+        self.preload([e for v, p in cases for e in (p, v) if e is not None])
+        store, end = _Mark(), _Mark()
+        for k, (value, pred) in enumerate(cases):
+            last = k == len(cases) - 1
+            following = end if last else _Mark()
+            if pred is not None:
+                self.branch_false(pred, following)
+            expr = rearrange_in(self.info, value)
+            self.gen(expr, self.type_of(expr), top=True)
+            if not last:
+                self.transfer("TRA", store)
+                self.place(following)
+        self.place(store)
+        self.store_u(target)
+        self.place(end)
+        self.preloaded = {}
 
     def jump(self, cases: tuple[tuple[str, Pred | None], ...]) -> None:
         """``CC = #A1 if P1, ..., #An+1`` (p.27; SP64 p.99 words 4-32).
@@ -1048,15 +1283,17 @@ class _Generator:
     # -------------------------------------------------------- loops
 
     def for_(self, st: For) -> None:
-        """``FOR P = A,B,C`` (p.28, p.86-87).
+        """``FOR P = A,B,C`` (p.28; the p.86-87 template).
 
-        A to P; then the test at ←FORk+m, which leaves the loop when P
-        has passed C: P-C > 0 for an increment B > 0, P-C < 0 for B < 0.
-        A constant B needs no sign test, and a constant integer C is in
-        the address field (the condensed forms).  Otherwise B and C are
-        computed once and stored in ←INCk and ←FINk, and B's sign picks
-        the test.  The orders of the test are our choice: 1964 p.86-87
-        and the SUBR loop listings (p.64-65) are not on this machine.
+        A to P; then the test at ←FORk+m.  With an explicit integer
+        increment (condensation C) it is ``CLA C``, ``IF(POS)SKP P`` (or
+        NEG for a negative increment) and ``TRA ←RPTk+n``, as SUBR words
+        143-145; an explicit integer C is in the address field
+        (condensation B).  Otherwise the increment's sign picks the test:
+        ``LT7 C``, ``Z IF(POS)SKP B``, ``T7 IF(POS)SKP P,CC+1``, ``T7
+        IF(NEG)SKP P``, ``TRA ←RPTk+n``.  A computed increment or final
+        value is stored first (condensation A), in ←INCk or ←FINk after
+        END: p.86 keeps it in the code (our choice).
         """
         if self.loop_count == len(_LOOP_DIGITS):
             self.not_yet(f"more than {len(_LOOP_DIGITS)} FOR loops")
@@ -1073,50 +1310,43 @@ class _Generator:
         self.temporaries_for([st.first, st.step, st.last])
         self.gen(rearrange_in(self.info, st.first), want, top=True)
         self.store(sym)
-        step = _constant(st.step)
-        incr = self.loop_value(
-            st.step, want, f"←INC{k}", constant=step is not None
-        )
-        last = _constant(st.last) is not None
-        final = self.loop_value(st.last, want, f"←FIN{k}", constant=last)
+        step = _explicit_integer(st.step)
+        incr = self.loop_value(st.step, want, f"←INC{k}")
+        final = self.loop_value(st.last, want, f"←FIN{k}")
         self.barrier = len(self.orders)
         m = len(self.orders) - start
-        exits: list[_Order] = []
-        sub = "FSB" if want is Type.FLOAT else "SUB"
-        if step is None:  # the general form: B's sign picks the test
-            negative, body = _Mark(), _Mark()
-            self.emit("CLA", incr)
-            self.transfer("IF(NSN)TRA", negative)
-            for test in ("PNZ", "NNZ"):
-                self.emit("CLA", self.value(sym))
-                self.emit(sub, final)
-                exits.append(self.emit(f"IF({test})TRA"))
-                if test == "PNZ":
-                    self.transfer("TRA", body)
-                    self.place(negative)
-            self.place(body)
+        param = self.value(sym)
+        if step is not None:
+            self.emit("CLA", final)
+            self.emit(f"IF({'NEG' if step < 0 else 'POS'})SKP", param)
         else:
-            self.emit("CLA", self.value(sym))
-            self.emit(sub, final)
-            exits.append(self.emit(f"IF({'NNZ' if step < 0 else 'PNZ'})TRA"))
+            self.emit("LT7", final)
+            self.emit("IF(POS)SKP", incr, setu="Z")
+            self.emit("IF(POS)SKP", param, "CC+1", setu="T7")
+            self.emit("IF(NEG)SKP", param, setu="T7")
+        exits = [self.emit("TRA")]
         self.loops.append(_Loop(k, sym, head, m, incr, step, exits))
 
-    def loop_value(
-        self, e: Expr, want: Type, label: str, *, constant: bool
-    ) -> str:
-        """Return a FOR element's operand, storing it if it is computed."""
-        if constant and (text := self.operand(e, want)) is not None:
+    def loop_value(self, e: Expr, want: Type, label: str) -> str:
+        """Return a FOR element's operand; an expression that is not an
+        explicit number or simple name is computed and stored (p.87 A).
+        """
+        simple = isinstance(e, Name | Num) or (
+            isinstance(e, Neg) and isinstance(e.e, Num)
+        )
+        if simple and (text := self.operand(e, want)) is not None:
             return text
         self.gen(rearrange_in(self.info, e), want, top=True)
         self.emit("STO", self.keep(label, "OCT 0"))
         return label
 
     def repeat(self, st: Repeat) -> None:
-        """REPEAT: ``CLA incr; FAD-> param; TRA ←FORk+m`` (p.86-87).
+        """REPEAT: ``CLA incr; FAD-> P; TRA ←FORk+m`` (p.86-87; SUBR words
+        174-176, FAD-> for an integer P as well).
 
         A fast T register adds in place (``T FAD incr,U->T``), and a B
         register counted by +-1 steps in the TRA's AUX (``TRA
-        ←FORk+m,Bi+1``).
+        ←FORk+m,Bi+1``), as p.87 D gives them.
         """
         loop = self.loops.pop()
         tail = ap2_name(st.label) if st.label else f"←RPT{loop.k}"
@@ -1129,15 +1359,14 @@ class _Generator:
         if reg.startswith("B") and loop.step in (1, -1):
             self.emit("TRA", back, f"{reg}{'+' if loop.step > 0 else '-'}1")
         else:
-            add = "FAD" if sym.type is Type.FLOAT else "ADD"
             if reg.startswith("T"):
-                self.emit(add, loop.incr, f"U->{reg}", setu=reg)
+                self.emit("FAD", loop.incr, f"U->{reg}", setu=reg)
             elif reg:
                 self.emit("CLA", self.value(sym))
-                self.emit(add, loop.incr, f"U->{reg}")
+                self.emit("FAD", loop.incr, f"U->{reg}")
             else:
                 self.emit("CLA", loop.incr)
-                self.emit(f"{add}->", self.value(sym))
+                self.emit("FAD->", self.value(sym))
             self.emit("TRA", back)
         after = f"{tail}+{len(self.orders) - start:o}"
         for order in loop.exits:
@@ -1164,18 +1393,17 @@ class _Generator:
         field in bits 31-54.
         """
         sym = self.symbol(name)
-        if sym.shape is not Shape.SCALAR:
-            self.not_yet(f"{verb} of vectors and matrices")
+        scalar = sym.shape is Shape.SCALAR
         match sym.storage:
             case Storage.PARAMETER if self.fast:
                 return self.not_yet(f"{verb} of a fast parameter")
             case Storage.PARAMETER if self.t7st:
                 address = self.keep("←T7ST", "OCT 0")
             case Storage.PARAMETER:
-                address = "*" + _pf(sym.param_index)
+                address = ("*" if scalar else "") + _pf(sym.param_index)
             case Storage.EXTERNAL if sym.fixed is None:
                 address = self.ref(sym)
-            case Storage.INTERNAL | Storage.CONSTANT:
+            case Storage.INTERNAL | Storage.CONSTANT if scalar:
                 address = self.storage_label(sym)
             case _:
                 return self.not_yet(f"{verb} of {name}")
@@ -1285,15 +1513,30 @@ class _Generator:
         return Generated("\n".join(lines) + "\n", tuple(self.refs))
 
 
-def _constant(e: Expr) -> float | None:
-    """Return the value of a decimal number, signed or not, else None."""
+def _explicit_integer(e: Expr) -> int | None:
+    """Return the value of an explicit integer, signed or not, else None."""
     match e:
-        case Num(value=v, kind="int" | "float"):
-            return v
-        case Neg(e=Num(value=v, kind="int" | "float")):
-            return -v
+        case Num(value=v, kind="int"):
+            return int(v)
+        case Neg(e=Num(value=v, kind="int")):
+            return -int(v)
         case _:
             return None
+
+
+def _mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:
+    """Say whether E names a vector or matrix outside subscripts."""
+    match e:
+        case Name():
+            return nonscalar(e) is not None
+        case Neg(e=x) | Abs(e=x) | Not(e=x):
+            return _mentions(x, nonscalar)
+        case BinOp(left=lhs, right=rhs) | Power(base=lhs, exponent=rhs):
+            return _mentions(lhs, nonscalar) or _mentions(rhs, nonscalar)
+        case Call(args=args):
+            return any(_mentions(a, nonscalar) for a in args)
+        case _:
+            return False
 
 
 def _calls(e: Expr) -> list[str]:
