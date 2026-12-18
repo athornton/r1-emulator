@@ -193,3 +193,41 @@ def test_genie_entry_in_source_spelling(
     for spelling in ("Px", "P.X"):
         assert main([*argv, "--entry", spelling]) == 0
         assert capsys.readouterr().err == ""
+
+
+def test_genie_default_entry_takes_one_parameter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # POLY(P,Q) is last, but a run tape gives one dummy parameter (1964
+    # p.57), so the default entry is RUNPO(DUMMY), the last that fits.
+    driver, poly, data = copy(
+        tmp_path, "1964-poly-driver.genie", "1964-poly.genie", "1964-poly.data"
+    )
+    argv = ["genie", str(driver), str(poly), "--era", "1963", "--run"]
+    assert main([*argv, "--data", str(data)]) == 0
+    assert capsys.readouterr().out.splitlines() == POLY_LINES
+
+
+def test_genie_no_default_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (poly,) = copy(tmp_path, "1964-poly.genie")
+    assert main(["genie", str(poly), "--era", "1963", "--run"]) == 1
+    err = capsys.readouterr().err.strip()
+    assert err.startswith("no program takes one parameter")
+    assert "--entry" in err
+
+
+def test_genie_unread_data(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    driver, poly, data = copy(
+        tmp_path, "1964-poly-driver.genie", "1964-poly.genie", "1964-poly.data"
+    )
+    argv = ["genie", str(driver), str(poly), "--era", "1963", "--run"]
+    assert main([*argv, "--entry", "POLY", "--data", str(data)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.strip() == (
+        f"{data}: the run ended before reading all of the data"
+    )

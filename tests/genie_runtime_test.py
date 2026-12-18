@@ -141,6 +141,16 @@ def test_leftover_data_is_not_read() -> None:
     cs, result = run("    DATA A", data="1.5\n2.5\n")
     ok(result)
     assert value_of(result.spirel, cs, "TP", "A") == float_word(1.5)
+    assert result.unread_data
+
+
+def test_all_data_read() -> None:
+    _, result = run("    DATA A", data="1.5\n")
+    ok(result)
+    assert not result.unread_data
+    _, result = run("    A = 1.0")
+    ok(result)
+    assert not result.unread_data
 
 
 FUNCTIONS = ("SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT")

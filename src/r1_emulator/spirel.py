@@ -489,6 +489,8 @@ class GenieSpirel1964(Spirel):
         super().__init__(
             machine if machine is not None else Machine(era=Era.Y1963)
         )
+        self.run_tape_stop = 0
+        """Reader position of the last control word the reader at 20 read."""
         m = self.machine
         self.stand_ins_named: dict[str, str] = {
             "20": "reader: SPIREL's control-word reader (1964 p.57)",
@@ -712,6 +714,7 @@ class GenieSpirel1964(Spirel):
         resumes at 20 (planner's calls 13 and 18).
         """
         while True:
+            self.run_tape_stop = m.reader.pos
             frame = self._next_frame()
             if frame != FLEX_CR:
                 m.b[0] = SPIREL_STOP  # empty, or not a control word

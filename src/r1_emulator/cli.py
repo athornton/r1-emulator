@@ -20,7 +20,7 @@ from .devices import MagTape, self_loading_tape
 from .era import Era
 from .genie import GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
-from .genie.run import entry_name, run_1964
+from .genie.run import default_entry, entry_name, run_1964
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
@@ -220,7 +220,7 @@ def genie(
         lines on standard output.
     entry
         Program the run tape executes, in its source or AP1 spelling (see
-        ``genie.run.entry_name``); `None` for the last one.
+        ``genie.run.entry_name``); `None` for ``genie.run.default_entry``.
     data
         File whose text is typed as Flexowriter frames after the run tape,
         for DATA; `None` for none.
@@ -267,15 +267,18 @@ def _genie_run(
     """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
 
     Each error is labelled by what failed: ``--entry NAME`` for a name
-    that is no program's, the data path for the data.
+    that is no program's, the data path for the data.  A run that ends
+    normally but leaves some of the data unread fails too.
     """
-    if not programs:
-        print("no programs to run", file=sys.stderr)
-        return 1
     try:
-        name = None if entry is None else entry_name(programs, entry)
+        name = (
+            default_entry(programs)
+            if entry is None
+            else entry_name(programs, entry)
+        )
     except ValueError as exc:
-        print(f"--entry {entry}: {exc}", file=sys.stderr)
+        label = "" if entry is None else f"--entry {entry}: "
+        print(f"{label}{exc}", file=sys.stderr)
         return 1
     try:
         text = "" if data is None else Path(data).read_text()
@@ -288,6 +291,12 @@ def _genie_run(
     if result.halt is not Halt.HTR or result.detail:
         print(
             f"halted: {result.halt.value} {result.detail}".rstrip(),
+            file=sys.stderr,
+        )
+        return 1
+    if result.unread_data:
+        print(
+            f"{data}: the run ended before reading all of the data",
             file=sys.stderr,
         )
         return 1

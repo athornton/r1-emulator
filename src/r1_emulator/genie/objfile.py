@@ -45,6 +45,7 @@ class CompiledProgram:
     refs: tuple[tuple[int, int], ...]  # SXREF blocks (first, count)
     fixed: int | None = None
     ap1: str = ""  # this program's AP1 source
+    params: int | None = None  # number of parameters; None if not known
 
 
 def _header(p: CompiledProgram) -> str:
@@ -71,7 +72,8 @@ def dumps(programs: Sequence[CompiledProgram]) -> str:
 def loads(text: str) -> list[CompiledProgram]:
     """Read the programs of a ``.oct`` text written by `dumps`.
 
-    The AP1 source is not in the file, so ``ap1`` is empty.
+    The AP1 source and the parameter count are not in the file, so
+    ``ap1`` is empty and ``params`` is `None`.
 
     Raises
     ------
