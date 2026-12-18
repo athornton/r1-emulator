@@ -133,7 +133,15 @@ The rules it follows where the manual is silent are described in the docstring o
 Compiling GENIE
 ===============
 
-:command:`r1 genie` compiles 1964 GENIE, the R1's high-level language, into AP1 and octal, and ``--run`` runs the compiled programs on the emulator:
+:command:`r1 genie` compiles GENIE, the R1's high-level language, into AP1 and octal, and ``--run`` runs the compiled programs on the emulator.
+1967 GENIE, the default, runs under a 1968 SPIREL stand-in on the 24K machine:
+
+.. code-block:: sh
+
+   r1 genie programs/genie/1967-pfit.genie programs/genie/1967-pfit-driver.genie \
+       --run --data programs/genie/1967-pfit.data
+
+1964 GENIE needs ``--era 1963``, and runs under the 1964 Genie SPIREL on the 8K machine:
 
 .. code-block:: sh
 
@@ -141,6 +149,7 @@ Compiling GENIE
        --era 1963 --run --data programs/genie/1964-poly.data
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
-``--era 1963`` selects 1964 GENIE; 1967 GENIE, the default, compiles and runs in part.
+A 1964 program compiled without ``--era 1963`` is read as 1967 GENIE, where some lines mean something else (``-A^B``, for one).
+Complex numbers, ACCEPT and DISPLAY are not implemented yet.
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

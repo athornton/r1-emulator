@@ -1,19 +1,24 @@
-"""``r1 genie``: compile 1964 GENIE files, and run them."""
+"""``r1 genie``: compile 1964 and 1967 GENIE files, and run them."""
 
 from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from r1_emulator import cli
 from r1_emulator.asm import AssemblyError, assemble
 from r1_emulator.cli import main
+from r1_emulator.era import Era
 from r1_emulator.genie.compiler import split_ap1
 from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
+from r1_emulator.genie.run import run
 
+from .genie_programs67_test import run_pfit
+from .genie_programs_test import subr_printout
 from .support.genie import assert_printout
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
@@ -283,3 +288,117 @@ def test_genie_unread_data(
     assert captured.err.strip() == (
         f"{data}: the run ended before reading all of the data"
     )
+
+
+def test_genie_1967_pfit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No --era: 1967 GENIE.  The CLI prints what run_1967 does, and PFIT
+    # carries its eight reference words before word 1 (planner's call 43).
+    pfit, driver, data = copy(
+        tmp_path,
+        "1967-pfit.genie",
+        "1967-pfit-driver.genie",
+        "1967-pfit.data",
+    )
+    assert (
+        main(["genie", str(pfit), str(driver), "--run", "--data", str(data)])
+        == 0
+    )
+    out = capsys.readouterr()
+    assert out.err == ""
+    assert out.out.splitlines() == run_pfit("1967-pfit.data").printer
+    header = pfit.with_suffix(".oct").read_text().splitlines()[0]
+    assert header.split()[-1] == "prefix=10"
+
+
+def test_genie_era_1966(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pfit, driver, data = copy(
+        tmp_path,
+        "1967-pfit.genie",
+        "1967-pfit-driver.genie",
+        "1967-pfit.data",
+    )
+    eras: list[Era | None] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        result = run(*args, **kwargs)
+        eras.append(result.spirel.machine.era)
+        return result
+
+    monkeypatch.setattr(cli, "run_genie", spy)
+    argv = ["genie", str(pfit), str(driver), "--era", "1966", "--run"]
+    assert main([*argv, "--data", str(data)]) == 0
+    assert eras == [Era.Y1966]
+    assert (
+        capsys.readouterr().out.splitlines()
+        == run_pfit("1967-pfit.data").printer
+    )
+
+
+def test_genie_run_keeps_output_on_abnormal_halt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Review Focus 4; planner's call 50.  EXAMPLE3 loops until its data
+    # ends: the lines it printed are kept, and the stop says why.
+    example3, data = copy(
+        tmp_path, "1967-example3.genie", "1967-example3.data"
+    )
+    assert main(["genie", str(example3), "--run", "--data", str(data)]) == 1
+    out = capsys.readouterr()
+    assert out.out.splitlines() == [
+        "M        H             X0               Y0               Z0",
+        "6     0.0100           0.00000          0.00000          0.10000",
+        "                       0.51000          0.69197          3.62888",
+        "",
+        "6     0.0100           0.00000          0.10000          0.00000",
+        "                       0.21000          0.10000          0.00000",
+        "",
+    ]
+    assert out.err.splitlines()[-1] == (
+        "halted: hang up (unassigned order) GENIE: DATA: the data tape ended"
+    )
+
+
+def test_genie_1964_file_without_era(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Review Focus 1.  With no --era a 1964 file is read as 1967 GENIE: it
+    # runs or stops with a message, and the compiler's comments are on
+    # standard error, never in the printout.  --era 1963 gives milestone
+    # 1's lines.
+    subr, driver, data = copy(
+        tmp_path, "1964-subr.genie", "1964-subr-driver.genie", "1964-subr.data"
+    )
+    argv = ["genie", str(subr), str(driver), "--run", "--data", str(data)]
+    status = main(argv)
+    out = capsys.readouterr()
+    comment = f"{subr}: line 29: equating unlike types: "
+    assert any(line.startswith(comment) for line in out.err.splitlines())
+    assert not any(str(tmp_path) in line for line in out.out.splitlines())
+    assert status == 0 or out.err.strip()
+    assert main([*argv, "--era", "1963"]) == 0
+    out = capsys.readouterr()
+    assert_printout(
+        out.out.splitlines(),
+        subr_printout(2.0, [0.5, 1.0, 2.0], [0.25, -2.0, 0.01]),
+    )
+
+
+def test_genie_not_yet_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "x.genie"
+    src.write_text(
+        "    DEFINE\nP(Z).=SEQ\n    COMPLEX G\n    G = 1.0\nEND\n"
+        "    DEFINE\nLEAVE\n"
+    )
+    assert main(["genie", str(src)]) == 1
+    assert capsys.readouterr().err.strip() == (
+        f"{src}: line 3: not implemented yet: COMPLEX (milestone 3)"
+    )
+    assert not src.with_suffix(".oct").exists()
