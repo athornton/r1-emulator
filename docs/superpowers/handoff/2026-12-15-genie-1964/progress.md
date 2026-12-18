@@ -149,3 +149,13 @@ Task 8: fix round 1/5 (2 addressed, 0 open; commits dda8bd8..b34d8a9). Re-review
 Task 8: minor (deferred): _copy into an existing matrix is covered only by the reviewer's probe, not a test.
 Task 8: complete (commits 7fb1415..b34d8a9, review clean)
 Session handoff 2026-12-17: user asked for a fresh session after Task 8; Tasks 9-10 and the final review continue there from this ledger and the handoff README.
+Resumed 2026-12-17 in a fresh session (after the Task 8 handoff); workspace restored, HEAD af0f8bc.
+Task 9: dispatched (BASE af0f8bc, implementer opus, id a5a185f7a310e58aa); report → task-9-report.md
+Task 9: DONE_WITH_CONCERNS e3913a8 (no compiler faults exposed; G=2^3.0 prints 7.999999999998 via *216, W 3.141589999999 — within tolerance; tests/genie_codegen_test.py control test now installs runtime64). 1230 passed, 2 xfailed.
+Task 9: review dispatched over af0f8bc..e3913a8 (sonnet, id a40f5ef94fbd4e823)
+Task 9: review Approved (spec ✅, no Critical/Important).
+Task 9: minor (deferred): .expected.txt mixes ideal values (G +8.0) with machine digits (W +3.141589999999, XC -2.799999999999); passes only by tolerance — make uniform.
+Task 9: minor (deferred): *216 with integer base and integral float exponent (2^3.0) gives 7.999999999998; check SP64 promises no exact result; note in docs/genie.md.
+Task 9: minor (deferred): test_demo_io_read checks only that punched frames are non-empty (covered by io-read's output).
+Task 9: ⚠️ demos-1964.md page citations and assert_printout tolerance not checked by the reviewer (tolerance set in Task 7, reviewed then).
+Task 9: complete (commits af0f8bc..e3913a8, review clean)

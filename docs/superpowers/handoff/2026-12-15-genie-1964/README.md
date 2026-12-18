@@ -1,4 +1,4 @@
-# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17 after Task 8
+# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17 after Task 9
 
 Work is paused partway through the plan, pending a move to another machine.
 This directory holds the execution state, which normally lives in the
@@ -31,7 +31,8 @@ documentation.
 | 6 | Code generation II, POLY listing and shape test | done, reviewed (f712704..ab8bf2f) |
 | 7 | Scalar runtime stand-ins, scalar I/O, run tape | done, reviewed (3ffeb98..f514985) |
 | 8 | Non-scalars for SUBR and NEWTN, SUBR listing and shape test | done, reviewed (7fb1415..b34d8a9) |
-| 9-10 | Demos, CLI and docs | not started |
+| 9 | 1964 demo programs | done, reviewed (af0f8bc..e3913a8) |
+| 10 | CLI and docs | not started |
 
 ### Task 5 (finished 2026-12-17)
 
@@ -80,6 +81,13 @@ Still ours, not the 1964 compiler's: relation code (the listing uses
 IF(...)SKP against the other side, so our SUBR is 7 words longer, END 217
 vs 210) and inline ←INC/←FIN storage (p.86).
 
+### Task 9 (finished 2026-12-17)
+
+e3913a8: six 1964 demos (arith, functions, control, booleans, io,
+io-read) with `.expected.txt` files, `demos-1964.md` and
+`tests/genie_demo_test.py`. They exposed no compiler faults. Approved
+with no fix round. Full suite: 1230 passed, 2 xfailed.
+
 ## To resume
 
 1. Restore the workspace:
@@ -91,10 +99,10 @@ vs 210) and inline ←INC/←FIN storage (p.86).
    ```
 
 2. Run `sh scripts/fetch_sources.sh` if `sources/102726212.pdf` is missing.
-3. Continue at Task 9: regenerate its brief with the
-   subagent-driven-development skill's `scripts/task-brief PLAN 9`, and
+3. Continue at Task 10: regenerate its brief with the
+   subagent-driven-development skill's `scripts/task-brief PLAN 10`, and
    dispatch with the carry-forwards below.
-4. Continue with Task 10, then the final whole-branch review. Hand it the
+4. Then the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 
