@@ -412,6 +412,10 @@ class _Tokens:
             inner = self.factor(pred=pred)
             bare = isinstance(inner, Power) and self.k == self.power_end
             return Neg(self.operand(inner), bare_power=bare)
+        if not self.rules.minus_before_power and self.accept("not"):
+            # 1967: 'not' complements after exponentiation too (p.27 rule
+            # 16), so not SL^3 is not (SL^3).
+            return self.complement(self.factor(pred=pred))
         u = self.unary(pred=pred)
         if not self.accept("^"):
             return u
@@ -437,25 +441,28 @@ class _Tokens:
         if self.accept("-"):
             return Neg(self.operand(self.unary(pred=pred)))
         if self.accept("not"):
-            e = self.unary(pred=pred)
-            if isinstance(e, Flag):
-                raise self.error(
-                    "EOV and NEO may not be inflected by not "
-                    f"({self.cite('26', '31')})"
-                )
-            if isinstance(e, (Rel, And, Or)):
-                # 'not' applies to a Boolean operand (1964 p.23 rule 12);
-                # predicates combine only with 'and' and 'or' (p.25).
-                raise self.error(
-                    "not applies to a Boolean operand, not to a relation "
-                    f"({self.cite('23, p.25', '27, p.30')})"
-                )
-            return Not(self.operand(e))
+            return self.complement(self.unary(pred=pred))
         if self.at("+"):
             raise self.error(
                 f"a unary + makes an octal number ({self.cite('8', '9')})"
             )
         return self.primary(pred=pred)
+
+    def complement(self, e: Pred) -> Not:
+        """Return ``not E``, refusing EOV, NEO and relations."""
+        if isinstance(e, Flag):
+            raise self.error(
+                "EOV and NEO may not be inflected by not "
+                f"({self.cite('26', '31')})"
+            )
+        if isinstance(e, (Rel, And, Or)):
+            # 'not' applies to a Boolean operand (1964 p.23 rule 12);
+            # predicates combine only with 'and' and 'or' (p.25).
+            raise self.error(
+                "not applies to a Boolean operand, not to a relation "
+                f"({self.cite('23, p.25', '27, p.30')})"
+            )
+        return Not(self.operand(e))
 
     def is_function(self, name: str) -> bool:
         key = asm.ap2_name(name)

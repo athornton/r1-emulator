@@ -267,6 +267,9 @@ def decode_parameter(m: Machine, at: int) -> Operand:
     - a CC-relative address: an external's reference word, known by
       having the parameter word's name in its bits 1-30 (scalar unless
       its ``*`` bit is set), or else an internal scalar's label.
+
+    In 1967 the parameter word spells a register name as AP1 does, ``R.``,
+    while the reference word holds the ST name ``R`` (planner's call 42).
     """
     word = m.mem[at]
     bm = word >> 15 & 0o377
@@ -281,7 +284,7 @@ def decode_parameter(m: Machine, at: int) -> Operand:
     if bm & _PF_BIT:
         return Operand(name, "array", m.mem[address] & SHORT_MASK)
     target = m.mem[address]
-    if target & NAME_BITS == word & NAME_BITS:
+    if target & NAME_BITS == word & NAME_BITS or name == _name(target) + ".":
         kind: Literal["scalar", "array"] = (
             "array" if target & STAR else "scalar"
         )

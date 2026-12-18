@@ -1,0 +1,19 @@
+    DEFINE
+TYPES(Z).=SEQ
+    REAL R,X
+    BOOLEANS T,U
+    INFER INTEGER
+    LET K=3, t=TRUE
+    I = K + 1
+    X = 2.5
+    R = X
+    T = 1 < 2
+    U = T * t
+    GO TO L if U
+    I = 0
+L   SET SL^2, not SL^3
+    S = 1 if SL^2 and not SL^3, 0
+    PRINT I,X,R,T,U,S
+END
+    DEFINE
+LEAVE

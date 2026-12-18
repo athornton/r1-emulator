@@ -1,0 +1,19 @@
+    DEFINE
+    MATRICES M,MI,P
+    VECTORS V,S
+    ARRAY Q
+MATDM(Z).=SEQ
+    DATA M,V
+    MI = M^(-1)
+    P = M*MI
+    D = DET(M)
+    S = SOLN(M,V)
+    EXECUTE VSPACE(Q,2)
+    Q_1 = V
+    Q_2 = TRAN(M)*V
+    E = (Q_2)_1
+    PRINT P,D,S,E
+    ERASE Q,MI
+END
+    DEFINE
+LEAVE

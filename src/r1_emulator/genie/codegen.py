@@ -973,7 +973,8 @@ class Generator(Emitter):
                 address = self.storage_label(sym)
             case _:
                 return self.not_yet(f"{verb} of {name}")
-        setu, opn, aux, im = name_order_fields(sym.name)
+        # The name as AP1 spells it: in 1967, I. for the private I (call 42).
+        setu, opn, aux, im = name_order_fields(self.label(sym.name))
         if im & 2:
             address = f"|{address}|"
         if im & 1:

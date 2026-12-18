@@ -34,6 +34,7 @@ NEXT REPEAT
     S3 = 1 if SL^3, 0
     I = 7
     PAGE 1
+    PRINT y,a,b,c,K,SUM,T,N,BIG,F5,AP,S3,I
 END
     DEFINE
 LEAVE

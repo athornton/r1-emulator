@@ -453,6 +453,7 @@ CONTROL = PROGRAMS / "demo-1967-control.genie"
 def test_control_program_runs() -> None:
     cs = compile67(CONTROL.read_text())
     s = Spirel1968()
+    install67(s)  # for the demo's PRINT (Task 11)
     _load68(s, cs)
     m = s.machine
     halt = s.execute("CTRL", [0])
@@ -473,7 +474,10 @@ def test_control_program_runs() -> None:
     assert mant_to_int(internal("I.")) == 7
     assert m.light_on(SL, 1 << (15 - 3))
     assert not m.light_on(SL, 1 << (15 - 4))
-    assert m.printer.lines == [""]  # PAGE 1 spaces one line (call 36)
+    # PAGE 1 spaces one line (call 36); the PRINT after it is
+    # tests/genie_demo67_test.py's.
+    assert m.printer.lines[0] == ""
+    assert len(m.printer.lines) == 1 + 4
 
 
 def test_lights_use_lur_in_1967() -> None:
@@ -727,3 +731,19 @@ def test_bit_of_a_boolean_variable(a: int, want: int) -> None:
     s.machine.mem[cells] = a
     assert s.execute("F", [cells, cells + 1]) is Halt.HTR
     assert s.machine.mem[cells + 1] == want
+
+
+def test_infer_in_a_program_compiles_no_code() -> None:
+    # INFER is a declaration (1967 p.14): it types the names after it and
+    # generates nothing. The types demo found it refused as not yet.
+    src = wrap(
+        "F(A,B).=SEQ",
+        "    INFER INTEGER",
+        "    K = 3",
+        "    J = K + 1",
+        "END",
+    )
+    assert _run_internals(src, "F", [0, 0], ["K", "J"]) == [
+        int_to_word(3),
+        int_to_word(4),
+    ]

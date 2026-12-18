@@ -103,7 +103,7 @@ def test_vector_arithmetic() -> None:
             ("C", v, vector([x + y for x, y in zip(a, b, strict=True)])),
             ("D", v, vector([x - y for x, y in zip(a, b, strict=True)])),
             (
-                "S",
+                "S.",
                 Shape.SCALAR,
                 [[float_word(sum(x * y for x, y in zip(a, b, strict=True)))]],
             ),
@@ -151,7 +151,7 @@ def test_matrix_products() -> None:
         [
             ("P", Shape.MATRIX, matrix(_product(fm, fn))),
             ("W", Shape.VECTOR, vector([r[0] for r in _product(fm, column)])),
-            ("X", Shape.VECTOR, matrix(_product([fv], fn))),
+            ("X.", Shape.VECTOR, matrix(_product([fv], fn))),
             (
                 "T",
                 Shape.MATRIX,
@@ -444,11 +444,11 @@ def test_vector_formula_of_two_formulas() -> None:
     want = format_print_1967(
         [
             ("W", Shape.VECTOR, vector([Fraction(0)] * 3)),
-            ("X", Shape.VECTOR, vector(_add(plus, minus, -1))),
+            ("X.", Shape.VECTOR, vector(_add(plus, minus, -1))),
             ("H", Shape.SCALAR, [[float_word(float(dot))]]),
         ]
     )
-    assert_printout(result.printer, ["DATA V", "DATA U", *want])
+    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
 
 
 def test_matrix_product_of_two_formulas() -> None:
@@ -543,7 +543,7 @@ def test_inv_det_soln() -> None:
         [
             ("N", Shape.MATRIX, matrix(inverse)),
             ("D", Shape.SCALAR, [[float_word(43.0)]]),
-            ("X", Shape.VECTOR, vector(solution)),
+            ("X.", Shape.VECTOR, vector(solution)),
             (
                 "Q",
                 Shape.MATRIX,
@@ -672,7 +672,7 @@ def test_singular_matrix() -> None:
         [
             ("B", Shape.MATRIX, None),
             ("C", Shape.MATRIX, None),
-            ("X", Shape.VECTOR, None),
+            ("X.", Shape.VECTOR, None),
             ("D", Shape.SCALAR, [[float_word(0.0)]]),
         ]
     )

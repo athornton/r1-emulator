@@ -111,6 +111,7 @@ from .nodes import (
     Erase,
     Expr,
     Format,
+    Infer,
     Io,
     Name,
     Neg,
@@ -899,8 +900,14 @@ class Generator1967(Generator):
 
     @override
     def statement(self, st: Stmt) -> None:
-        """ERASE, PAGE and SET here; the rest as `Generator.statement`."""
+        """ERASE, PAGE and SET here; the rest as `Generator.statement`.
+
+        INFER is a declaration (1967 p.14), already applied by analysis:
+        it generates no code.
+        """
         match st:
+            case Infer():
+                self.begin(st)
             case Erase():
                 self.begin(st)
                 self.erase(st)

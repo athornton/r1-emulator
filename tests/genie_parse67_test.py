@@ -35,6 +35,7 @@ from r1_emulator.genie.nodes import (
     Jump,
     Name,
     Neg,
+    Not,
     Num,
     Page,
     Power,
@@ -188,6 +189,16 @@ def test_unary_minus_after_power() -> None:
     assert expr("-A^B") == Neg(Power(a, b))
     assert expr("-A^B", dialect=G64) == Power(Neg(a), b)
     assert expr("C*-A^B") == BinOp("*", n("C"), Neg(Power(a, b)))
+
+
+def test_not_after_power() -> None:
+    # 'not' complements after exponentiation, as unary - does (1967 p.27
+    # rule 16), so not SL^3 is not (SL^3); 1964 GENIE is unchanged.
+    a, b = n("A"), n("B")
+    assert expr("not A^B") == Not(Power(a, b))
+    assert expr("not A^B", dialect=G64) == Power(Not(a), b)
+    assert expr("C*not A^B") == BinOp("*", n("C"), Not(Power(a, b)))
+    assert expr("not A") == Not(a)
 
 
 def test_relations_are_values() -> None:
