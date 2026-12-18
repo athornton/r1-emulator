@@ -44,16 +44,20 @@ from .analyse import FALSE_WORD, TRUE_WORD
 from .library import Shape
 from .matrices import (
     col,
+    det,
+    inv,
     length,
     madd,
     mcopy,
     mflt,
     mmpy,
+    mpowe,
     mspace,
     msub,
     read_array,
     smdiv,
     smmpy,
+    soln,
     tran,
     vspace,
 )
@@ -799,6 +803,30 @@ def _registry() -> dict[str, NamedStandIn]:
             "B1 x B2 (null: U*) -> U* (vectors: U, T7)",
         ),
         NamedStandIn("TRAN", tran, "LIB67 p.153", "T7 -> U*"),
+        NamedStandIn(
+            "INV",
+            inv,
+            "LIB67 p.96; planner's call 60",
+            "T7 -> U*; determinant in T7",
+        ),
+        NamedStandIn(
+            "DET",
+            det,
+            "LIB67 p.80; planner's call 60",
+            "T7 -> U, T7 (float); U* freed",
+        ),
+        NamedStandIn(
+            "SOLN",
+            soln,
+            "LIB67 p.148; planner's call 60",
+            "B6-list A, B (dropped) -> U*",
+        ),
+        NamedStandIn(
+            "MPOWE",
+            mpowe,
+            "LIB67 p.121; 1967 p.64; planner's call 60",
+            "U codeword address (null: U*), R integer power -> U*",
+        ),
         NamedStandIn(
             "←INOU",
             _inou,

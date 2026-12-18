@@ -14,6 +14,7 @@ from r1_emulator.genie.runtime67 import STAND_INS_67, format_print_1967
 from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_word, int_to_word
 
+from .support import linalg
 from .support.genie import assert_printout, compile67
 
 if TYPE_CHECKING:
@@ -389,6 +390,10 @@ def test_stand_ins_are_listed() -> None:
         "SMDIV",
         "MMPY",
         "TRAN",
+        "INV",
+        "DET",
+        "SOLN",
+        "MPOWE",
     } <= set(STAND_INS_67)
 
 
@@ -502,3 +507,180 @@ def test_formula_temporaries_do_not_leak() -> None:
     ok(result)
     assert free_words(result) == free_words(before)
     assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+# ------------------------------------------- INV, DET, SOLN, MPOWE
+#
+# LIB67 p.96 (INV), p.80 (DET), p.148 (SOLN), p.121 (MPOWE).  The oracle
+# is exact (`tests.support.linalg`); the stand-ins eliminate in floats,
+# so results are compared within `assert_printout`'s tolerance.
+
+_M = [[4.0, 1.0, 2.0], [1.0, 3.0, 0.0], [2.0, 0.0, 5.0]]  # det 43 (F7)
+_V = [1.0, 2.0, 3.0]
+
+
+def test_inv_det_soln() -> None:
+    # INV of a 3 x 4 matrix: the inverse of its left square, and in
+    # column 4 the solution of the system whose constants are column 4
+    # (LIB67 p.96).
+    aug = [[*row, x] for row, x in zip(_M, _V, strict=True)]
+    _, result = run(
+        "    DATA M,V,A",
+        "    N = INV(M)",
+        "    D = DET(M)",
+        "    X = SOLN(M,V)",
+        "    Q = INV(A)",
+        "    PRINT N,D,X,Q",
+        define=("MATRICES M,N,A,Q", "VECTORS V,X"),
+        data=mdata(_M) + vdata(_V) + mdata(aug),
+    )
+    ok(result)
+    fm, fv = linalg.fractions(_M), linalg.fractions([_V])[0]
+    inverse = linalg.inverse(fm)
+    solution = linalg.solve(fm, fv)
+    assert linalg.determinant(fm) == 43
+    want = format_print_1967(
+        [
+            ("N", Shape.MATRIX, matrix(inverse)),
+            ("D", Shape.SCALAR, [[float_word(43.0)]]),
+            ("X", Shape.VECTOR, vector(solution)),
+            (
+                "Q",
+                Shape.MATRIX,
+                matrix(
+                    [[*r, x] for r, x in zip(inverse, solution, strict=True)]
+                ),
+            ),
+        ]
+    )
+    assert_printout(result.printer, ["DATA M", "DATA V", "DATA A", *want])
+    assert "D     +4.300000000000e+01" in result.printer  # exactly
+    assert value(result, "M") == matrix(_M)  # not destroyed (p.96)
+    assert value(result, "V") == vector(_V)
+
+
+def test_inv_leaves_the_determinant_in_t7() -> None:
+    # LIB67 p.96: "The determinant of A is given in T7 on exit".  The
+    # store template's STEX call uses T7, so it is read by AP2 right
+    # after INV's return, from INV's own call.
+    _, result = run(
+        "    DATA M",
+        "    N = INV(M)",
+        "          T7  STO     DI",
+        "    PRINT DI",
+        define=("MATRICES M,N",),
+        data=mdata(_M),
+    )
+    ok(result)
+    assert result.printer[-1].split() == ["DI", "+4.300000000000e+01"]
+
+
+def test_det_of_a_matrix_not_square() -> None:
+    # LIB67 p.80: "If A is not square, DET gives result = 0 and prints
+    # an error message".
+    _, result = run(
+        "    DATA A",
+        "    D = DET(A)",
+        "    PRINT D",
+        define=("MATRIX A",),
+        data=mdata([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]),
+    )
+    ok(result)
+    want = format_print_1967([("D", Shape.SCALAR, [[float_word(0.0)]])])
+    assert result.printer == ["DATA A", "ERROR IN DET DIMENSIONS", *want]
+
+
+def test_mpowe() -> None:
+    # MPOWE: -1 the inverse, 0 the unit matrix, k > 0 products (LIB67
+    # p.121); a computed matrix (U null on entry: U*) and a computed
+    # power (in R) too.
+    _, result = run(
+        "    INTEGER K",
+        "    DATA M,K",
+        "    P = M^(-1)",
+        "    Q = M^0",
+        "    W = M^3",
+        "    Y = (M+M)^K",
+        "    E = M^(K-4)",
+        "    PRINT P,Q,W,Y,E",
+        define=("MATRICES M,P,Q,W,Y,E",),
+        data=mdata(_M) + "2\n",
+    )
+    ok(result)
+    fm = linalg.fractions(_M)
+    doubled = [[2 * x for x in r] for r in fm]
+    want = format_print_1967(
+        [
+            ("P", Shape.MATRIX, matrix(linalg.power(fm, -1))),
+            ("Q", Shape.MATRIX, matrix(linalg.identity(3))),
+            ("W", Shape.MATRIX, matrix(linalg.power(fm, 3))),
+            ("Y", Shape.MATRIX, matrix(linalg.power(doubled, 2))),
+            ("E", Shape.MATRIX, matrix(linalg.power(fm, -2))),
+        ]
+    )
+    assert_printout(result.printer, ["DATA M", "DATA K", *want])
+
+
+def test_matrix_power_code() -> None:
+    # PFIT words 271-273 (1967 p.64): LDR the power, CLA the codeword
+    # address, TSR *MPOWE.  A computed matrix is in U* and U is null at
+    # the call (LIB67 p.121); a computed power goes from U to R.
+    cs = compile67(
+        wrap(
+            "TP(Z).=SEQ",
+            "    INTEGER K",
+            "    P = M^(-1)",
+            "    Q = (M+M)^K",
+            "    W = M^(K+1)",
+            "END",
+            define=("MATRICES M,P,Q,W",),
+        )
+    )
+    code = [
+        " ".join(x.split(";")[0].split())
+        for x in cs.programs[0].ap1.splitlines()
+    ]
+    k = code.index("LDR -@d1")
+    assert code[k : k + 3] == ["LDR -@d1", "CLA M", "TSR *MPOWE"]
+    k = code.index("TSR *MADD")
+    assert code[k + 1 : k + 3] == ["LDR K", "Z TSR *MPOWE"]
+    k = code.index("LDR U")
+    assert code[k + 1 : k + 3] == ["CLA M", "TSR *MPOWE"]
+
+
+def test_singular_matrix() -> None:
+    # Planner's call 60, LIB67's words: INV of a singular matrix: "no
+    # result is given, and INV prints an error message" (p.96); MPOWE to
+    # a negative power the same (p.121); SOLN "prints an error message
+    # and performs no operation" (p.148); DET gives the determinant, 0,
+    # with no error (p.80 lists none for a singular matrix).
+    _, result = run(
+        "    DATA A,V",
+        "    B = INV(A)",
+        "    C = A^(-1)",
+        "    X = SOLN(A,V)",
+        "    D = DET(A)",
+        "    PRINT B,C,X,D",
+        define=("MATRICES A,B,C", "VECTORS V,X"),
+        data=mdata([[1.0, 2.0], [2.0, 4.0]]) + vdata([1.0, 1.0]),
+    )
+    ok(result)
+    assert value(result, "B") is None
+    assert value(result, "C") is None
+    assert value(result, "X") is None
+    want = format_print_1967(
+        [
+            ("B", Shape.MATRIX, None),
+            ("C", Shape.MATRIX, None),
+            ("X", Shape.VECTOR, None),
+            ("D", Shape.SCALAR, [[float_word(0.0)]]),
+        ]
+    )
+    assert result.printer == [
+        "DATA A",
+        "DATA V",
+        "ERROR IN INV SINGULAR",
+        "ERROR IN MPOWE SINGULAR",
+        "ERROR IN SOLN SINGULAR",
+        *want,
+    ]

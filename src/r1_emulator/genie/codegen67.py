@@ -75,8 +75,11 @@ When both operands are formulas, the left is kept in a non-scalar
 temporary on the B6-list (p.29, p.94-95; `push_accumulator`) and freed
 when the operation is done.
 
+A matrix to an integer power is MPOWE's (LIB67 p.121; PFIT words
+271-273).
+
 Not generated yet (``not implemented yet``): a product of an ARRAY's
-element and another non-scalar; powers of matrices (Task 9).
+element and another non-scalar.
 """
 
 from __future__ import annotations
@@ -488,11 +491,44 @@ class Generator1967(Generator):
             case BinOp():
                 self.nonscalar_binop(e)
             case Power():
-                self.not_yet("powers of a matrix")
+                self.matrix_power(e)
             case _:
                 self.not_yet("this vector or matrix expression")
         if want is Type.FLOAT and self.type_of(e) is Type.INTEGER:
             self.tsr(self.routine("MFLT"), "U->B1", setu="Z")
+
+    def matrix_power(self, e: Power) -> None:
+        """``M^k``, a matrix to an integer power: MPOWE with the power in
+        R and the matrix's codeword address in U (LIB67 p.121).  PFIT's
+        ``SIGMA^(-1)`` is ``LDR -@1``, ``CLA PF+7``, ``TSR *MPOWE``
+        (1967 p.64 words 271-273).  A computed matrix is made in U*
+        first and U is null at the call (``Z TSR *MPOWE``: "If (U) null
+        on entry, the input matrix is taken as *10"); a computed power
+        is brought from U to R by ``LDR U``.  An integer matrix is
+        floated first, as MPOWE takes a floating one (p.121).
+        """
+        base = self.direct(e.base, Type.FLOAT)
+        if base is None:
+            self.accumulate(e.base, Type.FLOAT)
+        if (power := self.operand(e.exponent, Type.INTEGER)) is not None:
+            self.emit("LDR", power)
+        else:
+            self.gen(rearrange_in(self.info, e.exponent), Type.INTEGER)
+            self.emit("LDR", "U")
+        if base is None:
+            self.tsr(self.routine("MPOWE"), setu="Z")
+        else:
+            self.emit("CLA", self.representation(base))
+            self.tsr(self.routine("MPOWE"))
+
+    @override
+    def type_of(self, e: Expr) -> Type:
+        """Return E's type: a matrix to a power is floating (1967 p.25-26
+        rule 10); the rest as `Generator.type_of`.
+        """
+        if isinstance(e, Power) and self.shape_of(e.base) is Shape.MATRIX:
+            return Type.FLOAT
+        return super().type_of(e)
 
     @override
     def binop(self, e: BinOp, want: Type) -> None:

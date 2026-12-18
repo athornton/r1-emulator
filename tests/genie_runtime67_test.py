@@ -409,6 +409,7 @@ def test_stand_ins_are_listed() -> None:
         "←INOU",
         *("VSPAC", "MSPAC", "MCOPY", "MFLT", "LENGT", "ROW", "COL"),
         *("MADD", "MSUB", "SMMPY", "SMDIV", "MMPY", "TRAN"),
+        *("INV", "DET", "SOLN", "MPOWE"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

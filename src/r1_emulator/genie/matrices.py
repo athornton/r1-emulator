@@ -33,6 +33,15 @@ Conventions (LIB67 p.17-19 and each routine's page):
   planner's call 32.  What LIB67 does not cover (a vector and a matrix
   added, COL or TRAN of a vector, a result too large for a word) stops
   the run (planner's call 13).
+- INV, DET, SOLN and MPOWE (LIB67 p.96, p.80, p.148, p.121) eliminate
+  by Gauss-Jordan with partial pivoting in Python floats, and round to
+  R1 words at the end.  A pivot no larger than 2^-44 of the matrix's
+  largest element, times its order, is taken as zero: the matrix is
+  singular (our test; LIB67 gives none).  A singular matrix is what
+  each page says (planner's call 60): INV and MPOWE to a negative power
+  print ``ERROR IN NAME SINGULAR`` and give "no result", a null U*;
+  SOLN prints it and "performs no operation"; DET gives 0, which is the
+  determinant.
 - "SPIREL monitoring" of the creation of a result with SL14 off (LIB67
   p.103 and others) is not done: the transcribed STEX does not monitor,
   and SP68 does not say what the monitoring prints.  VSPACE's and
@@ -50,7 +59,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from ..cpu import Machine
+from ..cpu import Halt, Machine
 from ..word import SHORT_MASK, float_word, int_to_word, mant_to_int
 from .library import Shape
 from .runtime import (
@@ -77,16 +86,20 @@ if TYPE_CHECKING:
 __all__ = [
     "ARRAY_MARK",
     "col",
+    "det",
+    "inv",
     "length",
     "madd",
     "mcopy",
     "mflt",
     "mmpy",
+    "mpowe",
     "mspace",
     "msub",
     "read_array",
     "smdiv",
     "smmpy",
+    "soln",
     "tran",
     "vspace",
     "write_new_accumulator",
@@ -142,9 +155,16 @@ def _error(m: Machine, name: str, what: str) -> None:
 
 
 def _value(s: GenieSpirel, at: int) -> _Value | None:
-    """Return the shape and values of the non-scalar at AT, or None."""
+    """Return the shape and values of the non-scalar at AT, or None.
+
+    A matrix whose rows differ in length is not a standard matrix (1967
+    p.94): it stops the run, and None is returned.
+    """
     words = read_array(s, at)
     if words is None:
+        return None
+    if len({len(row) for row in words}) > 1:
+        fail(s.machine, f"the matrix at {at:o} has rows of different lengths")
         return None
     shape = Shape.MATRIX if s.machine.mem[at] & STAR else Shape.VECTOR
     return shape, [[number(w) for w in row] for row in words]
@@ -186,7 +206,11 @@ def _accumulate(
 
 
 def _no_operation(m: Machine, name: str) -> None:
-    """Print the error line of a null operand, and return."""
+    """Print the error line of a null operand, and return; nothing if
+    the run has stopped (`_value`).
+    """
+    if m.halt is Halt.HANG:
+        return
     _error(m, name, "OPERAND")
     return_via_pf(m)
 
@@ -495,3 +519,248 @@ def tran(s: GenieSpirel, m: Machine) -> None:
     _accumulate(
         s, m, "TRAN", Shape.MATRIX, [list(c) for c in zip(*x, strict=True)]
     )
+
+
+# ------------------------------------------- INV, DET, SOLN, MPOWE
+
+_SINGULAR = 2.0**-44  # a pivot this small, relative to the matrix, is 0
+
+
+def _eliminate(
+    a: list[list[float]],
+) -> tuple[list[list[float]], float] | None:
+    """Gauss-Jordan elimination with partial pivoting of the n x m
+    matrix A, m >= n (LIB67 p.96).
+
+    Return the n x m matrix whose left square is the inverse of A's
+    left square and whose column n+p is the solution of the p-th system
+    ``A_i,1 X_1 + ... + A_i,n X_n = A_i,n+p``, with the determinant of
+    A's left square; None if that square is singular.
+    """
+    n = len(a)
+    work = [
+        [float(x) for x in row[:n]]
+        + [1.0 if j == i else 0.0 for j in range(n)]
+        + [float(x) for x in row[n:]]
+        for i, row in enumerate(a)
+    ]
+    scale = max((abs(x) for row in a for x in row[:n]), default=0.0)
+    det = 1.0
+    for k in range(n):
+        pivot = max(range(k, n), key=lambda i: abs(work[i][k]))
+        if abs(work[pivot][k]) <= _SINGULAR * scale * n:
+            return None
+        if pivot != k:
+            work[k], work[pivot] = work[pivot], work[k]
+            det = -det
+        p = work[k][k]
+        det *= p
+        work[k] = [x / p for x in work[k]]
+        for i in range(n):
+            if i != k and work[i][k] != 0.0:
+                f = work[i][k]
+                work[i] = [
+                    x - f * y for x, y in zip(work[i], work[k], strict=True)
+                ]
+    return [row[n:] for row in work], det
+
+
+def _float_words(
+    m: Machine, name: str, values: list[list[float]]
+) -> list[list[int]] | None:
+    """Return float VALUES as words, or stop the run if one is too large."""
+    return _words(m, name, [[float(x) for x in row] for row in values])
+
+
+def _no_result(
+    s: GenieSpirel,
+    m: Machine,
+    name: str,
+    then: Callable[[Machine], None] = lambda m: None,
+) -> None:
+    """Give "no result" for a singular matrix: the error line and a
+    null U* (LIB67 p.96, p.121; planner's call 60); then THEN.
+    """
+    _error(m, name, "SINGULAR")
+    create(s, m, s.accumulator, (0, None), then)
+
+
+def _matrix(s: GenieSpirel, m: Machine, name: str, at: int) -> _Value | None:
+    """Return the matrix at AT, or None after the error line and no
+    operation if it is null.  A vector stops the run: these routines
+    take a standard matrix (LIB67 p.96, p.80, p.121).
+    """
+    value = _value(s, at)
+    if value is None:
+        _no_operation(m, name)
+        return None
+    if value[0] is Shape.VECTOR:
+        fail(m, f"{name} of a vector (LIB67: A is a matrix)")
+        return None
+    return value
+
+
+def inv(s: GenieSpirel, m: Machine) -> None:
+    """INV: the inverse of the matrix whose codeword address is in T7,
+    into U*, its determinant in T7 (LIB67 p.96).
+
+    A matrix of n rows and m > n columns gives the inverse of its left
+    square in the first n columns and, in column n+p, the solution of
+    the p-th system of p.96.  A null matrix, or one with more rows than
+    columns, is the error line and no operation.  A singular one is the
+    error line and no result (a null U*), with 0.0 in T7.
+    """
+    value = _matrix(s, m, "INV", m.a[7] & SHORT_MASK)
+    if value is None:
+        return
+    a = value[1]
+    if len(a) > len(a[0]):
+        _error(m, "INV", "DIMENSIONS")
+        return_via_pf(m)
+        return
+    solved = _eliminate([[float(x) for x in row] for row in a])
+    if solved is None:
+
+        def zero(m: Machine) -> None:
+            m.a[7] = float_word(0.0)
+
+        _no_result(s, m, "INV", zero)
+        return
+    inverse, determinant = solved
+    words = _float_words(m, "INV", inverse)
+    det = _float_words(m, "INV", [[determinant]])
+    if words is None or det is None:
+        return
+    word = det[0][0]
+
+    def made(m: Machine) -> None:
+        m.a[7] = word
+
+    write_new_accumulator(s, m, words, shape=Shape.MATRIX, then=made)
+
+
+def det(s: GenieSpirel, m: Machine) -> None:
+    """DET: the determinant of the square matrix whose codeword address
+    is in T7, a float in U and T7 (LIB67 p.80).
+
+    U* is freed in any case (p.80), so an argument in U* is used up.  A
+    null matrix is the error line and no operation; one that is not
+    square gives 0 and the error line.  A singular one gives 0.
+    """
+    value = _matrix(s, m, "DET", m.a[7] & SHORT_MASK)
+    if value is None:
+        return
+    a = value[1]
+    determinant = 0.0
+    if len(a) != len(a[0]):
+        _error(m, "DET", "DIMENSIONS")
+    elif (
+        solved := _eliminate([[float(x) for x in r] for r in a])
+    ) is not None:
+        determinant = solved[1]
+    words = _float_words(m, "DET", [[determinant]])
+    if words is None:
+        return
+    word = words[0][0]
+    if m.mem[s.accumulator]:
+        call_stex(s, m, s.accumulator, 0, lambda m, _: result(m, word))
+        return
+    result(m, word)
+
+
+def soln(s: GenieSpirel, m: Machine) -> None:
+    """SOLN(A, B): the solution of the n equations whose coefficients
+    are the square matrix A and constants the vector B, a vector in U*
+    (LIB67 p.148).  A's and B's codeword addresses are at B6-2 and B6-1
+    (``CLA+2 PF+7,B6+1``, ``CLA+2 PF+3,B6+1``, 1967 p.63 words 205-207),
+    and are dropped.
+
+    A null operand, dimensions that are not proper (A not square, B not
+    a vector of A's order) or a singular A is the error line and no
+    operation (p.148).
+    """
+    b6 = m.b[6]
+    m.b[6] = b6 - 2
+    a_value = _value(s, m.mem[b6 - 2] & SHORT_MASK or s.accumulator)
+    b_value = _value(s, m.mem[b6 - 1] & SHORT_MASK or s.accumulator)
+    if a_value is None or b_value is None:
+        _no_operation(m, "SOLN")
+        return
+    (a_shape, a), (b_shape, b) = a_value, b_value
+    n = len(a)
+    if (
+        a_shape is not Shape.MATRIX
+        or b_shape is not Shape.VECTOR
+        or len(a[0]) != n
+        or len(b[0]) != n
+    ):
+        _error(m, "SOLN", "DIMENSIONS")
+        return_via_pf(m)
+        return
+    solved = _eliminate(
+        [[float(x) for x in row] + [float(b[0][i])] for i, row in enumerate(a)]
+    )
+    if solved is None:
+        _error(m, "SOLN", "SINGULAR")
+        return_via_pf(m)
+        return
+    words = _float_words(m, "SOLN", [[row[n] for row in solved[0]]])
+    if words is not None:
+        write_new_accumulator(s, m, words, shape=Shape.VECTOR, then=_done)
+
+
+def _done(m: Machine) -> None:
+    """Nothing more to do when U* is made."""
+
+
+def _matrix_product(
+    x: list[list[float]], y: list[list[float]]
+) -> list[list[float]]:
+    """Return X times Y, square matrices of one order, in floats."""
+    return [
+        [sum(xr[t] * y[t][j] for t in range(len(y))) for j in range(len(y))]
+        for xr in x
+    ]
+
+
+def mpowe(s: GenieSpirel, m: Machine) -> None:
+    """MPOWE: the matrix whose codeword address is in U (null: U*) to the
+    integer power in R, into U* (LIB67 p.121): the unit matrix for 0,
+    the inverse's power for a negative power, products for a positive
+    one.
+
+    A null matrix is the error line and no operation.  One that is not
+    square: for a power >= 0 its left square is used, with the error
+    line; for a negative power, the error line and no operation.  A
+    negative power of a singular matrix is the error line and no result
+    (a null U*).  A floating power stops the run (p.121: an integer).
+    """
+    if m.a[2] >> 48 != 0:
+        fail(m, f"MPOWE: the power {number(m.a[2])} is not an integer")
+        return
+    power = mant_to_int(m.a[2])
+    value = _matrix(s, m, "MPOWE", m.a[1] & SHORT_MASK or s.accumulator)
+    if value is None:
+        return
+    a = value[1]
+    order = min(len(a), len(a[0]))
+    if len(a) != len(a[0]):
+        _error(m, "MPOWE", "DIMENSIONS")
+        if power < 0:
+            return_via_pf(m)
+            return
+    square = [[float(x) for x in row[:order]] for row in a[:order]]
+    if power < 0:
+        solved = _eliminate(square)
+        if solved is None:
+            _no_result(s, m, "MPOWE")
+            return
+        square = solved[0]
+    values = [
+        [1.0 if j == i else 0.0 for j in range(order)] for i in range(order)
+    ]
+    for _ in range(abs(power)):
+        values = _matrix_product(values, square)
+    words = _float_words(m, "MPOWE", values)
+    if words is not None:
+        write_new_accumulator(s, m, words, shape=Shape.MATRIX, then=_done)
