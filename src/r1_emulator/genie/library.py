@@ -1,8 +1,8 @@
-"""The 1964 GENIE vocabulary: library functions and reserved names.
+"""The GENIE vocabularies: library functions and reserved names.
 
-A leaf module: `parser` and `analyse` both import it.  Library entries are
-keyed by AP1 spelling (`asm.ap2_name` of the source name), since the
-compiler keeps only five characters (1964 p.6).
+A leaf module: `parser`, `analyse` and `rules` import it.  Library entries
+are keyed by AP1 spelling (`asm.ap2_name` of the source name), since the
+compiler keeps only five characters (1964 p.6; 1967 p.7).
 """
 
 from __future__ import annotations
@@ -12,17 +12,25 @@ from enum import Enum
 
 __all__ = [
     "FAST_PARAMETERS_1964",
+    "FAST_PARAMETERS_1967",
     "LIBRARY_1964",
+    "LIBRARY_1967",
     "PRIVATE_REFUSED",
+    "RECOGNISED_1967",
     "VOCABULARY_1964",
+    "VOCABULARY_1967",
     "LibraryFunction",
+    "LibraryFunction1964",
     "Shape",
     "Type",
 ]
 
 
 class Type(Enum):
-    """The type of a 1964 GENIE value (1964 p.10-11)."""
+    """The type of a GENIE value (1964 p.10-11; 1967 p.13).
+
+    1967's COMPLEX is milestone 3 and has no member yet.
+    """
 
     INTEGER = "integer"
     FLOAT = "floating point"
@@ -30,23 +38,26 @@ class Type(Enum):
 
 
 class Shape(Enum):
-    """The shape of a 1964 GENIE value (1964 p.10)."""
+    """The shape of a GENIE value (1964 p.10; 1967 p.13)."""
 
     SCALAR = "scalar"
     VECTOR = "vector"
     MATRIX = "matrix"
+    ARRAY = "array"
+    """1967 only: a non-scalar whose elements are non-scalars (1967 p.13)."""
 
 
 @dataclass(frozen=True)
 class LibraryFunction:
-    """A function known to 1964 GENIE (1964 p.14), at a fixed codeword.
+    """A library function known to GENIE (1964 p.14; LIB67).
 
     Parameters
     ----------
     name
         The AP1 spelling, five characters at most.
     codeword
-        The codeword address in Genie SPIREL (1964 p.54).
+        The codeword address in Genie SPIREL (1964 p.54), or None in 1967
+        GENIE, which links library programs by name (LIB67 p.3, p.20).
     args
         The shape of each argument.
     result
@@ -58,37 +69,46 @@ class LibraryFunction:
     """
 
     name: str
-    codeword: int
+    codeword: int | None
     args: tuple[Shape, ...]
     result: Type | Shape
     explicit_only: bool = False
 
 
-def _entries() -> dict[str, LibraryFunction]:
+@dataclass(frozen=True)
+class LibraryFunction1964(LibraryFunction):
+    """A 1964 library function, always at a fixed codeword (1964 p.54)."""
+
+    codeword: int
+
+
+def _entries() -> dict[str, LibraryFunction1964]:
     s, v, m = Shape.SCALAR, Shape.VECTOR, Shape.MATRIX
     entries = [
-        LibraryFunction(name, 0o200 + k, (s,), Type.FLOAT)
+        LibraryFunction1964(name, 0o200 + k, (s,), Type.FLOAT)
         for k, name in enumerate(
             ["SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT"]
         )
     ]
     entries += [
         # LENGTH and ROW are the same routine (1964 p.14, p.54).
-        LibraryFunction("LENGT", 0o210, (v,), Type.INTEGER),
-        LibraryFunction("ROW", 0o210, (m,), Type.INTEGER),
-        LibraryFunction("COL", 0o211, (m,), Type.INTEGER),
-        LibraryFunction("FIX", 0o217, (s,), Type.INTEGER),
-        LibraryFunction("INV", 0o224, (m,), m),
-        LibraryFunction("TRAN", 0o225, (m,), m),
-        LibraryFunction("EVEN", 0o227, (s,), Type.BOOLEAN),
-        LibraryFunction("VSPAC", 0o213, (v, s), v, explicit_only=True),
-        LibraryFunction("MSPAC", 0o214, (m, s, s), m, explicit_only=True),
-        LibraryFunction("CONTR", 0o230, (s, s, s, s), s, explicit_only=True),
+        LibraryFunction1964("LENGT", 0o210, (v,), Type.INTEGER),
+        LibraryFunction1964("ROW", 0o210, (m,), Type.INTEGER),
+        LibraryFunction1964("COL", 0o211, (m,), Type.INTEGER),
+        LibraryFunction1964("FIX", 0o217, (s,), Type.INTEGER),
+        LibraryFunction1964("INV", 0o224, (m,), m),
+        LibraryFunction1964("TRAN", 0o225, (m,), m),
+        LibraryFunction1964("EVEN", 0o227, (s,), Type.BOOLEAN),
+        LibraryFunction1964("VSPAC", 0o213, (v, s), v, explicit_only=True),
+        LibraryFunction1964("MSPAC", 0o214, (m, s, s), m, explicit_only=True),
+        LibraryFunction1964(
+            "CONTR", 0o230, (s, s, s, s), s, explicit_only=True
+        ),
     ]
     return {e.name: e for e in entries}
 
 
-LIBRARY_1964: dict[str, LibraryFunction] = _entries()
+LIBRARY_1964: dict[str, LibraryFunction1964] = _entries()
 """The functions on 1964 p.14, keyed by AP1 spelling."""
 
 VOCABULARY_1964 = frozenset(
@@ -178,3 +198,130 @@ It is the register used as itself, not a private name, so p.7 does not
 refuse it.  T7 is never usable (p.47, p.102); B1 and B2 are the
 compiler's (p.34).  A register among two or more parameters is refused
 by p.7."""
+
+
+def _entries_1967() -> dict[str, LibraryFunction]:
+    s, v, m = Shape.SCALAR, Shape.VECTOR, Shape.MATRIX
+    entries = [
+        LibraryFunction(name, None, (s,), Type.FLOAT)
+        for name in [
+            *("SIN", "COS", "SQR", "EXP", "LOG", "LOG10", "TAN", "COT"),
+            *("ASIN", "ATAN", "SINH", "COSH", "TANH", "ASINH", "ACOSH"),
+            *("ATANH", "GAMMA", "LGAMM"),
+        ]
+    ]
+    entries += [
+        LibraryFunction("FIX", None, (s,), Type.INTEGER),
+        LibraryFunction("FLOAT", None, (s,), Type.FLOAT),
+        LibraryFunction("EVEN", None, (s,), Type.BOOLEAN),
+        LibraryFunction("ODD", None, (s,), Type.BOOLEAN),
+        LibraryFunction("LENGT", None, (v,), Type.INTEGER),
+        LibraryFunction("ROW", None, (m,), Type.INTEGER),
+        LibraryFunction("COL", None, (m,), Type.INTEGER),
+        LibraryFunction("TRAN", None, (m,), m),
+        LibraryFunction("INV", None, (m,), m),
+        LibraryFunction("DET", None, (m,), Type.FLOAT),
+        LibraryFunction("SOLN", None, (m, v), v),
+        LibraryFunction("VSPAC", None, (v, s), v, explicit_only=True),
+        LibraryFunction("MSPAC", None, (m, s, s), m, explicit_only=True),
+        # SCRIBE and PRESCRIBE take any number of arguments, the last a
+        # FORMAT (1967 p.41, p.46); their args are left empty here.
+        LibraryFunction("SCRIB", None, (), s, explicit_only=True),
+        LibraryFunction("PRESC", None, (), s, explicit_only=True),
+        # CONTROL is in the 1967 vocabulary (p.8) but not described;
+        # 1964's arguments (1964 p.14) are kept.
+        LibraryFunction("CONTR", None, (s, s, s, s), s, explicit_only=True),
+    ]
+    return {e.name: e for e in entries}
+
+
+LIBRARY_1967: dict[str, LibraryFunction] = _entries_1967()
+"""The 1967 library functions this milestone implements, keyed by AP1
+spelling.  Each is called by name (``codeword`` None)."""
+
+VOCABULARY_1967 = frozenset(
+    [
+        # Transcribed from the image of 1967 p.8 (July 1968), column by
+        # column.  ACCEPT, CATAKE and DPUNCH are printed with six letters;
+        # the compiler keeps five (p.7), so they are ACCEP, CATAK and
+        # DPUNC here.  FLEX is as printed (LIB67's routine is FLEXP).
+        *("ACOSH", "ACCEP", "ARRAY", "ASIN", "ASINH", "ATAKE", "ATAN"),
+        *("ATANH", "B1", "B2", "B3", "B4", "B5", "BCD", "BOOLE", "CADD"),
+        *("CARTN", "CACSH", "CALL", "CASN", "CASNH", "CATAK", "CATN"),
+        *("CATNH", "CC", "CCEXP", "CCOL", "CCONT", "CCOS", "CCOT"),
+        *("CCSH", "CDET", "CDIV", "CEXP", "CFEXP", "CHISQ", "CINV"),
+        *("CLENG", "CLOG", "CMADD", "CMCON", "CMCPY", "CMMPY", "CMPY"),
+        *("CMSPA", "CMSUB", "CMTAK", "COL", "COMPL", "CONJ", "CONTR"),
+        *("CONVL", "COS", "COSH", "COT", "CRCOR", "CROW", "CSIN"),
+        *("CSMDV", "CSMMP"),
+        *("CSOLN", "CSNH", "CSQR", "CSUB", "CTAN", "CTNH", "CTRAN"),
+        *("CVSPA", "CXEXP", "DATA", "DEFIN", "DET", "DIAG", "DISPL"),
+        *("DPUNC", "END", "EOV", "ERASE", "EVEN", "EXECU", "EXP"),
+        *("FALSE", "FFT", "FFTC", "FIX", "FLEX", "FLOAT", "FOR", "FORMA"),
+        "FTRAN",
+        *("FUNCT", "FXEXP", "GAMMA", "GO", "IM", "INFER", "INPUT"),
+        *("INTEG", "INV", "ITIME", "ITRAN", "LEAVE", "LENGT", "LET"),
+        *("LGAMM", "LINCT", "LOG", "LOG10", "MADD", "MATRI", "MAX"),
+        *("MCART", "MCMPL", "MCONJ", "MCOPY", "MEAN", "MFLT", "MIM"),
+        *("MIN", "MINDE"),
+        *("MINSE", "MITIM", "MMPY", "MOD", "MODUL", "MPATC", "MPOLA"),
+        *("MPOWE", "MRE", "MSPAC", "MSUB", "MTAKE", "NEO", "NUMBE"),
+        *("ODD", "ORTHO", "OUTPU", "PAGCT", "PAGE", "PLOT", "POLAR"),
+        *("PRESC", "PRINT", "PUNCH", "QCONF", "RANDM", "RE", "READ"),
+        *("REAL", "REM"),
+        *("REPEA", "RESUL", "ROW", "RTRAN", "SCALA", "SCRIB", "SET"),
+        *("SIN", "SINH", "SL", "SMDIV", "SMMPY", "SOLN", "SQR", "STNDV"),
+        *("T4", "T5", "T6", "T7", "TAN", "TANH", "TITLE", "TRAN", "TRUE"),
+        *("TTAKE", "VECTO", "VREV", "VSPAC", "Z"),
+    ]
+)
+"""The names on 1967 p.8, which "may not be used by the coder as private
+names", in their retained (five-character) spelling.  B6, I, PF, R, S, U
+and X "may be used as private symbols in Genie language" (p.8), and IL is
+not a 1967 name (planner's call 42)."""
+
+_COMPLEX_1967 = frozenset(
+    [
+        # Complex scalar routines (LIB67 p.3-3.1) and complex matrix
+        # routines (LIB67 p.6-7), as p.8 spells them, and the complex
+        # forms p.8 lists that LIB67's index does not.
+        *("RE", "IM", "CARTN", "POLAR", "MOD", "CONJ", "ITIME", "CSQR"),
+        *("CEXP", "CLOG", "CSIN", "CCOS", "CTAN", "CCOT", "CASN", "CATN"),
+        *("CSNH", "CCSH", "CTNH", "CASNH", "CACSH", "CATNH", "MCMPL"),
+        *("CMCON", "ITRAN", "CMCPY", "CMADD", "CMSUB", "CMMPY", "CINV"),
+        *("CTRAN", "CDET", "CSOLN", "CSMMP", "CSMDV", "MRE", "MIM"),
+        *("MCART", "MPOLA", "MCONJ", "MITIM", "CADD", "CDIV", "CMPY"),
+        *("CSUB", "CFEXP", "CXEXP", "CCEXP", "CCOL", "CROW", "CLENG"),
+        *("CMSPA", "CMTAK", "CATAK", "CCONT", "CVSPA", "FFTC"),
+    ]
+)
+
+# Names on p.8 that are not library routines: the language's words, its
+# registers, and the library constants LINCT and PAGCT (LIB67 p.16),
+# which are scalars, not routines (planner's call 29).
+_NOT_ROUTINES_1967 = frozenset(
+    [
+        *("ACCEP", "ARRAY", "B1", "B2", "B3", "B4", "B5", "BCD", "BOOLE"),
+        *("CC", "COMPL", "DATA", "DEFIN", "DISPL", "DPUNC", "END", "EOV"),
+        *("ERASE", "EXECU", "FALSE", "FOR", "FORMA", "FUNCT", "GO"),
+        *("INFER", "INPUT", "INTEG", "LEAVE", "LET", "LINCT", "MATRI"),
+        *("NEO", "NUMBE", "OUTPU", "PAGCT", "PAGE", "PRINT", "PUNCH"),
+        *("READ", "REAL", "REM", "REPEA", "RESUL", "SCALA", "SET", "SL"),
+        *("T4", "T5", "T6", "T7", "TITLE", "TRUE", "VECTO", "Z"),
+    ]
+)
+
+RECOGNISED_1967: dict[str, int | None] = {
+    name: 3 if name in _COMPLEX_1967 else None
+    for name in sorted(
+        VOCABULARY_1967 - _NOT_ROUTINES_1967 - set(LIBRARY_1967)
+    )
+}
+"""The other library routines of 1967 p.8, which analysis refuses with
+``not implemented yet: NAME`` (planner's call 59): each maps to the
+milestone that implements it, 3 for the complex ones, or None."""
+
+FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
+"""The registers a 1967 program's single "fast" parameter may be
+(planner's call 41): 1964's, and Z, which EXAMPLE3(Z) uses (1967 p.68,
+p.70 word 1)."""

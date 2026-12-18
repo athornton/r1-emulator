@@ -1,0 +1,57 @@
+    DEFINE
+    MATRIX XDATA, SIGMA
+    VECTOR YDATA, COEFS, YCALC, RESID, WGHTS
+PFIT(XDATA, YDATA, WGHTS, COEFS, YCALC, RESID, SQSUM, SIGMA).=SEQ
+    INTEGER n, m, h, j, i
+    n = LENGTH(YDATA)
+    m = LENGTH(COEFS)
+    h = ROW (XDATA)
+    j = m - h
+    CC = #WATE if j = 0
+    Z   BAU     XDATA, U->B1
+        LRS     27
+        CLA     #+1150
+        LRS     12
+        CLA     j, U->B2
+        LRS     15, R->T7
+        TSR     *+126
+        SPF     *END+1
+        CLA     B1, U->B4
+        CRL     15, R->B3
+    -B2 ADD     #27+B4+1, U->B3
+    B3  BNA     B4+1, U->R
+        CRL     15
+        LRL     12
+        CLA     #+0120
+        LRS     12
+    R   CRR     15, U->T6
+LOOP B3 RPA     T6, B2-1
+    T6  TSR     *+126, U->T7
+        SPF     *END+1
+    B2  IF(NZE)TRA #LOOP, B3+1
+    FOR j = 1, 1, n
+    FOR i = h+1, 1, m
+    XDATA_(i,j) = XDATA_(i-1,j) * XDATA_(h,j)
+    REPEAT
+    REPEAT
+WATE EXECUTE VSPACE(RESID, n)
+    SIGMA = TRAN(XDATA)
+    FOR i = 1, 1, n
+    RESID_i = WGHTS_i * YDATA_i
+    FOR j = 1, 1, m
+    SIGMA_(i,j) = SIGMA_(i,j) * WGHTS_i
+    REPEAT
+    REPEAT
+WORK COEFS = XDATA * RESID
+    SIGMA = XDATA * SIGMA
+    COEFS = SOLN(SIGMA, COEFS)
+    YCALC = TRAN(XDATA) * COEFS
+    RESID = YDATA - YCALC
+SUMM SQSUM = 0.0
+    FOR i = 1, 1, n
+    SQSUM = SQSUM + WGHTS_i + RESID_i^2
+    REPEAT
+    SIGMA = SIGMA^(-1) * (SQSUM/(n-m))
+END
+    DEFINE
+LEAVE

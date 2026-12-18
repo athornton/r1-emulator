@@ -65,7 +65,7 @@ from typing import Any, cast
 from .. import asm, isa
 from ..spirel import GENIE_ACCUMULATOR
 from ..word import WORD_MASK, float_word, int_to_word
-from .dialect import NOT_YET_1967, Dialect, GenieError
+from .dialect import NOT_YET_1967, Dialect, GenieError, not_yet
 from .library import (
     FAST_PARAMETERS_1964,
     LIBRARY_1964,
@@ -79,6 +79,7 @@ from .nodes import (
     And,
     Ap2,
     ArithOp,
+    ArrayRef,
     Assign,
     BinOp,
     Call,
@@ -237,6 +238,8 @@ def _names(e: Expr | Pred, key: Callable[[str], str] = _key) -> set[str]:
             return {key(n)}
         case Sub(base=b, indices=ix):
             return {key(b)}.union(*(_names(i, key) for i in ix))
+        case ArrayRef(inner=inner, indices=ix):
+            return _names(inner, key).union(*(_names(i, key) for i in ix))
         case Call(args=args):
             return set().union(*(_names(a, key) for a in args))
         case Neg(e=x) | Abs(e=x) | Not(e=x):
@@ -318,10 +321,12 @@ def temporaries(expr: Expr) -> int:
             return max((temporaries(i) for i in ix), default=0)
         case Neg(e=x) | Abs(e=x) | Not(e=x):
             return temporaries(x)
-        case BinOp(left=lhs, right=rhs):
+        case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
             return _pair(temporaries(lhs), temporaries(rhs))
         case Power(base=b, exponent=x):
             return _pair(temporaries(b), temporaries(x))
+        case ArrayRef(inner=inner, indices=ix):
+            return max(temporaries(i) for i in (inner, *ix))
         case Call():
             return _CALL_TEMPORARIES
 
@@ -430,7 +435,7 @@ def _chain(e: Expr, ops: str) -> list[BinOp]:
     return out
 
 
-def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:
+def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:  # noqa: C901 (one case a node)
     match expr:
         case BinOp():
             return _string(expr, keep)
@@ -446,6 +451,11 @@ def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:
             return Sub(b, tuple(_walk(i, keep) for i in ix))
         case Call(name=n, args=args):
             return Call(n, tuple(_walk(a, keep) for a in args))
+        case Rel(op=op, left=lhs, right=rhs):
+            return Rel(op, _walk(lhs, keep), _walk(rhs, keep))
+        case ArrayRef(inner=inner, indices=ix):
+            sub = Sub(inner.base, tuple(_walk(i, keep) for i in inner.indices))
+            return ArrayRef(sub, tuple(_walk(i, keep) for i in ix))
         case Num() | Name() | Address():
             return expr
 
@@ -1189,7 +1199,7 @@ class _ProgramAnalyser:
             raise self.error(line, f"{rule} applies to scalars only")
         return type_
 
-    def expr(self, e: Expr, line: int) -> tuple[Type, Shape]:
+    def expr(self, e: Expr, line: int) -> tuple[Type, Shape]:  # noqa: C901
         """Return the type and shape of E (1964 p.20-23)."""
         match e:
             case Num():
@@ -1217,6 +1227,8 @@ class _ProgramAnalyser:
                 return sym.type, Shape.SCALAR
             case Call():
                 return self.call(e, line, explicit=False)
+            case Rel() | ArrayRef():  # pragma: no cover - 1967 GENIE only
+                raise not_yet(line, f"{type(e).__name__} as a value")
 
     def unary(self, e: Neg | Abs | Not, line: int) -> Type:
         """Return the type of an inflected operand (1964 p.22-23)."""

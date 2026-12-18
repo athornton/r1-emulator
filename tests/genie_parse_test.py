@@ -487,9 +487,13 @@ LEAVE
         parse("A=1\n", G64)
 
 
-def test_1967_dialect_is_not_implemented_yet() -> None:
-    with pytest.raises(GenieError, match="not implemented yet"):
-        parse(source("1964-poly.genie"), Dialect.GENIE_1967)
+def test_1967_dialect_parses() -> None:
+    text = wrap("GO TO L", ">L I = 1", define=("REAL X",))
+    (dset,) = parse(text, Dialect.GENIE_1967)
+    assert dset.declarations == (Declare(("REAL",), ("X",), line=2),)
+    jump, assign = dset.programs[0].body
+    assert jump == Jump((("L", None),), line=4)
+    assert assign == Assign((Equation(a("I"), Num(1)),), line=5, label="L")
 
 
 @pytest.mark.parametrize(

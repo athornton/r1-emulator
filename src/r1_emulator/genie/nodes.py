@@ -10,12 +10,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .library import Shape, Type
+
 __all__ = [
     "Abs",
     "Address",
     "And",
     "Ap2",
     "ArithOp",
+    "ArrayRef",
     "Assign",
     "Bcd",
     "BinOp",
@@ -24,12 +27,15 @@ __all__ = [
     "Declare",
     "DefinitionSet",
     "Equation",
+    "Erase",
     "Execute",
     "Expr",
     "Flag",
     "FlagName",
     "For",
+    "Format",
     "FunctionDef",
+    "Infer",
     "Io",
     "IoVerb",
     "Jump",
@@ -42,22 +48,38 @@ __all__ = [
     "NumKind",
     "Numbers",
     "Or",
+    "Page",
     "Power",
     "Pred",
     "Program",
+    "ProgramKind",
     "Rel",
     "RelOp",
     "Rem",
     "Repeat",
+    "SetLights",
     "Stmt",
     "Sub",
+    "Title",
 ]
 
 NumKind = Literal["int", "float", "octal"]
 ArithOp = Literal["+", "-", "*", "/"]
 RelOp = Literal["=", "/=", "<", "!<", "<=", "!<="]
 FlagName = Literal["EOV", "NEO"]
-IoVerb = Literal["DATA", "PRINT", "PUNCH", "READ"]
+IoVerb = Literal[
+    "DATA",
+    "PRINT",
+    "PUNCH",
+    "READ",
+    # 1967 only (1967 p.38-43).
+    "DPUNCH",
+    "INPUT",
+    "OUTPUT",
+    "ACCEPT",
+    "DISPLAY",
+]
+ProgramKind = Literal["SEQ", "RSEQ", "ORG"]
 
 # ------------------------------------------------------------ expressions
 
@@ -86,7 +108,9 @@ class Address:
 
 @dataclass(frozen=True)
 class Neg:
-    """Unary minus, which binds before ``^`` in 1964 (p.22)."""
+    """Unary minus, which binds before ``^`` in 1964 (p.22), after it in
+    1967 (1967 p.27 rule 14).
+    """
 
     e: Expr
 
@@ -138,18 +162,43 @@ class Call:
     args: tuple[Expr, ...]
 
 
-Expr = Num | Name | Address | Neg | Abs | Not | BinOp | Power | Sub | Call
+@dataclass(frozen=True)
+class ArrayRef:
+    """``(A_J)_K``: an element of an element of an ARRAY (1967 p.26 rule
+    12).  INNER selects the non-scalar; INDICES subscript it.
+    """
 
-# ------------------------------------------------------------ predicates
+    inner: Sub
+    indices: tuple[Expr, ...]
 
 
 @dataclass(frozen=True)
 class Rel:
-    """An arithmetic predicate ``L r R`` (1964 p.25)."""
+    """``L r R``: an arithmetic predicate (1964 p.25), and in 1967 also a
+    value, TRUE or FALSE (1967 p.26 rule 13).
+    """
 
     op: RelOp
     left: Expr
     right: Expr
+
+
+Expr = (
+    Num
+    | Name
+    | Address
+    | Neg
+    | Abs
+    | Not
+    | BinOp
+    | Power
+    | Sub
+    | Call
+    | ArrayRef
+    | Rel
+)
+
+# ------------------------------------------------------------ predicates
 
 
 @dataclass(frozen=True)
@@ -306,6 +355,53 @@ class Ap2(_Statement):
     text: str
 
 
+@dataclass(frozen=True)
+class Infer(_Statement):
+    """``INFER`` a type, a shape, or both (1967 p.14); None where not
+    given.
+    """
+
+    type: Type | None
+    shape: Shape | None
+
+
+@dataclass(frozen=True)
+class Erase(_Statement):
+    """``ERASE A,B,C``: free non-scalars (1967 p.35-36)."""
+
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Title(_Statement):
+    """``TITLE text``: print one line (1967 p.42)."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Page(_Statement):
+    """``PAGE k,...``: printer spacing (1967 p.42); empty for a new page."""
+
+    numbers: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class SetLights(_Statement):
+    """``SET not SL^5, SL^9``: (k, on) for each light, in order (1967
+    p.44).
+    """
+
+    items: tuple[tuple[int, bool], ...]
+
+
+@dataclass(frozen=True)
+class Format(_Statement):
+    """A FORMAT's text, verbatim (1967 p.41; planner's call 34)."""
+
+    text: str
+
+
 Stmt = (
     Declare
     | Let
@@ -320,6 +416,12 @@ Stmt = (
     | Bcd
     | Numbers
     | Ap2
+    | Infer
+    | Erase
+    | Title
+    | Page
+    | SetLights
+    | Format
 )
 
 # ------------------------------------------------------------ sets
@@ -327,12 +429,15 @@ Stmt = (
 
 @dataclass(frozen=True)
 class Program:
-    """``NAME(params).=SEQ`` ... ``END``."""
+    """``NAME(params).=SEQ`` ... ``END``; 1967 also has ``.=RSEQ`` and
+    ``.=ORG`` (1967 p.6, p.49).
+    """
 
     name: str
     params: tuple[str, ...]
     body: tuple[Stmt, ...]
     line: int
+    kind: ProgramKind = "SEQ"
 
 
 @dataclass(frozen=True)
@@ -348,10 +453,15 @@ class FunctionDef:
 
 @dataclass(frozen=True)
 class DefinitionSet:
-    """``DEFINE`` ... ``DEFINE``: what is declared before the programs."""
+    """``DEFINE`` ... ``DEFINE``: what is declared before the programs.
+
+    ``infers`` are the 1967 INFER declarations outside programs, in
+    source order (1967 p.14).
+    """
 
     declarations: tuple[Declare, ...]
     lets: tuple[Let, ...]
     functions: tuple[FunctionDef, ...]
     programs: tuple[Program, ...]
     line: int
+    infers: tuple[Infer, ...] = ()

@@ -26,6 +26,7 @@ from .nodes import (
     Address,
     And,
     Ap2,
+    ArrayRef,
     Assign,
     Bcd,
     BinOp,
@@ -281,14 +282,16 @@ class Generator(Emitter):
             case Abs(e=x):
                 inner = self.operand(x, want)
                 return None if inner is None else absolute(inner)
-            case Not() | BinOp() | Power() | Sub() | Call():
+            case (
+                Not() | BinOp() | Power() | Sub() | Call() | Rel() | ArrayRef()
+            ):
                 return None
 
     def scalar(self, sym: Symbol) -> None:
         if sym.shape is not Shape.SCALAR:
             self.not_yet("vector and matrix operations")
 
-    def type_of(self, e: Expr) -> Type:
+    def type_of(self, e: Expr) -> Type:  # noqa: C901 (one case a node)
         """Return the type of E (1964 p.20-22, p.84)."""
         match e:
             case Num(kind="octal"):
@@ -310,6 +313,10 @@ class Generator(Emitter):
                 return Type.FLOAT if Type.FLOAT in types else Type.INTEGER
             case Call(name=n):
                 return self.result_type(n)
+            case Rel():
+                return Type.BOOLEAN
+            case ArrayRef(inner=inner):
+                return self.symbol(inner.base).type
 
     def result_type(self, name: str) -> Type:
         """Return the type of a call's result (a non-scalar's is FLOAT)."""
@@ -379,7 +386,9 @@ class Generator(Emitter):
                 self.call(Call(n, ()))
             case Sub():
                 self.load(self.element(e, store=False), top=False)
-            case Num() | Address() | Not():  # pragma: no cover
+            case (
+                Num() | Address() | Not() | Rel() | ArrayRef()
+            ):  # pragma: no cover
                 self.not_yet(type(e).__name__)
 
     def floated(self, e: Expr) -> None:
@@ -1266,6 +1275,10 @@ def _calls(e: Expr) -> list[str]:
             return _calls(b) + _calls(x)
         case Sub(indices=ix):
             return [c for i in ix for c in _calls(i)]
+        case Rel(left=lhs, right=rhs):
+            return _calls(lhs) + _calls(rhs)
+        case ArrayRef(inner=inner, indices=ix):
+            return _calls(inner) + [c for i in ix for c in _calls(i)]
         case Num() | Name() | Address():
             return []
 
@@ -1277,6 +1290,8 @@ def _names(e: Pred) -> list[str]:
             return [n]
         case Sub(indices=ix):
             return [n for i in ix for n in _names(i)]
+        case ArrayRef(inner=inner, indices=ix):
+            return _names(inner) + [n for i in ix for n in _names(i)]
         case Call(args=args):
             return [n for a in args for n in _names(a)]
         case Neg(e=x) | Abs(e=x) | Not(e=x):
