@@ -6,6 +6,14 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.4.0'></a>
+## 0.4.0 (2026-12-17)
+
+### New features
+
+- `r1 genie` compiles 1964 GENIE (the January 1964 *Notes on the Genie compiler*) into AP1 and octal with `--era 1963`, and `--run` runs the programs under a 1964 Genie SPIREL stand-in, with DATA from the emulated paper tape reader and PRINT on the line printer. The manuals' examples POLY, SUBR, REMND and NEWTN run as written. 1967 GENIE is not yet implemented.
+- `r1 asm --ap2` (or a `.ap2` file) assembles AP2, the assembly language used inside GENIE programs.
+
 <a id='changelog-0.3.0'></a>
 ## 0.3.0 (2026-12-15)
 
