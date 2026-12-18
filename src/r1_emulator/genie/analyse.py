@@ -1609,13 +1609,23 @@ class _ProgramAnalyser:
             f"({self.cite('20-21', '23-24')})",
         )
 
+    def is_declared(self, key: str) -> bool:
+        """Say whether KEY is declared: an external, a declaration in the
+        program, or a parameter.  An internal only assigned is not.
+        """
+        return (
+            key in self.sa.externals
+            or key in self.declared_order
+            or any(p.name == key for p in self.params)
+        )
+
     def power(self, e: Power, line: int) -> tuple[Type, Shape]:
         """``A^B`` (1964 p.21-22 rules 6-7; 1967 p.25-26 rules 8-10)."""
         if (
             self.is_1967
             and isinstance(e.base, Name)
             and self.name_key(e.base.name) == "IL"
-            and "IL" not in self.symbols
+            and not self.is_declared("IL")
         ):
             raise refused_1964(line, "IL^k")  # planner's call 56
         rule = f"exponentiation ({self.cite('21', '25')})"

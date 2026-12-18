@@ -241,6 +241,17 @@ def test_il_is_1964_genie() -> None:
     # Declared, IL is a private Boolean name.
     p = info(wrap("BOOLEAN IL", "T = IL^3"))
     assert p.symbols["T"].type is Type.BOOLEAN
+    # Only assigned, IL is still undeclared: 1964 read IL^3 as a bit of
+    # the IL register, so this is refused too (planner's call 56).
+    with pytest.raises(GenieError) as err:
+        infos(wrap("IL = 5", "K = IL^3"))
+    assert err.value.message == "IL^k is 1964 GENIE"
+    # Declared INTEGER, IL^3 is an integer power.
+    p = info(wrap("INTEGER IL", "IL = 5", "K = IL^3"))
+    assert p.symbols["K"].type is Type.INTEGER
+    # Declared outside the program, or a parameter, IL is declared too.
+    infos(wrap("K = IL^3", define=("INTEGER IL",), params="IL"))
+    infos(wrap("K = IL^3", params="IL, D"))
 
 
 def test_relation_errors() -> None:
