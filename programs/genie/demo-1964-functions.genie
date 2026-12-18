@@ -1,0 +1,30 @@
+    DEFINE
+    FUNCTIONS f,HALF,TWICE
+    f(x,y)=3ax+a^2y, a=2+x
+HALF(Y).=SEQ
+    RESULT = Y/2.0
+END
+TWICE(OUT,IN).=SEQ
+    OUT = 2IN
+END
+FUNCS(DUMMY).=SEQ
+    INTEGER K
+    BOOLEAN t
+    LET PI=3.14159, K=3, MASK=+777, t=TRUE
+    LET ALPHA=BETA
+    LET COUNT=B5
+    m = 1.0, n = 2.0
+    k = 2.0
+    h = k f(m,n)
+    BETA = HALF(PI)
+    EXECUTE TWICE(W, ALPHA)
+    COUNT = K + 4
+    J = COUNT
+    L = MASK
+    M = 1 if t, 0
+    EXECUTE TWICE(V, 1.5) if K < 2, TWICE(V, 2.5)
+    EXECUTE TWICE(UU, x), x = 2a/b, a = 3.0, b = 4.0
+    PRINT h,BETA,W,J,L,M,V,UU
+END
+    DEFINE
+LEAVE

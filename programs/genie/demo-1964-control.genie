@@ -24,6 +24,7 @@ NEXT REPEAT
     CC = #SKIP if SUM /= 9
     P = 1.0
 SKIP Q = 2.0
+    PRINT y,a,b,c,K,SUM,T,N,P,Q
 END
     DEFINE
 LEAVE

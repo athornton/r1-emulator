@@ -1,0 +1,17 @@
+    DEFINE
+ARITH(DUMMY).=SEQ
+    INTEGERS M,J,K,N
+    M = 8, J = 2
+    K = M^J + M/J - 3
+    N = 2^(-1) + 2 * 3
+    A = -2.0^2
+    B = -(2.0^2)
+    C = M/2.0 + 3*2
+    D = 1.5*2 - .5
+    E = 2.0^0.5
+    F = |3 - 10|
+    G = 2^3.0
+    PRINT K,N,A,B,C,D,E,F,G
+END
+    DEFINE
+LEAVE

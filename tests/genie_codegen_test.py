@@ -16,6 +16,7 @@ from r1_emulator.genie.compiler import compile_source, split_ap1
 from r1_emulator.genie.dialect import NOT_YET_1967
 from r1_emulator.genie.objfile import CompiledProgram, dumps, loads
 from r1_emulator.genie.parser import parse
+from r1_emulator.genie.runtime64 import install
 from r1_emulator.spirel import GenieSpirel1964
 from r1_emulator.word import float_word, int_to_word
 
@@ -383,6 +384,7 @@ def test_booleans_and_lights_run() -> None:
 def test_control_program_runs() -> None:
     cs = compile64((PROGRAMS / "demo-1964-control.genie").read_text())
     s = GenieSpirel1964()
+    install(s)  # the demo ends with a PRINT (*212)
     load_all(s, cs)
     halt = s.execute("CTRL", [0])
     assert halt is Halt.HTR, s.machine.halt_detail

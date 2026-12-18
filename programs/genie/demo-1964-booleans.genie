@@ -1,0 +1,25 @@
+    DEFINE
+BOOLS(DUMMY).=SEQ
+    BOOLEANS P,Q,R1,R2,R3,R4,R5
+    INTEGERS K1,K2,K3,K4,K5,K6,K7,K8,K9
+    P = TRUE, Q = FALSE
+    R1 = P+Q
+    R2 = P*Q
+    R3 = P-Q
+    R4 = P/Q
+    R5 = not P
+    K1 = 1 if R1, 0
+    K2 = 1 if R2, 0
+    K3 = 1 if R3, 0
+    K4 = 1 if R4, 0
+    K5 = 1 if R5, 0
+        SLN     +00004
+    K6 = 1 if SL^13, 0
+        ILN     +40000
+    K7 = 1 if IL^1, 0
+    K8 = 1 if SL^12 or P and not Q, 0
+    K9 = 1 if NEO, 0
+    PRINT K1,K2,K3,K4,K5,K6,K7,K8,K9
+END
+    DEFINE
+LEAVE
