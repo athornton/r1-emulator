@@ -32,7 +32,7 @@ from __future__ import annotations
 import functools
 import math
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from ..asm import printer_char
@@ -48,7 +48,7 @@ from ..devices import (
     FLEX_UPPER_CASE,
     octal_word_frames,
 )
-from ..spirel import GENIE_ACCUMULATOR, STEX_PROGRAM, codeword
+from ..spirel import GENIE_ACCUMULATOR, codeword
 from ..word import (
     SHORT_MASK,
     WORD_MASK,
@@ -88,7 +88,6 @@ _HALF = (1 << 27) - 1
 _NO_TAG = 4  # the tag triad of a word with no tag (SP64 p.31)
 _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 _SL14 = light(14)
-_STEX = 0o135  # STEX's codeword once activated (SP64 p.40)
 _DATA, _PRINT, _PUNCH, _READ = 1, 2, 3, 4  # (B1) for *212, 1964 p.54
 # (B1) = 5 is DATA of matrices: our choice, since a parameter word has no
 # room for a shape (planner's call 8); code generation knows the shape.
@@ -641,32 +640,6 @@ def _data_array(
 # ---------------------------------------------------------- non-scalars
 
 
-@dataclass
-class _Return:
-    """What `call_stex` keeps of a stand-in while STEX runs."""
-
-    pf: int
-    b1: int
-    b2: int
-    u: int
-    r: int
-    t7: int
-    then: Callable[[Machine, int], None]
-
-
-@dataclass
-class _Trampoline:
-    """The word STEX returns to, and the stand-ins waiting for it."""
-
-    address: int
-    pending: list[_Return] = field(default_factory=list)
-
-
-_TRAMPOLINES: weakref.WeakKeyDictionary[GenieSpirel1964, _Trampoline] = (
-    weakref.WeakKeyDictionary()
-)
-
-
 def call_stex(
     s: GenieSpirel1964,
     m: Machine,
@@ -676,42 +649,11 @@ def call_stex(
 ) -> None:
     """Run the transcribed STEX (*135) from a stand-in, then THEN.
 
-    STEX frees the block of the codeword at CODEWORD_ADDRESS if it is not
-    null, and takes a block of LENGTH words and a header unless LENGTH
-    is 0 (``programs/spirel-154-stex.md``).  The stand-in's PF, B1, B2,
-    U, R and T7 are kept here; B1 and B2 are set for STEX and PF to the
-    trampoline, which `install` made.  When STEX returns there, they are
-    restored, CC is set to return through PF, and ``then(m, b1)`` is
-    called with STEX's B1: the first word of the new block, or 0 if
-    there was no room.  THEN sets the codeword, and finishes the
-    stand-in or calls `call_stex` again.
+    `GenieSpirel.call_stex` does it; M is S's machine.  The trampoline it
+    returns through is made by `install`.
     """
-    trampoline = _TRAMPOLINES[s]
-    stex = s.block(STEX_PROGRAM)[0]
-    if s.block(_STEX)[0] != stex:
-        fail(m, "vectors and matrices need STEX activated (1964 p.57, p.82)")
-        return
-    trampoline.pending.append(
-        _Return(m.b[7], m.b[1], m.b[2], m.a[1], m.r, m.a[7], then)
-    )
-    m.b[1] = codeword_address & SHORT_MASK
-    m.b[2] = length & SHORT_MASK
-    m.b[7] = trampoline.address
-    m.b[0] = stex
-
-
-def _trampoline(s: GenieSpirel1964, m: Machine) -> None:
-    """Where STEX returns to a stand-in: see `call_stex`."""
-    pending = _TRAMPOLINES[s].pending
-    if not pending:
-        fail(m, "STEX returned to the trampoline with no stand-in waiting")
-        return
-    back = pending.pop()
-    first = m.b[1]
-    m.b[7], m.b[1], m.b[2] = back.pf, back.b1, back.b2
-    m.a[1], m.r, m.a[7] = back.u, back.r, back.t7
-    m.b[0] = back.pf
-    back.then(m, first)
+    del m
+    s.call_stex(codeword_address, length, then)
 
 
 def _create(
@@ -1018,9 +960,4 @@ def install(s: GenieSpirel1964) -> None:
         s.stand_ins_named[f"*{number:o}"] = (
             f"{stand_in.name} ({stand_in.source})"
         )
-    address = s.take(1)
-    s.machine.native[address] = functools.partial(_trampoline, s)
-    _TRAMPOLINES[s] = _Trampoline(address)
-    s.stand_ins_named["trampoline"] = (
-        "where STEX returns to a stand-in that called it (runtime64)"
-    )
+    s.make_trampoline()

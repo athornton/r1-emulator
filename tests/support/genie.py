@@ -12,7 +12,7 @@ from r1_emulator.genie.compiler import CompiledSet, compile_source
 
 if TYPE_CHECKING:
     from r1_emulator.genie.objfile import CompiledProgram
-    from r1_emulator.spirel import GenieSpirel1964
+    from r1_emulator.spirel import GenieSpirel, GenieSpirel1964
 
 __all__ = [
     "assert_printout",
@@ -55,7 +55,7 @@ def load_all(s: GenieSpirel1964, cs: CompiledSet) -> None:
 
 
 def value_of(
-    s: GenieSpirel1964, cs: CompiledSet, program_name: str, name: str
+    s: GenieSpirel, cs: CompiledSet, program_name: str, name: str
 ) -> int:
     """Return the word at an internal scalar's label in a loaded program.
 
@@ -66,8 +66,7 @@ def value_of(
     relative = assemble(p.ap1).symbols[key[:6]].value
     address = p.fixed if p.fixed is not None else s.lookup(p.name)
     assert address is not None, f"{p.name} is not loaded"
-    first = s.block(address)[0]
-    return s.machine.mem[first + relative - 1]
+    return s.machine.mem[s.word_one(address) + relative - 1]
 
 
 def assert_printout(
