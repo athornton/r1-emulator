@@ -1,4 +1,4 @@
-# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17 after Task 9
+# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17 after Task 10
 
 Work is paused partway through the plan, pending a move to another machine.
 This directory holds the execution state, which normally lives in the
@@ -32,7 +32,7 @@ documentation.
 | 7 | Scalar runtime stand-ins, scalar I/O, run tape | done, reviewed (3ffeb98..f514985) |
 | 8 | Non-scalars for SUBR and NEWTN, SUBR listing and shape test | done, reviewed (7fb1415..b34d8a9) |
 | 9 | 1964 demo programs | done, reviewed (af0f8bc..e3913a8) |
-| 10 | CLI and docs | not started |
+| 10 | CLI and docs | done, reviewed (fed7524..c980832) |
 
 ### Task 5 (finished 2026-12-17)
 
@@ -88,6 +88,14 @@ io-read) with `.expected.txt` files, `demos-1964.md` and
 `tests/genie_demo_test.py`. They exposed no compiler faults. Approved
 with no fix round. Full suite: 1230 passed, 2 xfailed.
 
+### Task 10 (finished 2026-12-17)
+
+b3d3d0c: `r1 genie` in cli.py, `docs/genie.md`, the user-guide section,
+the changelog fragment and two more sources in fetch_sources.sh.
+c980832 (review fix): §6 records the no-default store choice; §7's SUBR
+storage order corrected from p.65-66. Full nox (with docs and linkcheck):
+1237 passed, 2 xfailed.
+
 ## To resume
 
 1. Restore the workspace:
@@ -99,10 +107,7 @@ with no fix round. Full suite: 1230 passed, 2 xfailed.
    ```
 
 2. Run `sh scripts/fetch_sources.sh` if `sources/102726212.pdf` is missing.
-3. Continue at Task 10: regenerate its brief with the
-   subagent-driven-development skill's `scripts/task-brief PLAN 10`, and
-   dispatch with the carry-forwards below.
-4. Then the final whole-branch review. Hand it the
+3. All tasks are done. Run the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 

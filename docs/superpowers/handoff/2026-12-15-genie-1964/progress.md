@@ -159,3 +159,19 @@ Task 9: minor (deferred): *216 with integer base and integral float exponent (2^
 Task 9: minor (deferred): test_demo_io_read checks only that punched frames are non-empty (covered by io-read's output).
 Task 9: ⚠️ demos-1964.md page citations and assert_printout tolerance not checked by the reviewer (tolerance set in Task 7, reviewed then).
 Task 9: complete (commits af0f8bc..e3913a8, review clean)
+Ruling: Task 10 by-hand NEWTN expects G ≈ (1, 2) with the Task 8 driver, not the brief's (1, 3) — follows the COEF_M ruling — cost if wrong: one doc line.
+Ruling: Task 10 Step 5 — 102726212 already in fetch_sources.sh (Task 8); add only 102726215-05-05 and 102726217 lines after curl -sfI; no downloads — cost: none.
+Ruling: Task 10 — installed-wheel STEX path (spirel parents[2]/"programs") documented as a known limitation in docs/genie.md, packaging unchanged; final review may revisit — cost if wrong: `r1 genie --run` fails from a wheel until fixed.
+Ruling: Task 10 — docs/genie.md §6 records every "our choice" marked in the genie modules plus the deferred-minor choices (list in the dispatch) — cost: none.
+Task 10: dispatched (BASE fed7524, implementer opus, id af0b9878df32a19f0); report → task-10-report.md
+Task 10: DONE b3d3d0c (full nox green incl. docs/linkcheck: 1237 passed, 2 xfailed; NEWTN by hand G≈(1,2); both URLs 200; extra: CLI catches OSError as path: error).
+Task 10: review dispatched over fed7524..b3d3d0c (opus, id a70e01a942090aa9a)
+Task 10: review Needs fixes — Important: docs/genie.md §6 omits two no-default "our choice" items (codegen64.py:1228, :1262). ⚠️ confirmed for checking: §7 SUBR symbol-table addresses (p.65-66) — sent to the fix round.
+Task 10: minor (deferred): cli.py:612-616 labels every ValueError/OSError from the run with f"{data}:" — a bad --entry name with no --data prints "None: no code for ;".
+Task 10: minor (deferred): cli writes each file's .ap1/.oct before the next file compiles; a later failure leaves earlier outputs (undocumented).
+Task 10: minor (deferred): tests/genie_cli_test.py:778-779 redundant second assertion.
+Task 10: fix round 1 dispatched (resume af0b9878df32a19f0; FIX_BASE b3d3d0c)
+Task 10: fix c980832 (§6 no-default choice added; §7 SUBR addresses corrected from p.65-66: HALFP 220 is a constant; ←ONEF 223 from p.68-70); scoped re-review dispatched over b3d3d0c..c980832 (sonnet, id a179c495783831f88)
+Task 10: fix round 1/5 (2 addressed, 0 open — §6 no-default choice; §7 SUBR addresses; commits b3d3d0c..c980832)
+Task 10: minor (deferred): §6 cites "SP64 p.99 words 4-32" for POLY's always-present default — unchecked by the re-reviewer.
+Task 10: complete (commits fed7524..c980832, review clean)
