@@ -920,29 +920,33 @@ class Generator(Emitter):
 
     # -------------------------------------------------------- I/O calls
 
-    def io_calls(self, st: Io, op: int, data_matrices: int) -> None:
+    def io_calls(self, st: Io, op: int, matrices: int | None) -> None:
         """Code the I/O program's calls for ST (1964 p.65 words 200-206).
 
         ``SB1 @op`` and ``TRA`` to the I/O program, then a parameter word
         for each name, then a null word; the I/O program returns after
         the null.  A parameter word has no room for a shape (planner's
-        call 8), so DATA of a matrix is a call of its own with ``SB1
-        @data_matrices``; the other names of the list keep their order
-        around it.
+        call 8), so where MATRICES is given (DATA, and in 1967 INPUT and
+        OUTPUT) a matrix is a call of its own with ``SB1 @matrices``; the
+        other names of the list keep their order around it.  The I/O
+        program's reference is taken before the names' (EXAMP's ←INOU
+        at 77774, before X0 ... XE, 1967 p.70).
         """
         runs: list[tuple[int, list[str]]] = []
         for name in st.names:
             item = op
-            if st.verb == "DATA" and self.symbol(name).shape is Shape.MATRIX:
-                item = data_matrices
+            shape = self.symbol(name).shape
+            if matrices is not None and shape is Shape.MATRIX:
+                item = matrices
             if runs and runs[-1][0] == item:
                 runs[-1][1].append(name)
             else:
                 runs.append((item, [name]))
         for item, names in runs:
+            target = self.routine("io")
             words = [self.io_word(st.verb, name) for name in names]
             self.emit("SB1", f"@{item:o}")
-            self.emit("TRA", self.routine("io"))
+            self.emit("TRA", target)
             for setu, opn, address, aux in words:
                 self.emit(opn, address, aux, setu)
             self.emit("OCT", "0")

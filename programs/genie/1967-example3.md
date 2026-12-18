@@ -69,9 +69,37 @@ it. The manual gives no data or output (planner's call 22).
   the file keeps it (planner's call 23).
 - Line 111 is `P=Z, Q=Z`: Z is the zero register (planner's call 42).
 
+## Running it
+
+EXAMPLE3 runs with `1967-example3.data` (see `1967-drivers.md`), until
+its data ends. Its compiled EXAMP has the sequences of p.70 at the same
+words (LOOP 15, HEADER 51, IN 61, OUT 72, END 103) and the same twelve
+reference words in the same order; F has COS and SIN, and END at 25
+(p.71). ADAMS as compiled is longer than the listing's (END 421 against
+347, p.72-74); its code is not compared.
+
+The reference is a line-by-line replica of ADAMS as printed
+(`adams_reference` in `tests/genie_programs67_test.py`): line 105 is
+FALSE, so lines 106-110 always run (planner's call 23), and R is FIX's
+(planner's call 62). With M = 6 the first set takes nine passes through
+RLINT before BETA is FALSE, then 51 steps.
+
+Line 107's last store, `W_(M+2)`, is one word past W's block of M + 1
+(subscripts are not checked, milestone 1's choice). The program never
+reads it. In these runs W is the last block STEX has made, so the word is
+the first one of free storage: had another block followed W, it would
+have been that block's back-reference word (each block is preceded by
+the address of its codeword). The write does no harm here, and the
+program is not changed.
+
 ## Checks
 
 `tests/genie_parse67_test.py` parses the file
 (`test_example_programs_parse`) and checks that the FORMAT text lines
 are not read as labelled statements and have 7, 8 and 8 words
-(`test_format_text_line_is_not_a_label`).
+(`test_format_text_line_is_not_a_label`). `tests/genie_scribe_test.py`
+checks the three FORMAT headers (`test_format_words`), and
+`tests/genie_programs67_test.py` the run (`test_example3_runs`,
+`test_adams_matches_the_replica`), the reference words
+(`test_example3_reference_words`) and the sequences' first words
+(`test_example3_frames`).

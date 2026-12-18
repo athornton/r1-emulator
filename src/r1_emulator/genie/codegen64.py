@@ -252,7 +252,11 @@ class Generator1964(Generator):
         which reads m, n and the rows (p.31-32), is a call of its own with
         ``SB1 @5`` (our choice).
         """
-        self.io_calls(st, _IO_OPS[st.verb], _DATA_MATRICES)
+        self.io_calls(
+            st,
+            _IO_OPS[st.verb],
+            _DATA_MATRICES if st.verb == "DATA" else None,
+        )
 
     # -------------------------------------------------------- the frame
 

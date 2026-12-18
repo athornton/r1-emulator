@@ -54,6 +54,12 @@ each name (p.95).  A function passed as an argument is its ``*``
 codeword's word; a function parameter is called ``TSR *PF+k-1``.  An AP2
 octal operand too long for an address becomes a constant.
 
+Printing with a format (1967 p.41-42, p.46; LIB67 p.132-143; planner's
+calls 33 and 35): a FORMAT is its header and text words where written;
+SCRIBE and PRESCRIBE push their arguments, the FORMAT's address and
+minus their number, and are called by name; TITLE is a FORMAT kept
+after the storage and a SCRIBE of it.
+
 Input and output (1967 p.38-43; LIB67 p.164): ``SB1 @op`` and ``TRA
 *←INOU``, the parameter words of planner's call 8 and a null word, with
 LIB67's operation numbers (planner's call 30).
@@ -92,6 +98,7 @@ from ..asm import ap2_name, is_operation
 from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .codegen import Generator
+from .dialect import GenieError
 from .emit import Order, negated, pf
 from .library import Shape, Type
 from .matrices import ARRAY_MARK
@@ -103,6 +110,7 @@ from .nodes import (
     Equation,
     Erase,
     Expr,
+    Format,
     Io,
     Name,
     Neg,
@@ -115,8 +123,10 @@ from .nodes import (
     SetLights,
     Stmt,
     Sub,
+    Title,
 )
 from .rules import RULES_1967
+from .scribe import format_words
 
 __all__ = ["Generator1967"]
 
@@ -142,7 +152,9 @@ _IO_OPS = {  # (B1) for ←INOU: LIB67 p.164; planner's call 30
     "DISPLAY": 7,
     "ACCEPT": 0o10,
 }
-_DATA_MATRICES = 0o14  # (B1): DATA of a matrix, our extension (call 30)
+# (B1) for a list's matrices, our extension (planner's call 30): DATA,
+# and INPUT and OUTPUT, whose user program is told the shape (call 48).
+_MATRICES = {"DATA": 0o14, "INPUT": 0o15, "OUTPUT": 0o16}
 _STAR = 1 << 23  # the * bit of an indirect word (bit 31)
 _SETU_CONSTANTS = {"@d1": "I", "-@d1": "-I", "@d0": "Z"}
 _TAKES_SETU = frozenset(
@@ -193,6 +205,8 @@ class Generator1967(Generator):
         """p, the parameters on the B6-list below PF (1967 p.85)."""
         self.privates: dict[str, int] = {}
         """An RSEQ's private storage: label -> i, at PF+i (p.85)."""
+        self.titles: list[str] = []
+        """TITLE's FORMATs, AP1 lines kept after the storage (call 35)."""
         super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- the frame
@@ -337,7 +351,7 @@ class Generator1967(Generator):
             for label, data in self.storage.items()
             if label not in declared
         ]
-        return before, after
+        return before, after + self.titles
 
     # -------------------------------------------------------- calls
 
@@ -742,6 +756,30 @@ class Generator1967(Generator):
         self.indices(e.indices, store=False)
         return "*" + word
 
+    def scribe(self, c: Call) -> None:
+        """``SCRIBE(A1,...,AK,F)`` and ``PRESCRIBE(A1,...,AK,F,N,TITLE,
+        LIMIT)`` (LIB67 p.139, p.132; 1967 p.41, p.81).
+
+        Each argument is pushed on the B6-list, an expression through
+        ←Pn (1967 p.41); a FORMAT's address by ``CLA+2 @F,B6+1``, as
+        INVERT's BYE is (p.80 word 541); then minus the number of
+        arguments, ``CLA+2 -@dn,B6+1``, and ``TSR *SCRIB`` or ``TSR
+        *PRESC``.  EXAMPLE3's SCRIBE(HEADER) is three words (LOOP at 15,
+        1967 p.70) and INVERT's four with its SPF (p.80), so the count is
+        one word.  PRESCRIBE's count includes F, as SCRIBE's does (see
+        `scribe`).
+        """
+        for arg in c.args:
+            if isinstance(arg, Name) and (
+                self.symbol(arg.name).storage is Storage.LABEL
+            ):
+                label = self.label(ap2_name(arg.name))
+                self.emit("CLA+2", "@" + label, "B6+1")
+            else:
+                self.push(arg)
+        self.emit("CLA+2", f"-@d{len(c.args)}", "B6+1")
+        self.tsr(self.routine(ap2_name(c.name)))
+
     @override
     def call(self, c: Call) -> None:
         """VSPACE and MSPACE of an ARRAY mark its codeword with the a-bit
@@ -750,6 +788,9 @@ class Generator1967(Generator):
         47; `matrices`); the rest as `Generator.call`.
         """
         key = ap2_name(c.name)
+        if key in ("SCRIB", "PRESC"):
+            self.scribe(c)
+            return
         if key in ("VSPAC", "MSPAC") and c.args:
             first = c.args[0]
             if isinstance(first, Name) and self.is_array(first.name):
@@ -869,6 +910,12 @@ class Generator1967(Generator):
             case SetLights():
                 self.begin(st)
                 self.set_lights(st)
+            case Format():
+                self.begin(st)
+                self.format(st)
+            case Title():
+                self.begin(st)
+                self.title(st)
             case _:
                 super().statement(st)
 
@@ -879,6 +926,39 @@ class Generator1967(Generator):
         for name in st.names:
             self.to_b(self.symbol(name), "B1")
             self.tsr(self.routine("stex"), "U->B2", setu="Z")
+
+    def format_words(self, text: str) -> list[int]:
+        """Return a FORMAT's words (planner's call 33), or refuse a
+        character with no printer code.
+        """
+        try:
+            return format_words(text)
+        except ValueError as exc:
+            raise GenieError(self.line, str(exc)) from None
+
+    def format(self, st: Format) -> None:
+        """``F FORMAT text``: the header word and the text words, in place
+        (planner's call 33; EXAMPLE3's HEADER, IN and OUT at 51, 61 and
+        72, 1967 p.70; INVERT's MESS, p.80).  p.46 says a FORMAT need not
+        be branched around; the listings show no branch, so the words
+        stand where written, and control must not reach them.
+        """
+        for word in self.format_words(st.text):
+            self.emit("OCT", f"{word:o}")
+
+    def title(self, st: Title) -> None:
+        """``TITLE text``: a FORMAT of the text and a SCRIBE of it with no
+        other argument (planner's call 35; 1967 p.42).  The FORMAT's words
+        are kept after the storage, under ``←TLn``, so no branch is
+        needed around them; analysis has refused dummies in the text.
+        """
+        label = f"←TL{sum(1 for t in self.titles if t[0] != ' ') + 1:02d}"
+        words = self.format_words(st.text)
+        self.titles.append(f"{label} OCT {words[0]:o}")
+        self.titles += [f" OCT {w:o}" for w in words[1:]]
+        self.emit("CLA+2", "@" + label, "B6+1")
+        self.emit("CLA+2", "-@d1", "B6+1")
+        self.tsr(self.routine("SCRIB"))
 
     def page(self, st: Page) -> None:
         """``PAGE k``: the printer order for k, in order; no k is 7
@@ -903,10 +983,13 @@ class Generator1967(Generator):
         ``SB1 @op``, ``TRA *←INOU``, a parameter word for each name and
         a null word (`Generator.io_calls`), with LIB67's operation
         numbers (planner's call 30; EXAMPLE3's DATA is ``SB1 @4``, 1967
-        p.70).  DATA of a declared matrix is a call of its own with
-        ``SB1 @14``, our extension (call 30).
+        p.70).  DATA, INPUT and OUTPUT of a declared matrix are calls of
+        their own with ``SB1 @14``, ``@15`` and ``@16``, our extension
+        (call 30): a parameter word has no room for the shape that INPUT
+        and OUTPUT must give the user's program (LIB67 p.95; call 48), and
+        a null codeword does not tell it.
         """
-        self.io_calls(st, _IO_OPS[st.verb], _DATA_MATRICES)
+        self.io_calls(st, _IO_OPS[st.verb], _MATRICES.get(st.verb))
 
     @override
     def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:

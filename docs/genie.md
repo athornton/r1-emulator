@@ -35,7 +35,7 @@ There were two GENIE dialects.
 | 1963 | 1964 GENIE | 8K |
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K |
 
-1967 GENIE is being implemented: with those eras `r1 genie` compiles what it can and refuses the rest, saying `not implemented yet`, and `--run` runs it under the 1968 SPIREL with the 1967 library's scalar routines; input and output of vectors and matrices stop the run with `not implemented yet`.
+1967 GENIE is being implemented: with those eras `r1 genie` compiles what it can and refuses the rest, saying `not implemented yet`, and `--run` runs it under the 1968 SPIREL with stand-ins for the 1967 library routines it uses, SCRIBE and PRESCRIBE among them.
 The dialects are not blended.
 A 1967 construct in a 1964 program, such as `GO TO`, `+/` or `FORMAT`, is an error that names the dialect it belongs to: `GO TO is 1967 GENIE`.
 
@@ -226,7 +226,7 @@ Not here yet:
 
 - The non-scalar routines of milestone 2: vector and matrix add and subtract (\*221, \*222), matrix products (the rest of \*223), INV, TRAN, \*231, and EVEN of a non-scalar.
 - PUNCH and READ of vectors and matrices.
-- Complex numbers, SCRIBE and FORMAT, ACCEPT and DISPLAY (all 1967 GENIE).
+- Complex numbers, ACCEPT and DISPLAY (1967 GENIE).
 - SPIREL's monitoring, other than the `DATA NAME` lines.
 
 ## Choices where the manuals are silent
@@ -378,6 +378,10 @@ The tests compare printed floats within a relative tolerance of 1e-11 (absolute 
 - **Reference words come after END,** as the 1964 listings show them (1964 p.62: INT's at 16).
   The design's sentence on the `.oct` file puts them before word 1, which is the 1967 and SP68 form.
 - **SMBLZ and CNTXT** halt if called, and SXREF is done by the loader; see [What runs as a stand-in](#what-runs-as-a-stand-in).
+- **TITLE and PAGE are not ←INOU operations.**
+  The design lists them with ←INOU's (DATA, PRINT, PUNCH, DPUNCH, READ, TITLE, PAGE); LIB67 p.164 numbers ←INOU's operations and has neither.
+  TITLE is "like SCRIBE only with greater ease" (1967 p.42), so it compiles as a FORMAT of its text and a SCRIBE call (planner's call 35); a dummy character `a`-`f` in its text is an error.
+  PAGE is the printer's own spacing order (planner's call 36), as EXAMPLE3 spaces the printer with `PAG` and `SPA` in AP2 (1967 p.68 lines 13 and 25).
 
 ## Differences from 1967 GENIE
 

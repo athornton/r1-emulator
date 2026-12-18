@@ -86,6 +86,7 @@ from .runtime import (
     read_words,
     result,
 )
+from .scribe import prescribe, scribe
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -109,7 +110,14 @@ _FIX_LIMIT = 16383.5  # LIB67 p.88
 # matrix, our extension (call 30).
 _DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
 _INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
-_DATA_MATRICES = 0o14
+_DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
+_USERS = {  # INPUT and OUTPUT: op -> T7's shape (LIB67 p.95; call 48)
+    _INPUT: 2,
+    _OUTPUT: 2,
+    _INPUT_MATRICES: 4,
+    _OUTPUT_MATRICES: 4,
+}
+_SHAPE_SHIFT = 18  # T7 bits 34-36 (LIB67 p.95)
 _VERBS = {
     _DPUNCH: "DPUNCH",
     _READ: "READ",
@@ -119,6 +127,8 @@ _VERBS = {
     _INPUT: "INPUT",
     _OUTPUT: "OUTPUT",
     _DATA_MATRICES: "DATA",
+    _INPUT_MATRICES: "INPUT",
+    _OUTPUT_MATRICES: "OUTPUT",
 }
 _LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
 
@@ -455,9 +465,9 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     """←INOU: the I/O program (LIB67 p.164; planner's call 30).
 
     (B1) is 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6
-    OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14 DATA of matrices (our extension);
-    the parameter words follow the TRA (P2), and it returns after the
-    null word.  INPUT and OUTPUT take scalars only in this milestone.
+    OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14, 15 and 16 DATA, INPUT and OUTPUT
+    of matrices (our extension, call 30); the parameter words follow the
+    TRA (P2), and it returns after the null word.
 
     DATA, READ, PUNCH and DPUNCH of a vector or matrix (1967 p.38-41):
     DATA reads ``n`` and the elements, or ``m, n`` and the rows, and READ
@@ -490,6 +500,15 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
         operand = decode_parameter(m, at)
         at += 1
         name_bits = word & NAME_BITS
+        if op in _USERS:
+            if operand.kind == "scalar" and op not in (_INPUT, _OUTPUT):
+                what = f"{_VERBS[op]} {operand.name}"
+                fail(m, f"{what}: a scalar in a list of matrices")
+                return
+            shape = 0 if operand.kind == "scalar" else _USERS[op]
+            t7 = name_bits | shape << _SHAPE_SHIFT | operand.address
+            _call_user_program(s, m, op, at, t7)
+            return
         if operand.kind == "array":
             if op == _PRINT:
                 printed.append(_print_item(s, operand))
@@ -500,9 +519,6 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
                 continue
             if error:
                 fail(m, error)
-            return
-        if op in (_INPUT, _OUTPUT):
-            _call_user_program(s, m, op, at, name_bits | operand.address)
             return
         error = _scalar(s, m, op, operand, name_bits)
         if error is not None:
@@ -547,9 +563,6 @@ def _array(
     and THEN goes on.
     """
     verb = _VERBS[op]
-    if op in (_INPUT, _OUTPUT):
-        what = _array_kind(m, operand, op)
-        return f"not implemented yet: {verb} of {what}"
     if op in (_DATA, _DATA_MATRICES):
         if not m.light_on(SL, SL14):
             m.printer.lines.append(f"DATA {operand.name}")
@@ -613,15 +626,6 @@ def _read_data(s: Spirel1968, m: Machine) -> int | str:
     )
 
 
-def _array_kind(m: Machine, operand: Operand, op: int) -> str:
-    """Return "a vector" or "a matrix", as far as the word tells."""
-    if op == _DATA_MATRICES or m.mem[operand.address] & STAR:
-        return "a matrix"
-    if op == _DATA or m.mem[operand.address]:
-        return "a vector"
-    return "a vector or matrix"
-
-
 def _scalar(
     s: Spirel1968, m: Machine, op: int, operand: Operand, name_bits: int
 ) -> str | None:
@@ -668,8 +672,9 @@ def _call_user_program(
     ←INOU's resume word, which goes on from AT.
 
     T7 holds the name in bits 1-30, the shape in bits 34-36 (0 for a
-    scalar; only scalars reach here in this milestone) and the address
-    in bits 40-54.
+    scalar, 2 for a vector, 4 for a matrix) and the address, a
+    non-scalar's codeword address, in bits 40-54.  A null vector or
+    matrix is passed as it is: an INPUT program may make it.
     """
     verb = _VERBS[op]
     vt = s.lookup(verb)
@@ -826,6 +831,19 @@ def _registry() -> dict[str, NamedStandIn]:
             mpowe,
             "LIB67 p.121; 1967 p.64; planner's call 60",
             "U codeword address (null: U*), R integer power -> U*",
+        ),
+        NamedStandIn(
+            "SCRIB",
+            scribe,
+            "LIB67 p.139-143; 1967 p.41, p.81",
+            "B6-list A1..AK, F, -(K+1) (dropped); LINCT",
+        ),
+        NamedStandIn(
+            "PRESC",
+            prescribe,
+            "LIB67 p.132-133; planner's call 49",
+            "B6-list A1..AK, F, N, TITLE, LIMIT, -(K+4) (dropped); "
+            "LINCT, PAGCT",
         ),
         NamedStandIn(
             "←INOU",

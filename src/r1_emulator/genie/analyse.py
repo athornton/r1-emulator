@@ -134,6 +134,7 @@ from .nodes import (
     Repeat,
     Stmt,
     Sub,
+    Title,
 )
 from .rules import Rules, rules_for
 
@@ -985,9 +986,10 @@ class _ProgramAnalyser:
             Ap2: self.ap2,
             Infer: self.sa.infer,
             Erase: self.erase,
+            Title: self.title,
         }
-        # Rem, Bcd, Numbers, Format, Title, Page and SetLights have nothing
-        # to analyse.
+        # Rem, Bcd, Numbers, Format, Page and SetLights have nothing to
+        # analyse.
         if handler := handlers.get(type(st)):
             handler(st)
         return [st]
@@ -1372,6 +1374,18 @@ class _ProgramAnalyser:
                 st.line,
                 f"DPUNCH {name}: DPUNCH applies only to external variables "
                 "(1967 p.41)",
+            )
+
+    def title(self, st: Title) -> None:
+        """TITLE prints its text as it stands (1967 p.42): it compiles as a
+        FORMAT and a SCRIBE with no other argument (planner's call 35), so
+        a dummy character ``a``-``f`` in it is an error.
+        """
+        if dummies := sorted(set(st.text) & set("abcdef")):
+            raise self.error(
+                st.line,
+                f"TITLE text is printed as it stands: {', '.join(dummies)} "
+                "would be a FORMAT dummy (1967 p.42; planner's call 35)",
             )
 
     def erase(self, st: Erase) -> None:

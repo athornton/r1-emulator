@@ -338,14 +338,16 @@ def test_punch_then_read() -> None:
     assert second.printer == ["KEEP  +17"]
 
 
-def _with_input(cs: CompiledSet) -> tuple[Spirel1968, int]:
-    """Load CS and an AP1 program INPUT that stores T7; return its cell."""
+def _with_input(
+    cs: CompiledSet, name: str = "INPUT"
+) -> tuple[Spirel1968, int]:
+    """Load CS and an AP1 program NAME that stores T7; return its cell."""
     s = Spirel1968()
     install67(s)
     for p in cs.programs:
         s.load_program(p.name, list(p.words), fixed=p.fixed, prefix=p.prefix)
     words = assemble(" ORG\n T7 STO CELL\n TRA PF\nCELL OCT 0\n END\n").block()
-    first = s.load_program("INPUT", words)
+    first = s.load_program(name, words)
     return s, first + 2
 
 
@@ -386,18 +388,80 @@ def test_accept_and_display_halt() -> None:
     )
 
 
-def test_nonscalar_io_is_not_yet() -> None:
-    # INPUT and OUTPUT take scalars in this milestone (planner's call 48).
-    _, result = run("    INPUT V", define=("VECTOR V",))
-    assert result.halt is Halt.HANG
-    assert (
-        result.detail
-        == "GENIE: not implemented yet: INPUT of a vector or matrix"
+@pytest.mark.parametrize(
+    ("verb", "item", "shape", "op"),
+    [
+        ("INPUT", "V", 2, 5),
+        ("OUTPUT", "V", 2, 6),
+        ("INPUT", "M", 4, 0o15),
+        ("OUTPUT", "M", 4, 0o16),
+    ],
+)
+def test_input_and_output_of_vectors_and_matrices(
+    verb: str, item: str, shape: int, op: int
+) -> None:
+    # LIB67 p.95 (54.1): bits 34-36 of T7 are 2 for a vector and 4 for a
+    # matrix, and bits 40-54 the codeword address (planner's call 48).
+    # A matrix is a call of its own, (B1) = 15 or 16 (our extension, call
+    # 30), as a parameter word cannot hold the shape and a null codeword
+    # does not show it.  V and M are passed null: INPUT may make them.
+    cs = compile67(
+        wrap(
+            "TP(Z).=SEQ",
+            f"    {verb} {item}",
+            "END",
+            define=("VECTOR V", "MATRIX M"),
+        )
     )
-    _, result = run(
-        "    DATA M", "    OUTPUT M", define=("MATRIX M",), data="1\n1\n2\n"
+    assert f" SB1 @{op:o}  ; line 5" in cs.ap1.splitlines()
+    s, cell = _with_input(cs, verb)
+    m = s.machine
+    assert s.execute("TP", [0]) is Halt.HTR, m.halt_detail
+    t7 = m.mem[cell]
+    assert t7 & _NAME_BITS == name_word(item) & _NAME_BITS
+    assert t7 >> 18 & 0o7 == shape
+    assert t7 & ~_NAME_BITS & ~SHORT_MASK == shape << 18
+    assert t7 & SHORT_MASK == s.lookup(item)
+
+
+def test_output_of_a_list_goes_on_after_each_item() -> None:
+    # Once per item (LIB67 p.95), in the list's order, across the matrix
+    # call: A, V, then M, then B.
+    cs = compile67(
+        wrap(
+            "TP(Z).=SEQ",
+            "    A=1.0, B=2.0",
+            "    OUTPUT A,V,M,B",
+            "END",
+            define=("VECTOR V", "MATRIX M"),
+        )
     )
-    assert result.detail == "GENIE: not implemented yet: OUTPUT of a matrix"
+    s = Spirel1968()
+    install67(s)
+    for p in cs.programs:
+        s.load_program(p.name, list(p.words), fixed=p.fixed, prefix=p.prefix)
+    words = assemble(
+        " ORG\n T7 STO *CELL\n CLA CELL\n ADD @1\n STO CELL\n TRA PF\n"
+        "CELL OCT 0\n END\n"
+    ).block()
+    first = s.load_program("OUTPUT", words)
+    log = first + 5
+    m = s.machine
+    m.mem[log] = log + 1
+    assert s.execute("TP", [0]) is Halt.HTR, m.halt_detail
+    assert m.mem[log] == log + 5
+    names = [_name(m.mem[log + 1 + k]) for k in range(4)]
+    shapes = [m.mem[log + 1 + k] >> 18 & 0o7 for k in range(4)]
+    assert names == ["A", "V", "M", "B"]
+    assert shapes == [0, 2, 4, 0]
+
+
+def _name(word: int) -> str:
+    return next(
+        n
+        for n in ("A", "B", "V", "M")
+        if name_word(n) & _NAME_BITS == word & _NAME_BITS
+    )
 
 
 def test_stand_ins_are_listed() -> None:
@@ -410,6 +474,7 @@ def test_stand_ins_are_listed() -> None:
         *("VSPAC", "MSPAC", "MCOPY", "MFLT", "LENGT", "ROW", "COL"),
         *("MADD", "MSUB", "SMMPY", "SMDIV", "MMPY", "TRAN"),
         *("INV", "DET", "SOLN", "MPOWE"),
+        *("SCRIB", "PRESC"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

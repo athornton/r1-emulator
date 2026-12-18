@@ -75,3 +75,36 @@ cancels.
 
 The quadratic run goes through PFIT's AP2 block, whose line 26 is read
 `#B4+B3+1` (see `1967-pfit.md`); the linear run does not reach it.
+
+## `1967-example3.data`: data for EXAMPLE3
+
+EXAMPLE3 (`1967-example3.genie`, 1967 p.65-74) is its own driver: run
+`EXAMPLE3` with `1967-example3.data`. It holds two sets of X0, Y0, Z0
+and XE, one number a line (ours, planner's call 22):
+
+- `0.0, 0.0, 0.1, 0.5`: y(0) = 0, y'(0) = 0.1, to x = 0.5;
+- `0.0, 0.1, 0.0, 0.2`: y(0) = 0.1, y'(0) = 0, to x = 0.2. F is
+  `ZZ(...)`, so y'' stays 0 and the integration leaves Y and ZED as they
+  were.
+
+Both stay finite through ADAMS as printed (checked with the replica). The
+program's `SLN +00002` (listing line 14) turns SL14 on, so DATA prints no
+monitoring lines (1967 p.39). The driver loops until the data ends, so
+the run stops with `GENIE: DATA: the data tape ended` (planner's call
+50), after printing:
+
+```
+M        H             X0               Y0               Z0
+6     0.0100           0.00000          0.00000          0.10000
+                       0.51000          0.69197          3.62888
+
+6     0.0100           0.00000          0.10000          0.00000
+                       0.21000          0.10000          0.00000
+
+```
+
+Each set ends with the blank line of `SPA #7` (listing line 25). X is 0.51, not
+0.5: ADAMS runs R + 1 = 51 steps of 0.01 (`FOR J=1,1,R+1`).
+`tests/genie_programs67_test.py` compares the printout with SCRIBE's
+lines for a line-by-line replica of ADAMS (`adams_reference`), and X, Y
+and ZED with the replica within 2e-11.
