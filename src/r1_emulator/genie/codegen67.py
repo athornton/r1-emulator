@@ -13,9 +13,13 @@ in declaration order, then the other internals and constants in order of
 first use (PFIT ``.N .M .H .J .I ←TW47``, p.59).  Scalar externals have
 no ``*`` bit; non-scalars, programs and library routines have it.
 
-Frame (p.83-84; p.59 and ML p.105 give the octal): as 1964's, except that
+Frame (p.83-86; p.59 and ML p.105 give the octal): as 1964's, except that
 a single scalar parameter is stored under its own name (``T7 STO P``),
-not at ←T7ST.  Recursive programs (RSEQ) are not generated yet.
+not at ←T7ST.  A recursive program (RSEQ) keeps its PF setting, its p
+parameters and its i private words on the B6-list (p.84-86): parameters
+at PF-p ... PF-1, privates (internal scalars, a single scalar parameter,
+←Pn, ←INCk, ←FINk) at PF+1 ... PF+i.  An ORG program has no prologue
+and ends ``TRA Z`` (p.49).
 
 Calls (p.91, p.94-95; p.61-64): the library and other programs are
 called by name, ``TSR *REF`` through the program's reference word; only
@@ -37,11 +41,22 @@ Choices where the manual is silent (each is also noted where it is made):
   in 1964.
 - In an AP2 line, a parameter's name stands for its word, ``PF+k-1``
   (PFIT line 14, ``XDATA``, is ``PF`` at p.61 word 30).
+- A relation used as a value loads the TRUE or FALSE constant after
+  its test (planner's call 38; `Generator.relation_value`).
+- Register names used as private names, ``B6 I PF R S U X``, are spelled
+  with a trailing ``.`` in AP1 (planner's call 42); in AP2 lines they
+  stay registers.
+
+Commands (1967 p.35, p.42, p.44; planner's calls 20, 36, 37, 46, 53):
+``A^k`` of SL or a Boolean is p.99's LUR template; ``SET`` is SLN or SLF
+of each light; ``PAGE k`` the printer's spacing order; ``ERASE`` STEX of
+each name (p.95).  A function passed as an argument is its ``*``
+codeword's word; a function parameter is called ``TSR *PF+k-1``.  An AP2
+octal operand too long for an address becomes a constant.
 
 Not generated yet (``not implemented yet``): input and output (Task 7),
-``SL^k`` (Task 6: the LUR of p.99), RSEQ, relations as values, arguments
-that are functions, and vector and matrix arithmetic other than a copy
-(MCOPY) and a call's result (Tasks 8-9).
+and vector and matrix arithmetic other than a copy (MCOPY) and a call's
+result (Tasks 8-9).
 """
 
 from __future__ import annotations
@@ -49,8 +64,9 @@ from __future__ import annotations
 import re
 from typing import override
 
+from .. import isa
 from ..asm import ap2_name, is_operation
-from ..word import float_word
+from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .codegen import Generator, mentions
 from .emit import Order, negated, pf
@@ -59,15 +75,19 @@ from .nodes import (
     Abs,
     BinOp,
     Call,
+    Erase,
     Expr,
     Io,
     Name,
     Neg,
     Not,
     Num,
+    Page,
     Power,
     Pred,
     Rel,
+    SetLights,
+    Stmt,
 )
 from .rules import RULES_1967
 
@@ -94,6 +114,23 @@ _FLOATED_ARGS = frozenset(
     if lib.args == (Shape.SCALAR,) and lib.result is Type.FLOAT
 ) - {"FLOAT"} | {"FIX"}
 _NAME = re.compile(r"[.←A-Za-z][A-Za-z0-9.←]*")
+_OCTAL_OPERAND = re.compile(r"(-?)([0-7]+)")
+# Register names that are private names in 1967 GENIE, spelled with a
+# trailing "." in AP1 (planner's call 42; 1967 p.8, p.48).
+_REGISTER_NAMES = frozenset({"B6", "I", "PF", "R", "S", "U", "X"})
+# AP1 register names, which an AP2 line keeps as registers (call 42).
+_AP1_REGISTERS = frozenset(
+    {*isa.A_NAMES, *isa.B_NAMES, *isa.SPECIAL_NAMES.values(), "I"}
+)
+_PRINTER_SPACING = {  # PAGE k (planner's call 36; AL68 p.14-15)
+    1: "SPA",
+    2: "SP2",
+    3: "SP3",
+    4: "SP4",
+    5: "SP5",
+    6: "SP6",
+    7: "PAG",
+}
 
 
 class Generator1967(Generator):
@@ -110,6 +147,12 @@ class Generator1967(Generator):
     ) -> None:
         self.into_accumulator = False
         """The next call's non-scalar result goes to U* and is stored."""
+        self.recursive = info.kind == "RSEQ"
+        """An RSEQ program: its private storage is on the B6-list."""
+        self.on_list = 0
+        """p, the parameters on the B6-list below PF (1967 p.85)."""
+        self.privates: dict[str, int] = {}
+        """An RSEQ's private storage: label -> i, at PF+i (p.85)."""
         super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- the frame
@@ -117,11 +160,19 @@ class Generator1967(Generator):
     @override
     def frame(self) -> None:
         """Choose p.83's frame: fast, a scalar stored under its name, or
-        parameters through PF.  RSEQ (p.84-86) is not generated yet.
+        parameters through PF.
+
+        An RSEQ program (p.84-85) addresses through PF in every case:
+        its p parameters at PF-p ... PF-1, where p is 0 for a single
+        scalar or fast parameter, and its private storage at PF+1 ...
+        PF+i.
         """
-        if self.info.kind == "RSEQ":
-            self.not_yet("RSEQ")
         self.standard_frame()
+        if self.recursive:
+            self.on_list = (
+                0 if self.fast or self.single_store else len(self.params)
+            )
+            self.uses_pf = True
 
     @override
     def prologue(self) -> None:
@@ -129,41 +180,116 @@ class Generator1967(Generator):
 
         As 1964's, but a single scalar is stored under its own name
         (``T7 STO P``); a fast one gets ``PF RWT END`` alone (p.70 word
-        1).  An ORG program has none (p.49).
+        1).  An ORG program has none (p.49).  An RSEQ's is p.86's.
         """
-        if self.info.kind != "ORG":
+        if self.recursive:
+            self.recursive_prologue()
+        elif self.info.kind != "ORG":
             self.standard_prologue()
+
+    def recursive_prologue(self) -> None:
+        """Emit an RSEQ's ←BGIN sequence (1967 p.86).
+
+        The PF setting of the last execution, in END+1, is pushed and
+        END+1 set to point at it: that is this execution's PF.  B6 is
+        advanced over the i private words, by ``-@*END+3``: END+3 is
+        ``PF AB6 [-i]``, and the negated immediate of its address is i.
+        Then a full SAVE, PF from END+1, and a single scalar parameter
+        stored at its private word.  A single non-scalar is pushed first.
+        """
+        self.pending = "←BGIN"
+        if self.on_list == 1 and len(self.params) == 1:
+            self.emit("STO", "B6", "B6+1", setu="T7")
+        self.emit("CLA,WTG+2", "END+1")
+        self.emit("RWT", "END+1", "B6+1", setu="B6")
+        self.emit("ADD", "-@*END+3", "U->B6", setu="B6")
+        self.emit("TRA", self.routine("save"), "U->R", setu="-Z")
+        self.emit("SPF", "@*END+1")
+        if self.single_store:
+            label = self.single_parameter_label(self.params[0])
+            self.emit("STO", self.scratch(label), setu="T7")
 
     @override
     def epilogue(self) -> None:
         """Emit the END sequence (1967 p.83; PFIT words 306-310, p.59).
 
         An ORG program ends with ``TRA Z`` (p.49), as a fast one does.
+        An RSEQ's is p.86's.
         """
-        self.standard_epilogue(bare=self.info.kind == "ORG")
+        if self.recursive:
+            self.recursive_epilogue()
+        else:
+            self.standard_epilogue(bare=self.info.kind == "ORG")
+
+    def recursive_epilogue(self) -> None:
+        """Emit an RSEQ's END sequence, for all cases (1967 p.86).
+
+        UNSAVE; the last execution's PF setting back to END+1 (END+1 is
+        ``CLA,WTG`` of this execution's PF); B6 backed up by 1, i and p
+        (p.85); T7 to U and out to the PF of entry, by R.  An AB6's
+        address is the number itself, not the operand's value (BMO
+        VII-13), so -i and -p are written as their 15-bit complements.
+        """
+        if self.pending:
+            self.emit("NOP")
+        self.pending = "END"
+        self.emit("TRA", self.routine("unsave"))
+        self.emit("CLA,WTG", "Z")
+        self.emit("STO,WTG", "END+1", "B6-1")
+        self.emit("AB6", _minus(len(self.privates)), "U->R", setu="PF")
+        self.emit("AB6", _minus(self.on_list), "R->CC", setu="T7")
 
     @override
     def parameter_operand(self, sym: Symbol) -> str:
-        """Parameter k through its word, ``*PF+k-1`` (1967 p.88)."""
+        """Parameter k through its word, ``*PF+k-1`` (1967 p.88); in an
+        RSEQ, ``*PF-(p-k+1)`` (p.85).
+        """
+        if self.recursive:
+            return f"*PF-d{self.on_list - sym.param_index + 1}"
         return "*" + pf(sym.param_index)
 
     @override
     def single_parameter_label(self, sym: Symbol) -> str:
         """Store a single scalar parameter under its name (p.83)."""
-        return sym.name
+        return self.label(sym.name)
+
+    @override
+    def scratch(self, label: str) -> str:
+        """In an RSEQ, a word the program writes is private, on the
+        B6-list at PF+i, i counted from 1 in order of first use (1967
+        p.85; p.89's "recursive: internal storage").
+        """
+        if not self.recursive:
+            return super().scratch(label)
+        i = self.privates.setdefault(label, len(self.privates) + 1)
+        return f"PF+d{i}"
+
+    @override
+    def label(self, name: str) -> str:
+        """``B6 I PF R S U X`` as private names are ``B6.`` ... ``X.``
+        (planner's call 42).
+        """
+        return name + "." if name in _REGISTER_NAMES else name
+
+    @override
+    def ref_name(self, name: str, *, star: bool) -> str:
+        """Return the label of NAME's reference word, by `label` (call 42)."""
+        super().ref_name(name, star=star)
+        return self.label(name)
 
     @override
     def layout(self) -> tuple[list[str], list[str]]:
         """``REF`` lines before word 1; storage after END (calls 43, 44)."""
         before = [
-            f"{label} REF {'*' if star else ''}{label}"
-            for label, star in reversed(self.refs.items())
+            f"{self.label(name)} REF {'*' if star else ''}{name}"
+            for name, star in reversed(self.refs.items())
         ]
         declared = [
-            name
+            self.label(name)
             for name in self.info.declared_order
             if (sym := self.info.symbols.get(name)) is not None
             and sym.storage is Storage.INTERNAL
+            and not self.recursive
         ]
         after = [f"{name} OCT 0" for name in declared]
         after += [
@@ -191,7 +317,6 @@ class Generator1967(Generator):
         """
         key = ap2_name(c.name)
         accumulate, self.into_accumulator = self.into_accumulator, False
-        self.function_arguments(c)
         lib = self.library.get(key)
         if lib is not None:
             result = lib.result
@@ -204,24 +329,64 @@ class Generator1967(Generator):
             self.not_yet(f"a call of {c.name}, whose parameter is fast")
         sym = self.symbol(c.name)
         if sym.storage is Storage.PARAMETER:
-            self.not_yet(f"a call of the function parameter {c.name}")
+            return "*" + self.function_word(sym)
         if sym.shape is not Shape.SCALAR and not accumulate:
             self.not_yet("vector and matrix arithmetic")
         if sym.fixed is not None:
             return f"@*{sym.fixed:o}"
         return "*" + self.ref(sym)
 
-    def function_arguments(self, c: Call) -> None:
-        """Refuse a function passed as an argument (planner's call 46)."""
-        for arg in c.args:
-            if isinstance(arg, Name) and self.symbol(arg.name).function:
-                self.not_yet(f"the function {arg.name} as an argument")
+    def passed_function(self, arg: Expr) -> str | None:
+        """Return the word a function argument is passed by, or None.
+
+        A FUNCTION name not followed by ``(`` is passed as a function, by
+        its ``*`` codeword address, as an external non-scalar is
+        (planner's call 46): an external's reference word, a library
+        routine's (LIB67 p.3), or a function parameter's own word.
+        """
+        if not isinstance(arg, Name):
+            return None
+        key = ap2_name(arg.name)
+        sym = self.info.symbols.get(key)
+        if sym is None and key in self.library:
+            return self.ref_name(key, star=True)
+        if sym is None or not sym.function:
+            return None
+        if sym.storage is Storage.PARAMETER:
+            return self.function_word(sym)
+        return self.ref(sym)
+
+    def function_word(self, sym: Symbol) -> str:
+        """Return the word holding a function parameter: its parameter
+        word, or the word a single one is stored in.  ``TSR *`` it calls
+        the function (planner's call 46).
+        """
+        if self.single_store:
+            return self.storage_label(sym)
+        if self.fast:
+            return self.not_yet(f"the fast function parameter {sym.name}")
+        return self.parameter_word(sym)
+
+    @override
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """Pass a function as the one argument in T7, as its word
+        (planner's call 46); the rest as `Generator.single`.
+        """
+        if (word := self.passed_function(arg)) is not None:
+            self.emit("CLA", word, "U->T7")
+            self.tsr(target)
+            return
+        super().single(arg, key, target)
 
     @override
     def push(self, arg: Expr) -> None:
-        """Push an external scalar's address by ``Z BAU+2 @*X,B6+1``
+        """Push a function argument's word by ``CLA+2`` (planner's call
+        46), and an external scalar's address by ``Z BAU+2 @*X,B6+1``
         (1967 p.88-89, p.91); the rest as `Generator.push`.
         """
+        if (word := self.passed_function(arg)) is not None:
+            self.emit("CLA+2", word, "B6+1")
+            return
         if isinstance(arg, Name):
             sym = self.symbol(arg.name)
             if (
@@ -263,9 +428,39 @@ class Generator1967(Generator):
     # -------------------------------------------------------- Booleans
 
     @override
+    def logical(self, e: Expr) -> bool:
+        """Say whether E is ``A^k`` of a Boolean A: SL, or any Boolean
+        variable (1967 p.25 rule 9, p.99).
+        """
+        return (
+            isinstance(e, Power)
+            and isinstance(e.base, Name)
+            and (
+                self.symbol(e.base.name).register == "SL"
+                or self.type_of(e.base) is Type.BOOLEAN
+            )
+        )
+
+    @override
     def light(self, power: Power, line: int) -> None:
-        """``SL^k`` is 1967 p.99's LUR template: Task 6."""
-        self.not_yet("SL^k")
+        """``A^k``, bit k of A's 15 rightmost bits, by 1967 p.99's LUR
+        template (planner's call 20): ``CLA A; LUR 15-k; ORU #+77776``
+        for a number k, ``CLA k; BUS #15,U->R; CLA A; LUR *R; ORU
+        #+77776`` otherwise.  1964 GENIE keeps SP64 p.99's LRS.
+        """
+        base = self.operand(power.base, Type.BOOLEAN)
+        if base is None:  # pragma: no cover - `logical` checked the base
+            raise AssertionError(power)
+        k = power.exponent
+        if isinstance(k, Num) and k.kind == "int":
+            self.emit("CLA", base)
+            self.emit("LUR", f"@d{15 - int(k.value)}")
+        else:
+            self.gen(k, Type.INTEGER, top=True)
+            self.emit("BUS", "@d15", "U->R")
+            self.emit("CLA", base)
+            self.emit("LUR", "*R")
+        self.emit("ORU", "@77776")
 
     @override
     def boolean(self, e: Expr) -> None:
@@ -336,6 +531,46 @@ class Generator1967(Generator):
             case _:
                 return True
 
+    # -------------------------------------------------------- commands
+
+    @override
+    def statement(self, st: Stmt) -> None:
+        """ERASE, PAGE and SET here; the rest as `Generator.statement`."""
+        match st:
+            case Erase():
+                self.begin(st)
+                self.erase(st)
+            case Page():
+                self.begin(st)
+                self.page(st)
+            case SetLights():
+                self.begin(st)
+                self.set_lights(st)
+            case _:
+                super().statement(st)
+
+    def erase(self, st: Erase) -> None:
+        """``ERASE A,B``: STEX frees each one's storage (1967 p.35, p.95):
+        ``CLA A,U->B1``, ``Z TSR @*135,U->B2``, ``SPF @*END+1``.
+        """
+        for name in st.names:
+            self.to_b(self.symbol(name), "B1")
+            self.tsr(self.routine("stex"), "U->B2", setu="Z")
+
+    def page(self, st: Page) -> None:
+        """``PAGE k``: the printer order for k, in order; no k is 7
+        (planner's call 36; 1967 p.42).
+        """
+        for k in st.numbers or (7,):
+            self.emit(_PRINTER_SPACING[k])
+
+    def set_lights(self, st: SetLights) -> None:
+        """``SET SL^k, not SL^k``: ``SLN`` or ``SLF`` of bit k, in order
+        (planner's call 37; 1967 p.44).
+        """
+        for k, on in st.items:
+            self.emit("SLN" if on else "SLF", f"@{1 << (15 - k):o}")
+
     # -------------------------------------------------------- I/O
 
     @override
@@ -399,18 +634,43 @@ class Generator1967(Generator):
         k = 1 if is_operation(parts[1], self.info.opcodes) else 2
         if k + 1 >= len(parts):
             return line
-        parts[k + 1] = _NAME.sub(self.ap2_name_operand, parts[k + 1])
+        addr, comma, aux = parts[k + 1].partition(",")
+        if (octal := _OCTAL_OPERAND.fullmatch(addr)) and int(
+            octal[2], 8
+        ) > 0o77777:
+            word = int(octal[2], 8) & WORD_MASK
+            label = self.constant(word, f"OCT {word:o}")
+            addr = negated(label) if octal[1] else label
+        else:
+            addr = _NAME.sub(self.ap2_name_operand, addr)
+        parts[k + 1] = addr + comma + aux
         return " ".join(parts)
 
     def ap2_name_operand(self, m: re.Match[str]) -> str:
+        """Resolve one name of an AP2 operand (planner's call 42 keeps
+        a register name a register).
+        """
         sym = self.info.symbols.get(m[0])
-        if sym is None:
+        if sym is None or m[0] in _AP1_REGISTERS:
             return m[0]
         match sym.storage:
-            case Storage.PARAMETER if self.uses_pf:
-                return self.parameter_word(sym)
             case Storage.PARAMETER if self.fast:
                 return self.not_yet(f"the fast parameter {m[0]} in AP2")
+            case Storage.PARAMETER if self.single_store:
+                return self.storage_label(sym)
+            case Storage.PARAMETER:
+                return self.parameter_word(sym)
             case Storage.EXTERNAL if sym.fixed is None:
                 return self.ref(sym)
+            case Storage.INTERNAL | Storage.LABEL:
+                return self.storage_label(sym)
+            case _:
+                pass
         return m[0]
+
+
+def _minus(n: int) -> str:
+    """Return ``@`` and the 15-bit ones' complement of N: -N as an
+    address (1967 p.86's ``[-i]``).
+    """
+    return f"@{0o77777 - n:o}"

@@ -1,0 +1,39 @@
+    DEFINE
+    FUNCTIONS FACTL,TWICE,APPLY,G
+    INTEGERS FACTL,k
+FACTL(k).=RSEQ
+    RESULT = 1 if k <= 1, k FACTL(k-1)
+END
+TWICE(x)=2x
+APPLY(G,y).=SEQ
+    RESULT = G(y)+1.0
+END
+CTRL(Z).=SEQ
+    INTEGERS SUM,T,J,L,F5
+    y=a+b, a=5c/d, b=6, c=b+4, d=2.0
+    K = 1.0 if y <= d, 2.0 if y < 100.0, 3.0
+    SUM = 0
+    FOR J = 5,-2,1
+    SUM = SUM+J
+    REPEAT
+    T = 0
+    FOR B3 = 1,1,4
+    T = T+B3
+    REPEAT
+    N = 0.0
+    FOR J = 1,1,2
+    FOR L = 1,1,3
+    GO TO NEXT if L = 3
+    N = N+1.0
+NEXT REPEAT
+    REPEAT
+    BIG = 1 < 2
+    F5 = FACTL(5)
+    AP = APPLY(TWICE,3.0)
+    SET SL^3, not SL^4
+    S3 = 1 if SL^3, 0
+    I = 7
+    PAGE 1
+END
+    DEFINE
+LEAVE

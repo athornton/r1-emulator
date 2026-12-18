@@ -75,6 +75,8 @@ HOOKS = (
 """The methods a dialect's generator gives; `Generator`'s raise."""
 
 TEMPS = ("T4", "T5", "T6")  # 1964 p.87
+TRUE = 0o007777777777777777  # 1964 p.20; 1967 p.98
+FALSE = 0o007777777777777776
 # Operations by type: (as written, reversed).  p.84; FDV clears R first
 # (12700, REMND word 6); VDF is 16700 (SUBR word 74).
 _FLOAT_OPS = {
@@ -260,7 +262,7 @@ class Generator(Emitter):
         self.emit("TRA", self.routine("save"), "U->R", setu="-Z")
         if self.single_store:
             label = self.single_parameter_label(self.params[0])
-            self.emit("STO", self.keep(label, "OCT 0"), setu="T7")
+            self.emit("STO", self.scratch(label), setu="T7")
         if self.uses_pf:
             self.emit("SPF", f"@B6-d{k + 10}")
             self.emit("RPA,WTG", "END+1", setu="PF")
@@ -311,7 +313,7 @@ class Generator(Emitter):
             case Storage.EXTERNAL:
                 return "*" + self.ref(sym)
             case Storage.LABEL:
-                return "@" + sym.name
+                return "@" + self.label(sym.name)
             case _:
                 return self.storage_label(sym)
 
@@ -351,7 +353,7 @@ class Generator(Emitter):
                     return None
                 return self.value(sym)
             case Address(label=label):
-                return "@" + ap2_name(label)
+                return "@" + self.label(ap2_name(label))
             case Neg(e=x):
                 inner = self.operand(x, want)
                 return None if inner is None else negated(inner)
@@ -738,12 +740,32 @@ class Generator(Emitter):
                 self.boolean_op(e)
             case Call():
                 self.call(e)
+            case Rel():
+                self.relation_value(e)
             case _:
                 text = self.operand(e, Type.BOOLEAN)
                 if text is None:  # a function executed implicitly (p.78)
                     self.compute(e, Type.BOOLEAN)
                 else:
                     self.emit("CLA", text)
+
+    def relation_value(self, r: Rel) -> None:
+        """Leave TRUE or FALSE in U for a relation used as a value (1967
+        p.26 rule 13; planner's call 38).
+
+        The manual shows no template.  Call 38 loads the FALSE constant,
+        tests, and loads the TRUE constant on the true path; our test
+        leaves the difference of the sides in U (`test`), so the loads
+        follow it: ``IF(test)TRA`` to ``CLA ←TRUE``, else ``CLA ←FALSE``
+        and a transfer past it.  Only 1967 GENIE has relations as values.
+        """
+        true, end = Mark(), Mark()
+        self.branch_true(r, true)
+        self.emit("CLA", self.constant(FALSE, f"OCT {FALSE:o}"))
+        self.transfer("TRA", end)
+        self.place(true)
+        self.emit("CLA", self.constant(TRUE, f"OCT {TRUE:o}"))
+        self.place(end)
 
     def boolean_op(self, e: BinOp) -> None:
         """``+ * - /`` of Booleans (p.84-85), in the order written."""
@@ -884,14 +906,26 @@ class Generator(Emitter):
         """Return the label of a scalar stored in the program, or ""."""
         match sym.storage:
             case Storage.INTERNAL:
-                return self.keep(sym.name, "OCT 0")
+                return self.scratch(self.label(sym.name))
             case Storage.CONSTANT:
-                return self.keep(sym.name, f"OCT {sym.constant or 0:o}")
+                return self.keep(
+                    self.label(sym.name), f"OCT {sym.constant or 0:o}"
+                )
             case Storage.LABEL:
-                return sym.name
+                return self.label(sym.name)
             case Storage.PARAMETER if self.single_store:
-                return self.keep(self.single_parameter_label(sym), "OCT 0")
+                return self.scratch(self.single_parameter_label(sym))
         return ""
+
+    def scratch(self, label: str) -> str:
+        """Return the operand of a word the program writes: an internal
+        scalar, ←Pn, ←INCk or ←FINk, kept after END under LABEL.
+        """
+        return self.keep(label, "OCT 0")
+
+    def label(self, name: str) -> str:
+        """Return the AP1 label of a GENIE name (AP1 spelling): itself."""
+        return name
 
     def push(self, arg: Expr) -> None:
         """Push an argument's address on the B6-list (p.80-81)."""
@@ -911,18 +945,15 @@ class Generator(Emitter):
             if sym.shape is not Shape.SCALAR:
                 self.not_yet("this non-scalar as an argument")
         self.p_count += 1
-        name = self.keep(f"←P{self.p_count}", "OCT 0")
+        name = self.scratch(f"←P{self.p_count}")
         self.gen(arg, self.type_of(arg), top=True)
         self.emit("STO", name, "I->B1")
         self.emit("BNA+2", "@Z", "B6+1", setu="B1")
 
     # -------------------------------------------------------- commands
 
-    def statement(self, st: Stmt) -> None:  # noqa: C901 (one case per command)
-        self.line = st.line
-        if st.label:
-            self.label_next(ap2_name(st.label))
-        self.comment = f"line {st.line}"
+    def statement(self, st: Stmt) -> None:
+        self.begin(st)
         match st:
             case Assign(equations=eqs):
                 self.command(eqs)
@@ -944,6 +975,13 @@ class Generator(Emitter):
                 pass
             case _:
                 self.not_yet(type(st).__name__)
+
+    def begin(self, st: Stmt) -> None:
+        """Start a statement: its line, its label and its comment."""
+        self.line = st.line
+        if st.label:
+            self.label_next(self.label(ap2_name(st.label)))
+        self.comment = f"line {st.line}"
 
     def command(
         self, eqs: tuple[Equation, ...], call: Call | None = None
@@ -1109,7 +1147,7 @@ class Generator(Emitter):
         the store (our choice; the listing always has a default).
         """
         if len(cases) == 1 and cases[0][1] is None:
-            self.emit("CLA", "@" + ap2_name(cases[0][0]), "U->CC")
+            self.emit("CLA", "@" + self.label(ap2_name(cases[0][0])), "U->CC")
             return
         store, after = Mark(), Mark()
         self.temporaries_for([p for _, p in cases if p is not None])
@@ -1118,7 +1156,7 @@ class Generator(Emitter):
             following = after if last else Mark()
             if pred is not None:
                 self.branch_false(pred, following)
-            self.emit("CLA", "@" + ap2_name(label))
+            self.emit("CLA", "@" + self.label(ap2_name(label)))
             if pred is not None and not last:
                 self.transfer("TRA", store)
             if not last:
@@ -1147,7 +1185,7 @@ class Generator(Emitter):
         k = _LOOP_DIGITS[self.loop_count]
         self.loop_count += 1
         if st.label:
-            head = ap2_name(st.label)
+            head = self.label(ap2_name(st.label))
         else:
             head = f"←FOR{k}"
             self.label_next(head)
@@ -1184,8 +1222,9 @@ class Generator(Emitter):
         if simple and (text := self.operand(e, want)) is not None:
             return text
         self.gen(rearrange_in(self.info, e), want, top=True)
-        self.emit("STO", self.keep(label, "OCT 0"))
-        return label
+        operand = self.scratch(label)
+        self.emit("STO", operand)
+        return operand
 
     def repeat(self, st: Repeat) -> None:
         """REPEAT: ``CLA incr; FAD-> P; TRA ←FORk+m`` (p.86-87; SUBR words
@@ -1196,7 +1235,7 @@ class Generator(Emitter):
         ←FORk+m,Bi+1``), as p.87 D gives them.
         """
         loop = self.loops.pop()
-        tail = ap2_name(st.label) if st.label else f"←RPT{loop.k}"
+        tail = self.label(ap2_name(st.label)) if st.label else f"←RPT{loop.k}"
         if not st.label:
             self.label_next(tail)
         start = len(self.orders)

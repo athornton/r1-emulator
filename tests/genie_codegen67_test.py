@@ -6,17 +6,18 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from pathlib import Path
 
 import pytest
 
 from r1_emulator.asm import assemble, name_word
-from r1_emulator.cpu import Halt
+from r1_emulator.cpu import SL, Halt
 from r1_emulator.genie import GenieError, codegen
 from r1_emulator.genie.codegen67 import Generator1967
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.objfile import dumps, loads
 from r1_emulator.spirel import Spirel1968
-from r1_emulator.word import float_value, float_word, int_to_word
+from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
 
 from .support.genie import (
     call_targets,
@@ -27,6 +28,7 @@ from .support.genie import (
     value_of,
 )
 
+PROGRAMS = Path(__file__).parent.parent / "programs" / "genie"
 PROLOGUE_1 = 0o10_01000_02_4400_00136  # -Z TRA @*136,U->R (p.59)
 EPILOGUE = [  # TRA @*137, SB6 @Z, T7 TRA @PF (p.59, END 306-310)
     0o01_01000_00_4400_00137,
@@ -177,7 +179,7 @@ def test_several_arguments_are_pushed() -> None:
     text = cs.ap1
     assert " CLA+2 PF,B6+1" in text
     assert " Z BAU+2 @K,B6+1" in text
-    assert " Z BAU+2 @*X,B6+1" in text
+    assert " Z BAU+2 @*X.,B6+1" in text  # X is X. (planner's call 42)
     assert " STO ←P1,I->B1" in text
     assert " TSR *G" in text
 
@@ -392,7 +394,6 @@ def test_boolean_values_run(*, a: bool, b: bool) -> None:
     ("line", "construct"),
     [
         ("    PRINT A", "PRINT"),
-        ("    B = SL^3", "SL^k"),
     ],
 )
 def test_not_implemented_yet(line: str, construct: str) -> None:
@@ -450,3 +451,281 @@ def test_runs_under_spirel1968() -> None:
     got = [float_value(s.machine.mem[cells + k]) for k in range(4)]
     assert got == [-9.0, 4.0, 1.0, 3.0]
     assert float_value(value_of(s, cs, "H", "Y")) == 3.0
+
+
+# ------------------------------------------------------------ Task 6
+
+CONTROL = PROGRAMS / "demo-1967-control.genie"
+
+
+def test_control_program_runs() -> None:
+    cs = compile67(CONTROL.read_text())
+    s = Spirel1968()
+    _load68(s, cs)
+    m = s.machine
+    halt = s.execute("CTRL", [0])
+    assert halt is Halt.HTR, m.halt_detail
+
+    def internal(name: str) -> int:
+        return value_of(s, cs, "CTRL", name)
+
+    assert float_value(internal("y")) == 31.0
+    assert float_value(internal("K")) == 2.0
+    assert mant_to_int(internal("SUM")) == 9
+    assert mant_to_int(internal("T")) == 10
+    assert float_value(internal("N")) == 4.0
+    assert internal("BIG") == _TRUE
+    assert mant_to_int(internal("F5")) == 120
+    assert float_value(internal("AP")) == 7.0
+    assert mant_to_int(internal("S3")) == 1
+    assert mant_to_int(internal("I.")) == 7
+    assert m.light_on(SL, 1 << (15 - 3))
+    assert not m.light_on(SL, 1 << (15 - 4))
+    assert m.printer.lines == [""]  # PAGE 1 spaces one line (call 36)
+
+
+def test_lights_use_lur_in_1967() -> None:
+    # 1967 p.99 (planner's call 20); 1964 GENIE keeps the LRS of SP64
+    # p.99.
+    lines = ("F(A,T).=SEQ", "    T = SL^5", "END")
+    cs = compile67(wrap(*lines, define=("BOOLEAN T",)))
+    assert _contains(cs.ap1, ["CLA SL", "LUR @d10", "ORU @77776"])
+    old = compile64(wrap(*lines, define=("BOOLEAN T",)))
+    assert _contains(old.ap1, ["CLA SL", "LRS @d10", "ORU @77776"])
+    cs = compile67(
+        wrap(
+            "F(A,T).=SEQ",
+            "    INTEGER K",
+            "    K = 5",
+            "    T = SL^K",
+            "END",
+            define=("BOOLEAN T",),
+        )
+    )
+    run = ["CLA K", "BUS @d15,U->R", "CLA SL", "LUR *R", "ORU @77776"]
+    assert _contains(cs.ap1, run)
+
+
+def _contains(ap1: str, run: list[str]) -> bool:
+    """Say whether the orders RUN stand together in AP1, labels and
+    comments dropped.
+    """
+    orders = []
+    for line in ap1.splitlines():
+        words = line.partition(";")[0].split()
+        if line[:1] != " ":
+            words = words[1:]
+        orders.append(" ".join(words))
+    return any(orders[k : k + len(run)] == run for k in range(len(orders)))
+
+
+def _run_internals(
+    src: str, name: str, params: list[int], wanted: list[str]
+) -> list[int]:
+    """Run program NAME of SRC under Spirel1968; return its internals."""
+    cs = compile67(src)
+    s = Spirel1968()
+    _load68(s, cs)
+    cells = s.take(len(params))
+    for k, w in enumerate(params):
+        s.machine.mem[cells + k] = w
+    args = [cells + k for k in range(len(params))]
+    halt = s.execute(name, args if len(args) > 1 else params)
+    assert halt is Halt.HTR, s.machine.halt_detail
+    return [value_of(s, cs, name, w) for w in wanted]
+
+
+def test_boolean_templates_1967() -> None:
+    # 1967 p.98: AND for P*Q (p.98's ORU is a misprint), CLA -A; SYD B
+    # for P/Q, -I ORU -A for not P.
+    src = wrap(
+        "F(P,Q).=SEQ",
+        "    BOOLEANS R,R2,R3",
+        "    R = P*Q",
+        "    R2 = P/Q",
+        "    R3 = not P",
+        "END",
+        define=("BOOLEANS P,Q",),
+    )
+    text = compile67(src).ap1
+    assert " AND *PF+d1" in text
+    assert " -U SYD *PF+d1" in text
+    assert " -I ORU -*PF" in text
+    # R is spelled R. in AP1 (planner's call 42).
+    got = _run_internals(src, "F", [_TRUE, _FALSE], ["R.", "R2", "R3"])
+    assert got == [_FALSE, _FALSE, _FALSE]  # as for 1964
+
+
+@pytest.mark.parametrize(("we", "want"), [(1.5, _TRUE), (1.0, _FALSE)])
+def test_relation_as_value(we: float, want: int) -> None:
+    # 1967 p.69 line 63; planner's call 38.
+    src = wrap(
+        "F(W,WE).=SEQ",
+        "    BOOLEAN BETA",
+        "    BETA = 1*-7 < |W-WE|",
+        "END",
+    )
+    got = _run_internals(src, "F", [float_word(1.0), float_word(we)], ["BETA"])
+    assert got == [want]
+
+
+def test_shape_mismatch_relation_is_constant() -> None:
+    # Planner's call 23: J = C, C a vector, is FALSE, and C is not
+    # referred to.
+    src = wrap(
+        "F(J,T2).=SEQ",
+        "    INTEGER T",
+        "    T = 1 if J = C, 0",
+        "END",
+        define=("VECTOR C", "INTEGERS J,T2"),
+    )
+    cs = compile67(src)
+    assert program(cs, "F").prefix == ()
+    assert not any(
+        line.split()[1:2] == ["REF"] for line in cs.ap1.splitlines()
+    )
+    got = _run_internals(src, "F", [int_to_word(1), 0], ["T"])
+    assert got == [int_to_word(0)]
+
+
+def test_ap2_spaced_octal_literal() -> None:
+    # Planner's call 53; EXAMPLE3's LT7 +00000 3120 0000 00135 (1967
+    # p.68, p.70).
+    cs = compile67(
+        wrap("F(A,B).=SEQ", "        LT7     +00000 3120 0000 00135", "END")
+    )
+    line = next(
+        line for line in cs.ap1.splitlines() if line.split()[:1] == ["LT7"]
+    )
+    label = line.split()[1]
+    assert label.startswith("←")
+    p = program(cs, "F")
+    at = assemble(cs.ap1).symbols[label].value
+    assert p.words[at - 1] == 0o00000_3120_0000_00135
+
+
+def test_org_program() -> None:
+    # 1967 p.49: an ORG program has no prologue and a one-word END.
+    cs = compile67(
+        wrap(
+            "G(A).=ORG",
+            "    PF  RWT     END",
+            "        CLA     @5, U->T7",
+            "        TRA     END",
+            "END",
+        )
+    )
+    p = program(cs, "G")
+    assert "@*136" not in cs.ap1
+    assert "@*137" not in cs.ap1
+    assert p.words[p.end - 1] == 0o01_01000_00_4000_00000  # TRA Z
+    assert len(p.words) == p.end  # nothing after the one-word END
+    s = Spirel1968()
+    _load68(s, cs)
+    assert s.execute("G", [0]) is Halt.HTR, s.machine.halt_detail
+    assert s.machine.a[7] == 5
+
+
+def test_deep_recursion_stops_cleanly() -> None:
+    # Review Focus 3: the B6-list (*112) fills; SAVE stops the run.
+    cs = compile67(CONTROL.read_text())
+    s = Spirel1968()
+    _load68(s, cs)
+    halt = s.execute("FACTL", [int_to_word(40)])
+    assert halt is Halt.HANG
+    assert "SAVE: the B6-list (*112) is full" in s.machine.halt_detail
+
+
+def test_recursion_runs() -> None:
+    cs = compile67(CONTROL.read_text())
+    s = Spirel1968()
+    _load68(s, cs)
+    b6 = s.machine.b[6]
+    halt = s.execute("FACTL", [int_to_word(6)])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert mant_to_int(s.machine.a[7]) == 720
+    assert s.machine.b[6] == b6  # p + i + 1 backed up (1967 p.85)
+
+
+def test_rseq_templates() -> None:
+    # 1967 p.86: the single scalar entry and the END of all cases.
+    cs = compile67(CONTROL.read_text())
+    entry = [
+        "CLA,WTG+2 END+1",
+        "B6 RWT END+1,B6+1",
+        "B6 ADD -@*END+3,U->B6",
+        "-Z TRA @*136,U->R",
+        "SPF @*END+1",
+        "T7 STO PF+d1",
+    ]
+    text = program(cs, "FACTL").ap1
+    assert _contains(text, entry)
+    end = [
+        "TRA @*137",
+        "CLA,WTG Z",
+        "STO,WTG END+1,B6-1",
+        "PF AB6 @77776,U->R",  # -i, i = 1: k
+        "T7 AB6 @77777,R->CC",  # -p, p = 0
+    ]
+    assert _contains(text, end)
+
+
+@pytest.mark.xfail(strict=True, reason="VSPACE stand-in: Task 8")
+def test_erase_frees() -> None:
+    # 1967 p.35, p.95: CLA A,U->B1 / Z TSR @*135,U->B2 / SPF @*END+1.
+    src = wrap(
+        "F(A,B).=SEQ",
+        "    EXECUTE VSPACE(V,3)",
+        "    ERASE V",
+        "END",
+        define=("VECTOR V",),
+    )
+    cs = compile67(src)
+    s = Spirel1968()
+    _load68(s, cs)
+    cells = s.take(2)
+    halt = s.execute("F", [cells, cells + 1])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    v = s.lookup("V")
+    assert v is not None
+    assert s.machine.mem[v] == 0
+
+
+def test_predicates_and_executes_run() -> None:
+    # and, or and NEO (1967 p.30-31), and conditional and compound
+    # EXECUTE (p.37): the shared walk, already generated (PASS, not RED).
+    src = wrap(
+        "S(P,Q).=SEQ",
+        "    Q = P+1.0",
+        "END",
+        "F(A,B).=SEQ",
+        "    INTEGERS I1,I2",
+        "    I1 = 1 if A < B and B /= 0.0 or A = 0.0, 0",
+        "    I2 = 1 if NEO, 0",
+        "    EXECUTE S(A,C) if A < B, S(B,C)",
+        "    EXECUTE S(D,E), D = 2A",
+        "END",
+        define=("FUNCTION S",),
+    )
+    got = _run_internals(
+        src,
+        "F",
+        [float_word(3.0), float_word(2.0)],
+        ["I1", "I2", "C", "D", "E"],
+    )
+    assert got[:2] == [int_to_word(0), int_to_word(1)]
+    assert [float_value(w) for w in got[2:]] == [3.0, 6.0, 7.0]
+
+
+@pytest.mark.parametrize(("a", "want"), [(0o4, _FALSE), (0o2, _TRUE)])
+def test_bit_of_a_boolean_variable(a: int, want: int) -> None:
+    # A^k of any Boolean A is bit k of its 15 rightmost bits (1967 p.25
+    # rule 9, p.99).
+    src = wrap("F(A,T).=SEQ", "    T = A^14", "END", define=("BOOLEANS A,T",))
+    assert _contains(compile67(src).ap1, ["CLA *PF", "LUR @d1", "ORU @77776"])
+    s = Spirel1968()
+    _load68(s, compile67(src))
+    cells = s.take(2)
+    s.machine.mem[cells] = a
+    assert s.execute("F", [cells, cells + 1]) is Halt.HTR
+    assert s.machine.mem[cells + 1] == want

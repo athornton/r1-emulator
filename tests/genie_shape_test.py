@@ -348,4 +348,4 @@ def test_scalar_program_shape_1967() -> None:
     rpt1 = p.words[symbols["←RPT1"].value - 1]
     assert fields(for1)[:5] == fields(pfit.words[0o55 - 1])[:5]
     assert fields(rpt1)[:5] == fields(pfit.words[0o105 - 1])[:5]
-    assert " Z BAU+2 @*X,B6+1" in p.ap1
+    assert " Z BAU+2 @*X.,B6+1" in p.ap1  # X is X. (planner's call 42)
