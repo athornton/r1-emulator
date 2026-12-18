@@ -73,8 +73,5 @@ from the data as R1 words (1.1 is not one). Results agree within
 R1 holds a value to about 2^-40 of it, and RESID = YDATA - YCALC
 cancels.
 
-The quadratic run needs PFIT's line 26 to put the new row's codeword in
-XDATA's block. As transcribed (`#34+B3+1`) it does not, and the run
-stops at TRAN with `GENIE: the matrix at 771 has rows of different
-lengths`; `test_pfit_runs` is an expected failure until line 26 is ruled
-on (see `1967-pfit.md`). The linear run does not reach line 26.
+The quadratic run goes through PFIT's AP2 block, whose line 26 is read
+`#B4+B3+1` (see `1967-pfit.md`); the linear run does not reach it.

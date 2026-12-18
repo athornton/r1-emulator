@@ -348,26 +348,22 @@ def test_pfit_shape() -> None:
     assert ours[-1] == float_word(2.0**47)
     # The AP2 block (lines 14-40), word by word against the
     # back-translation's 30-54: the fields, and the address unless it
-    # is CC-relative (SPF *END+1, IF(NZE)TRA LOOP).  Two words are known
-    # differences (1967-pfit.md):
-    # - line 26, the source's `#34+B3+1` (1967 p.57) where the
-    #   back-translation's word 42 reads `@33+B4+1` (p.61 line 55);
-    # - line 27's BNA, which the back-translator printed `00204` (p.61).
+    # is CC-relative (SPF *END+1, IF(NZE)TRA LOOP).  Line 26 is
+    # `#B4+B3+1` on page 57 and `@B3+B4+1` at p.61 word 42 (1967-pfit.md).
+    # Line 27's BNA, which the back-translator printed `00204`, is the
+    # one word compared apart.
     first = symbols["LOOP"].value - (0o51 - 0o30)
     assert symbols["←FOR1"].value - first == 0o54 - 0o30 + 1
     for at in range(0o30, 0o55):
-        if at in (0o42, 0o43):
+        if at == 0o43:
             continue
         o, t = ours[first - 1 + at - 0o30], theirs.words[at - 1]
         assert fields(o) == fields(t), f"word {at:o}"
         if not fields(o)[5] & _CC:
             assert o & 0o77777 == t & 0o77777, f"word {at:o}"
-    # Line 26: -B2 ADD, immediate, U->B3 in both; the source's 34 and B3
-    # (BM 10) against the back-translation's 33 and B4 (BM 20).
-    o, t = ours[first - 1 + 0o42 - 0o30], theirs.words[0o42 - 1]
-    assert fields(o)[:5] == fields(t)[:5]
-    assert (fields(o)[5], o & 0o77777) == (0o10, 34 + 1)
-    assert (fields(t)[5], t & 0o77777) == (0o20, 0o33 + 1)
+    line26 = ours[first - 1 + 0o42 - 0o30]
+    assert line26 == theirs.words[0o42 - 1]
+    assert (fields(line26)[5], line26 & 0o77777) == (0o30, 1)  # B3+B4+1
     # Line 27: B3 BNA B4+1,U->R; the back-translator printed 00204.
     o, t = ours[first - 1 + 0o43 - 0o30], theirs.words[0o43 - 1]
     assert fields(o)[1] == 0o21600

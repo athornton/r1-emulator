@@ -14,8 +14,6 @@ import math
 from fractions import Fraction
 from pathlib import Path
 
-import pytest
-
 from r1_emulator.cpu import Halt
 from r1_emulator.genie.library import Shape
 from r1_emulator.genie.run import RunResult, run_1967
@@ -158,15 +156,6 @@ def check_pfit(data: str, mc: int) -> None:
         assert math.isclose(float_value(word), float(c), rel_tol=1e-11)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "line 26 as transcribed (#34+B3+1) puts the new row's codeword at"
-        " 45, not in XDATA's block; the run stops at TRAN.  Read as"
-        " #B4+B3+1 (and the back-translation's word 42 as @B3+B4+1), PFIT"
-        " runs and this passes: a ruling is asked for (task-9-report.md)."
-    ),
-)
 def test_pfit_runs() -> None:
     check_pfit("1967-pfit.data", 3)
 

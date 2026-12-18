@@ -10,8 +10,9 @@
 # AP1's are.  It prints no `@` on TRA, SPF and STO; `r1 asm` sets their
 # immediate bit as the octal of page 59 has it.  The reference words sit
 # at -7 ... 0 (relative 77770-77777), word 1 is L1, and END is word 306.
-# Line 55 (word 42) prints `a33+B4+1` where the source listing (page 57,
-# line 26) prints `#34+B3+1`; line 56 (word 43) prints 00204 where the
+# Line 55 (word 42) is read `aB3+B4+1`: the B of B3 lost its left stroke
+# and prints like 3 (see 1967-pfit.md); the source, page 57 line 26, is
+# read `←B4+B3+1` the same way.  Line 56 (word 43) prints 00204 where the
 # source has BNA.
 
 PFIT    ORG
@@ -56,7 +57,7 @@ L30     Z    BAU         PF,U->B1
              SPF         *L307
              CLA         B1,U->B4
              CRL         17,R->B3
-        -B2  ADD         @33+B4+1,U->B3
+        -B2  ADD         @B3+B4+1,U->B3
         B3   00204       B4+1,U->R
              CRL         17
              LRL         14

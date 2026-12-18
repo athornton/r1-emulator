@@ -18,7 +18,7 @@ PFIT(XDATA, YDATA, WGHTS, COEFS, YCALC, RESID, SQSUM, SIGMA).=SEQ
         SPF     *END+1
         CLA     B1, U->B4
         CRL     15, R->B3
-    -B2 ADD     #34+B3+1, U->B3
+    -B2 ADD     #B4+B3+1, U->B3
     B3  BNA     B4+1, U->R
         CRL     15
         LRL     12
