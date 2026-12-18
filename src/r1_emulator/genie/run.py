@@ -1,10 +1,14 @@
-"""Run compiled 1964 GENIE programs from a run tape.
+"""Run compiled GENIE programs from a run tape.
 
 `run_1964` sets up the 1964 Genie SPIREL layout with the runtime
 stand-ins (`runtime64.install`), loads the programs as SPIREL's symbolic
 load does (planner's call 12), and mounts a run tape that executes the
-entry program (1964 p.57), followed by the data.  DATA text is typed as
-Flexowriter frames; the stand-ins read the frames, never the text.
+entry program (1964 p.57), followed by the data.  `run_1967` does the
+same for 1967 GENIE under the 1968 SPIREL layout, with the library
+entered by name (`runtime67.install67`) and each program loaded with its
+reference words before word 1 (planner's call 43).  `run` picks one by
+dialect.  DATA text is typed as Flexowriter frames; the stand-ins read
+the frames, never the text.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..asm import ap2_name
-from ..cpu import Halt
+from ..cpu import Halt, Machine
 from ..devices import (
     FLEX_CR,
     FLEX_FEED,
@@ -23,26 +27,40 @@ from ..devices import (
     FLEX_UPPER_CASE,
     flex_frames,
 )
-from ..spirel import SPIREL_ENTRY, GenieSpirel1964, run_tape
+from ..spirel import GenieSpirel, GenieSpirel1964, Spirel1968, run_tape
+from .dialect import Dialect
 from .runtime64 import install
+from .runtime67 import install67
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from ..era import Era
     from .objfile import CompiledProgram
 
-__all__ = ["RunResult", "default_entry", "entry_name", "run_1964"]
+__all__ = [
+    "RunResult",
+    "default_entry",
+    "entry_name",
+    "run",
+    "run_1964",
+    "run_1967",
+]
 
 
 @dataclass
-class RunResult:
-    """How a run ended, and what it printed and punched."""
+class RunResult[S: GenieSpirel = GenieSpirel1964]:
+    """How a run ended, and what it printed and punched.
+
+    S is the layout the programs ran under: a bare ``RunResult`` is a
+    1964 run's, as `run_1964` gives; `run_1967` gives a `Spirel1968`'s.
+    """
 
     halt: Halt
     detail: str
     printer: list[str]
     punch: list[int]
-    spirel: GenieSpirel1964
+    spirel: S
     unread_data: bool = False
     """Whether the run tape reader stopped before the end of DATA's text.
 
@@ -119,7 +137,7 @@ def run_1964(
     data: str = "",
     data_frames: Sequence[int] = (),
     steps: int = 5_000_000,
-) -> RunResult:
+) -> RunResult[GenieSpirel1964]:
     """Load PROGRAMS and run ENTRY (by default, see `default_entry`).
 
     The reader holds the run tape, then DATA typed as Flexowriter frames,
@@ -139,22 +157,105 @@ def run_1964(
     """
     tape = run_tape(entry if entry is not None else default_entry(programs))
     text = flex_frames(data)
-    frames = tape + text + list(data_frames)
     s = GenieSpirel1964()
     install(s)
-    m = s.machine
     for p in programs:
         try:
             s.load_program(p.name, list(p.words), p.refs, p.fixed)
         except ValueError as exc:
             detail = f"GENIE: loading {p.name}: {exc}"
             return RunResult(Halt.HANG, detail, [], [], s)
+    return _run(s, tape, text, data_frames=data_frames, steps=steps)
+
+
+def run_1967(
+    programs: Sequence[CompiledProgram],
+    *,
+    entry: str | None = None,
+    data: str = "",
+    data_frames: Sequence[int] = (),
+    steps: int = 5_000_000,
+    era: Era | None = None,
+) -> RunResult[Spirel1968]:
+    """Load 1967 PROGRAMS under the 1968 SPIREL and run ENTRY.
+
+    As `run_1964`, on a `Spirel1968` with the 1967 library installed
+    (`install67`), on ERA's machine (`None`: the 24K machine of 1968).
+    Each program is loaded with its reference words before word 1; the
+    run tape activates STEX and executes ENTRY by name, and the reader
+    starts at 21 (planner's calls 21, 25 and 58).
+
+    Raises
+    ------
+    ValueError
+        Before running, if DATA has a character with no Flexowriter code,
+        or if there is no ENTRY and no `default_entry`.
+    """
+    tape = run_tape(entry if entry is not None else default_entry(programs))
+    text = flex_frames(data)
+    s = Spirel1968(None if era is None else Machine(era=era))
+    install67(s)
+    for p in programs:
+        try:
+            s.load_program(
+                p.name, list(p.words), p.refs, p.fixed, prefix=p.prefix
+            )
+        except ValueError as exc:
+            detail = f"GENIE: loading {p.name}: {exc}"
+            return RunResult(Halt.HANG, detail, [], [], s)
+    return _run(s, tape, text, data_frames=data_frames, steps=steps)
+
+
+def run(
+    programs: Sequence[CompiledProgram],
+    dialect: Dialect,
+    *,
+    entry: str | None = None,
+    data: str = "",
+    data_frames: Sequence[int] = (),
+    steps: int = 5_000_000,
+    era: Era | None = None,
+) -> RunResult[GenieSpirel1964] | RunResult[Spirel1968]:
+    """Run PROGRAMS of DIALECT: `run_1964` or `run_1967`.
+
+    ERA is the machine's for 1967 GENIE; 1964 GENIE always runs on the 8K
+    machine of 1963.
+    """
+    if dialect is Dialect.GENIE_1964:
+        return run_1964(
+            programs,
+            entry=entry,
+            data=data,
+            data_frames=data_frames,
+            steps=steps,
+        )
+    return run_1967(
+        programs,
+        entry=entry,
+        data=data,
+        data_frames=data_frames,
+        steps=steps,
+        era=era,
+    )
+
+
+def _run[S: GenieSpirel](
+    s: S,
+    tape: list[int],
+    text: list[int],
+    *,
+    data_frames: Sequence[int],
+    steps: int,
+) -> RunResult[S]:
+    """Mount TAPE, then TEXT and DATA_FRAMES, and run S's reader."""
+    frames = tape + text + list(data_frames)
+    m = s.machine
     m.reader.mount(frames)
-    m.start(SPIREL_ENTRY)
+    m.start(s.reader)
     halt = m.run(steps)
-    start = max(len(tape), s.run_tape_stop)
+    read_to = max(len(tape), s.run_tape_stop)
     unread = not _BLANK.issuperset(
-        m.reader.frames[start : len(tape) + len(text)]
+        m.reader.frames[read_to : len(tape) + len(text)]
     )
     return RunResult(
         halt,

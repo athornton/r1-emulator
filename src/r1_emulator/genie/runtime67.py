@@ -1,0 +1,660 @@
+"""Python stand-ins for the 1967 GENIE library, registered by name.
+
+The 1967 library routines are documented in the library manual (LIB67)
+but no listing of them survives.  The ones scalar programs need are
+written here in Python from what LIB67 and the GENIE manual say of
+them, and registered in `STAND_INS_67` by their Symbol Table name (AP1
+spelling).  `install67` enters each in a `Spirel1968`'s ST and VT, as
+the library was (LIB67 p.3, p.20; planner's call 29), and names it in
+``stand_ins_named``.  None of this is the original code.
+
+Conventions (LIB67 p.17-19, p.164):
+
+- A function is called ``TSR *NAME`` with its argument in T7, and
+  returns through PF with its result in U and T7.  SIN and COS also
+  leave the other function in R, and SINH leaves COSH there (LIB67
+  p.63, p.144, p.145; planner's call 24).
+- FXEXP and FLEXP take the base in U and the power in R (LIB67 p.89,
+  p.92; planner's call 40).
+- CONTROL takes its four arguments on the B6-list (LIB67 p.61), as
+  1964's did.
+- ←INOU is entered by ``TRA`` with the operation in B1, then a
+  parameter word per item and a null word, and returns after the null
+  word (LIB67 p.164; planner's calls 8 and 30).
+- A library error does not stop the run: the routine gives the result
+  LIB67's tables give (LIB67 p.4-5 and each routine's page) and prints
+  ``ERROR IN NAME ARGUMENT x`` (planner's call 32; ←ERPR's text is
+  lost).  What the manual does not cover, such as a result too large
+  for a word, stops the run as in 1964 (planner's call 13).
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+import weakref
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from ..cpu import SL, Machine
+from ..devices import flex_frames
+from ..word import float_value, float_word, int_to_word, mant_to_int
+from .analyse import FALSE_WORD, TRUE_WORD
+from .library import Shape
+from .runtime import (
+    INTEGER_RANGE,
+    NAME_BITS,
+    SL14,
+    STAR,
+    Operand,
+    control,
+    decode_parameter,
+    fail,
+    format_lines,
+    format_number,
+    number,
+    punch_scalar,
+    read_decimal,
+    read_scalar,
+    result,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from ..spirel import Spirel1968
+
+__all__ = [
+    "STAND_INS_67",
+    "NamedStandIn",
+    "format_print_1967",
+    "install67",
+]
+
+_INTEGER_LIMIT = 1 << 14  # DATA integers, 1967 p.38
+_EXPONENTS = "*"  # DATA exponents, 1967 p.38 (planner's call 56)
+_LIMIT_170 = 170.0  # EXP, SINH, COSH, TANH (LIB67 p.4)
+_TRIG_LIMIT = float(1 << 47)  # SIN, COS, TAN (LIB67 p.144, p.151)
+_FIX_LIMIT = 16383.5  # LIB67 p.88
+
+# (B1) for ←INOU (LIB67 p.164; planner's call 30), and 14 for DATA of a
+# matrix, our extension (call 30).
+_DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
+_INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
+_DATA_MATRICES = 0o14
+_VERBS = {
+    _DPUNCH: "DPUNCH",
+    _READ: "READ",
+    _PRINT: "PRINT",
+    _PUNCH: "PUNCH",
+    _DATA: "DATA",
+    _INPUT: "INPUT",
+    _OUTPUT: "OUTPUT",
+    _DATA_MATRICES: "DATA",
+}
+_LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
+
+
+@dataclass(frozen=True)
+class NamedStandIn:
+    """A 1967 library routine provided in Python, entered in ST by name."""
+
+    name: str  # ST name, AP1 spelling, e.g. "SQR", "←INOU"
+    routine: Callable[[Spirel1968, Machine], None]
+    source: str  # e.g. "LIB67 p.149"
+    registers: str  # one line for docs/genie.md
+
+
+# ------------------------------------------------------- library errors
+
+
+def _error(m: Machine, name: str, argument: int) -> None:
+    """Print planner's call 32's error line for NAME and its ARGUMENT."""
+    m.printer.lines.append(
+        f"ERROR IN {name} ARGUMENT {format_number(argument)}"
+    )
+
+
+def _word(m: Machine, name: str, x: float) -> int | None:
+    """Return X as a float word, or stop the run if no word holds it."""
+    try:
+        if not math.isfinite(x):
+            raise OverflowError(x)
+        return float_word(x)
+    except OverflowError:
+        fail(m, f"{name}: the result is too large")
+        return None
+
+
+# ------------------------------------------------ elementary functions
+
+# Each returns (result, error): the result LIB67 gives, and whether it
+# prints the error line.  x is the argument as a float.
+_Rule = Callable[[float], tuple[float, bool]]
+
+
+def _sqr(x: float) -> tuple[float, bool]:
+    return (0.0, True) if x < 0 else (math.sqrt(x), False)
+
+
+def _exp(x: float) -> tuple[float, bool]:
+    # "if argument < -170.0, gives result = 0; if argument > 170.0, gives
+    # result for argument = 170.0 and prints error message" (LIB67 p.4):
+    # the message is only for the second.
+    if x < -_LIMIT_170:
+        return 0.0, False
+    if x > _LIMIT_170:
+        return math.exp(_LIMIT_170), True
+    return math.exp(x), False
+
+
+def _log(x: float) -> tuple[float, bool]:
+    return (x, True) if x <= 0 else (math.log(x), False)
+
+
+def _log10(x: float) -> tuple[float, bool]:
+    return (0.0, True) if x <= 0 else (math.log10(x), False)
+
+
+def _sin(x: float) -> tuple[float, bool]:
+    return (0.0, True) if abs(x) >= _TRIG_LIMIT else (math.sin(x), False)
+
+
+def _cos(x: float) -> tuple[float, bool]:
+    return (0.0, True) if abs(x) >= _TRIG_LIMIT else (math.cos(x), False)
+
+
+def _tan(x: float) -> tuple[float, bool]:
+    # LIB67 p.151: |A| >= 2^47, or a multiple of pi/2, gives 0 and the
+    # error; cos x is never exactly 0 for a float x but is tested anyway.
+    if abs(x) >= _TRIG_LIMIT or math.cos(x) == 0:
+        return 0.0, True
+    return math.tan(x), False
+
+
+def _cot(x: float) -> tuple[float, bool]:
+    # LIB67 p.65: a multiple of pi gives 0 and the error; sin x is 0 only
+    # at x = 0 for a float x.
+    if math.sin(x) == 0:
+        return 0.0, True
+    return math.cos(x) / math.sin(x), False
+
+
+def _asin(x: float) -> tuple[float, bool]:
+    return (0.0, True) if abs(x) > 1 else (math.asin(x), False)
+
+
+def _atan(x: float) -> tuple[float, bool]:
+    return math.atan(x), False
+
+
+def _sinh(x: float) -> tuple[float, bool]:
+    if abs(x) > _LIMIT_170:
+        return math.copysign(math.sinh(_LIMIT_170), x), True
+    return math.sinh(x), False
+
+
+def _cosh(x: float) -> tuple[float, bool]:
+    if abs(x) > _LIMIT_170:
+        return math.cosh(_LIMIT_170), True
+    return math.cosh(x), False
+
+
+def _tanh(x: float) -> tuple[float, bool]:
+    # LIB67 p.4: beyond 170.0 |result| = 1.0, with no error message.
+    if abs(x) > _LIMIT_170:
+        return math.copysign(1.0, x), False
+    return math.tanh(x), False
+
+
+def _asinh(x: float) -> tuple[float, bool]:
+    return math.asinh(x), False
+
+
+def _acosh(x: float) -> tuple[float, bool]:
+    return (0.0, True) if x < 1 else (math.acosh(x), False)
+
+
+def _atanh(x: float) -> tuple[float, bool]:
+    return (0.0, True) if abs(x) >= 1 else (math.atanh(x), False)
+
+
+def _gamma(x: float) -> tuple[float, bool]:
+    # LIB67 p.5: -27.0 < x < 55.0 and x not a negative integer; 0, where
+    # gamma has a pole, is taken as one too (our reading).
+    if not -27.0 < x < 55.0 or (x <= 0 and x.is_integer()):
+        return 0.0, True
+    return math.gamma(x), False
+
+
+def _lgamma(x: float) -> tuple[float, bool]:
+    # LIB67 p.5: x >= 0; at 0, where log gamma is infinite, the error too
+    # (our reading).
+    if x <= 0:
+        return 0.0, True
+    return math.lgamma(x), False
+
+
+def _elementary(
+    name: str, rule: _Rule, other: _Rule | None = None
+) -> Callable[[Spirel1968, Machine], None]:
+    """Return the stand-in of an elementary function NAME.
+
+    The argument is in T7 (an integer is taken at its value); the result
+    goes to U and T7, and OTHER's to R (SIN, COS, SINH).  An argument
+    outside the domain gets RULE's result and the error line.
+    """
+
+    def routine(s: Spirel1968, m: Machine) -> None:
+        argument = m.a[7]
+        x = float(number(argument))
+        value, error = rule(x)
+        if error:
+            _error(m, name, argument)
+        word = _word(m, name, value)
+        if word is None:
+            return
+        if other is not None:
+            r = 0 if error else _word(m, name, other(x)[0])
+            if r is None:
+                return
+            m.r = r
+        result(m, word)
+
+    return routine
+
+
+# ------------------------------------------ conversions, tests, powers
+
+
+def _fix(s: Spirel1968, m: Machine) -> None:
+    """FIX: the integer closest to T7, halves rounded up in absolute value
+    (LIB67 p.88; planner's call 62); |x| >= 16383.5 gives 0 and the
+    error line.
+    """
+    argument = m.a[7]
+    x = float(number(argument))
+    if abs(x) >= _FIX_LIMIT:
+        _error(m, "FIX", argument)
+        result(m, int_to_word(0))
+        return
+    n = math.floor(abs(x) + 0.5)
+    result(m, int_to_word(-n if x < 0 else n))
+
+
+def _float(s: Spirel1968, m: Machine) -> None:
+    """FLOAT: an integer's floating equivalent; a float is kept (LIB67
+    p.90).
+    """
+    argument = m.a[7]
+    if argument >> 48 != 0:
+        result(m, argument)
+        return
+    word = _word(m, "FLOAT", float(mant_to_int(argument)))
+    if word is not None:
+        result(m, word)
+
+
+def _parity(
+    name: str, page: str, *, even: bool
+) -> Callable[[Spirel1968, Machine], None]:
+    """EVEN and ODD: TRUE (-0) or FALSE (-1) for the integer in T7 (LIB67
+    p.83, p.126).  LIB67 does not say what a float gives; it stops the
+    run, as 1964's EVEN did.
+    """
+
+    def routine(s: Spirel1968, m: Machine) -> None:
+        word = m.a[7]
+        if word >> 48 != 0:
+            fail(m, f"{name} of a number that is not an integer ({page})")
+            return
+        is_even = mant_to_int(word) % 2 == 0
+        result(m, TRUE_WORD if is_even == even else FALSE_WORD)
+
+    return routine
+
+
+def _fxexp(s: Spirel1968, m: Machine) -> None:
+    """FXEXP: (U) to the integer power (R), of (U)'s type (LIB67 p.92).
+
+    An integer base with a negative power gives 0 when |base| > 1, and 1
+    or -1 for a base of 1 or -1 (1967 p.25; planner's call 40).  A zero
+    base with a power <= 0 gives 0 and the error line.  A result too
+    large for a word stops the run.
+    """
+    base_word, power = m.a[1], mant_to_int(m.a[2])
+    base = number(base_word)
+    if base == 0 and power <= 0:
+        _error(m, "FXEXP", base_word)
+        result(m, 0)
+        return
+    if isinstance(base, float):
+        try:
+            value = base**power
+        except OverflowError:
+            value = math.inf
+        word = _word(m, "FXEXP", value)
+        if word is not None:
+            result(m, word)
+        return
+    if power < 0:
+        n = 0 if abs(base) > 1 else base ** (-power)
+    elif abs(base) > 1 and power >= 47:
+        n = INTEGER_RANGE  # too large; not computed
+    else:
+        n = base**power
+    if abs(n) >= INTEGER_RANGE:
+        fail(m, "FXEXP: the result is too large")
+        return
+    result(m, int_to_word(n))
+
+
+def _flexp(s: Spirel1968, m: Machine) -> None:
+    """FLEXP: the float (U) to the float power (R), by LOG and EXP (LIB67
+    p.89); (U) <= 0 gives 0 and the error line.
+    """
+    base_word = m.a[1]
+    base, power = float(number(base_word)), float(number(m.a[2]))
+    if base <= 0:
+        _error(m, "FLEXP", base_word)
+        result(m, 0)
+        return
+    try:
+        value = math.exp(power * math.log(base))
+    except OverflowError:
+        value = math.inf
+    word = _word(m, "FLEXP", value)
+    if word is not None:
+        result(m, word)
+
+
+# --------------------------------------------------------------- PRINT
+
+
+def format_print_1967(
+    items: Sequence[tuple[str, Shape, Sequence[Sequence[int]] | None]],
+) -> list[str]:
+    """Return the printer lines of a 1967 PRINT (planner's call 31).
+
+    ITEMS are (name, shape, rows) as `runtime.format_lines` takes them.
+    Scalars print four to a line (1967 p.39), each field
+    ``f"{name:<6}{format_number(w):<19}"``, the fields joined by two
+    spaces and the line right-stripped.  A vector or matrix breaks the
+    run of scalars and prints as in 1964 GENIE (planner's call 9).
+    """
+    lines: list[str] = []
+    fields: list[str] = []
+
+    def flush() -> None:
+        lines.extend(
+            "  ".join(fields[k : k + 4]).rstrip()
+            for k in range(0, len(fields), 4)
+        )
+        fields.clear()
+
+    for name, shape, rows in items:
+        if shape is Shape.SCALAR:
+            if rows is None:
+                msg = "a scalar has a value"
+                raise ValueError(msg)
+            fields.append(f"{name:<6}{format_number(rows[0][0]):<19}")
+            continue
+        flush()
+        lines.extend(format_lines(name, shape, rows))
+    flush()
+    return lines
+
+
+# ------------------------------------------------------------- ←INOU
+
+
+@dataclass
+class _Inou:
+    """What ←INOU keeps of a Spirel1968 while a user's INPUT or OUTPUT
+    program runs: where it returns to, and the operations it interrupted.
+    """
+
+    resume: int
+    pending: list[tuple[int, int, int]] = field(default_factory=list)
+
+
+_INOU: weakref.WeakKeyDictionary[Spirel1968, _Inou] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _inou(s: Spirel1968, m: Machine) -> None:
+    """←INOU: the I/O program (LIB67 p.164; planner's call 30).
+
+    (B1) is 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6
+    OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14 DATA of matrices (our extension);
+    the parameter words follow the TRA (P2), and it returns after the
+    null word.  Scalars only in this milestone.
+    """
+    op = m.b[1]
+    if op == _DISPLAY:
+        fail(m, "DISPLAY is not implemented (no storage scope)")
+        return
+    if op == _ACCEPT:
+        fail(m, "ACCEPT is not implemented (no typewriter input)")
+        return
+    if op not in _VERBS:
+        fail(m, f"←INOU: operation {op:o} unknown (LIB67 p.164)")
+        return
+    _inou_from(s, m, op, m.special[4])  # P2: the word after the TRA
+
+
+def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
+    """Do operation OP on the parameter words from AT on, then return."""
+    printed: list[tuple[str, Shape, Sequence[Sequence[int]] | None]] = []
+    while (word := m.mem[at]) != 0:
+        operand = decode_parameter(m, at)
+        at += 1
+        if operand.kind == "array":
+            what = _array_kind(m, operand, op)
+            fail(m, f"not implemented yet: {_VERBS[op]} of {what}")
+            return
+        name_bits = word & NAME_BITS
+        if op in (_INPUT, _OUTPUT):
+            _call_user_program(s, m, op, at, name_bits | operand.address)
+            return
+        error = _scalar(s, m, op, operand, name_bits)
+        if error is not None:
+            fail(m, error)
+            return
+        if op == _PRINT:
+            printed.append(
+                (operand.name, Shape.SCALAR, [[m.mem[operand.address]]])
+            )
+    m.printer.lines.extend(format_print_1967(printed))
+    m.b[0] = at + 1
+
+
+def _array_kind(m: Machine, operand: Operand, op: int) -> str:
+    """Return "a vector" or "a matrix", as far as the word tells."""
+    if op == _DATA_MATRICES or m.mem[operand.address] & STAR:
+        return "a matrix"
+    if op == _DATA or m.mem[operand.address]:
+        return "a vector"
+    return "a vector or matrix"
+
+
+def _scalar(
+    s: Spirel1968, m: Machine, op: int, operand: Operand, name_bits: int
+) -> str | None:
+    """Do one scalar's DPUNCH, READ, PUNCH or DATA; return an error.
+
+    PRINT is done by the caller, for the whole list (call 31).
+    """
+    if op == _DPUNCH:
+        _dpunch(m, m.mem[operand.address])
+    elif op == _READ:
+        return read_scalar(m, operand, name_bits)
+    elif op == _PUNCH:
+        punch_scalar(m, operand, name_bits)
+    elif op in (_DATA, _DATA_MATRICES):
+        if not m.light_on(SL, SL14):
+            m.printer.lines.append(f"DATA {operand.name}")
+        if op == _DATA_MATRICES:
+            return f"DATA {operand.name}: a scalar in a list of matrices"
+        value = read_decimal(
+            s, m, integer_limit=_INTEGER_LIMIT, exponents=_EXPONENTS
+        )
+        if isinstance(value, str):
+            return value
+        m.mem[operand.address] = value
+    return None
+
+
+def _dpunch(m: Machine, word: int) -> None:
+    """Punch one number as DATA reads it, then a CR (planner's call 51):
+    an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*`` for
+    ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
+    """
+    if word >> 48 == 0:
+        text = f"{mant_to_int(word):+d}"
+    else:
+        text = f"{float_value(word):+.13e}".replace("e", "*")
+    for frame in flex_frames(text + "\n"):
+        m.punch.punch(frame)
+
+
+def _call_user_program(
+    s: Spirel1968, m: Machine, op: int, at: int, t7: int
+) -> None:
+    """Enter the user's program named INPUT or OUTPUT for one item, with
+    T7 as LIB67 p.95 gives it (planner's call 48); it returns to
+    ←INOU's resume word, which goes on from AT.
+
+    T7 holds the name in bits 1-30, the shape in bits 34-36 (0 for a
+    scalar; only scalars reach here in this milestone) and the address
+    in bits 40-54.
+    """
+    verb = _VERBS[op]
+    vt = s.lookup(verb)
+    if vt is None or m.mem[vt] == 0:
+        fail(m, f"{verb}: no program named {verb}")
+        return
+    state = _INOU[s]
+    state.pending.append((op, at, m.b[7]))
+    m.a[7] = t7
+    m.b[7] = state.resume
+    m.b[0] = s.word_one(vt)
+
+
+def _resume(s: Spirel1968, m: Machine) -> None:
+    """Where a user's INPUT or OUTPUT program returns to ←INOU."""
+    state = _INOU[s]
+    if not state.pending:
+        fail(m, "←INOU: a return with no INPUT or OUTPUT waiting")
+        return
+    op, at, pf = state.pending.pop()
+    m.b[7] = pf
+    _inou_from(s, m, op, at)
+
+
+# ------------------------------------------------------------ registry
+
+
+def _registry() -> dict[str, NamedStandIn]:
+    t7 = "T7 -> U, T7"
+    table = "LIB67 p.4-5"
+    entries = [
+        NamedStandIn(
+            "SIN",
+            _elementary("SIN", _sin, _cos),
+            "LIB67 p.4, p.144",
+            "T7 -> U, T7; COS in R",
+        ),
+        NamedStandIn(
+            "COS",
+            _elementary("COS", _cos, _sin),
+            "LIB67 p.4, p.63",
+            "T7 -> U, T7; SIN in R",
+        ),
+        NamedStandIn("SQR", _elementary("SQR", _sqr), table, t7),
+        NamedStandIn("EXP", _elementary("EXP", _exp), table, t7),
+        NamedStandIn("LOG", _elementary("LOG", _log), table, t7),
+        NamedStandIn("LOG10", _elementary("LOG10", _log10), table, t7),
+        NamedStandIn("TAN", _elementary("TAN", _tan), "LIB67 p.4, p.151", t7),
+        NamedStandIn("COT", _elementary("COT", _cot), "LIB67 p.4, p.65", t7),
+        NamedStandIn("ASIN", _elementary("ASIN", _asin), table, t7),
+        NamedStandIn("ATAN", _elementary("ATAN", _atan), table, t7),
+        NamedStandIn(
+            "SINH",
+            _elementary("SINH", _sinh, _cosh),
+            "LIB67 p.4, p.145",
+            "T7 -> U, T7; COSH in R",
+        ),
+        NamedStandIn("COSH", _elementary("COSH", _cosh), table, t7),
+        NamedStandIn("TANH", _elementary("TANH", _tanh), table, t7),
+        NamedStandIn("ASINH", _elementary("ASINH", _asinh), table, t7),
+        NamedStandIn("ACOSH", _elementary("ACOSH", _acosh), table, t7),
+        NamedStandIn("ATANH", _elementary("ATANH", _atanh), table, t7),
+        NamedStandIn("GAMMA", _elementary("GAMMA", _gamma), table, t7),
+        NamedStandIn("LGAMM", _elementary("LGAMM", _lgamma), table, t7),
+        NamedStandIn("FIX", _fix, "LIB67 p.88", "T7 -> U, T7 (integer)"),
+        NamedStandIn("FLOAT", _float, "LIB67 p.90", "T7 -> U, T7 (float)"),
+        NamedStandIn(
+            "EVEN",
+            _parity("EVEN", "LIB67 p.83", even=True),
+            "LIB67 p.83",
+            t7 + " (TRUE -0)",
+        ),
+        NamedStandIn(
+            "ODD",
+            _parity("ODD", "LIB67 p.126", even=False),
+            "LIB67 p.126",
+            t7 + " (TRUE -0)",
+        ),
+        NamedStandIn(
+            "FXEXP",
+            _fxexp,
+            "LIB67 p.92; 1967 p.25",
+            "U base, R integer power -> U, T7",
+        ),
+        NamedStandIn(
+            "FLEXP", _flexp, "LIB67 p.89", "U base, R float power -> U, T7"
+        ),
+        NamedStandIn(
+            "CONTR",
+            control,
+            "LIB67 p.61; 1964 p.80",
+            "B6-list N, WXYZ, R, NAME; hexad print 4010 only",
+        ),
+        NamedStandIn(
+            "←INOU",
+            _inou,
+            "LIB67 p.164, p.95; 1967 p.38-41",
+            "TRA; B1 operation; parameter words, null word; returns after",
+        ),
+    ]
+    return {e.name: e for e in entries}
+
+
+STAND_INS_67: dict[str, NamedStandIn] = _registry()
+"""Every 1967 library routine run as Python, by its ST name."""
+
+
+def install67(s: Spirel1968) -> None:
+    """Enter every stand-in in S's ST and VT by name, and name it.
+
+    Each is a one-word native block whose codeword is the VT entry, as a
+    library program's is (LIB67 p.3, p.20; planner's call 29).  The
+    library constants LINCT and PAGCT are VT scalars, 0 at start (LIB67
+    p.16, p.79).  It also takes the word INPUT and OUTPUT programs
+    return to, which must be done before STEX is activated.
+    """
+    for name, stand_in in STAND_INS_67.items():
+        s.native(s.define(name), functools.partial(stand_in.routine, s))
+        s.stand_ins_named[name] = f"{stand_in.registers} ({stand_in.source})"
+    for name in _LIBRARY_CONSTANTS:
+        s.define(name)
+    resume = s.take(1)
+    s.machine.native[resume] = functools.partial(_resume, s)
+    _INOU[s] = _Inou(resume)
+    s.stand_ins_named["←INOU return"] = (
+        "where a user's INPUT or OUTPUT program returns to ←INOU"
+        " (planner's call 48)"
+    )

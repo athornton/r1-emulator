@@ -390,16 +390,13 @@ def test_boolean_values_run(*, a: bool, b: bool) -> None:
     assert got == [_TRUE if w else _FALSE for w in want]
 
 
-@pytest.mark.parametrize(
-    ("line", "construct"),
-    [
-        ("    PRINT A", "PRINT"),
-    ],
-)
-def test_not_implemented_yet(line: str, construct: str) -> None:
-    src = wrap("F(A,B).=SEQ", line, "END", define=("BOOLEAN B",))
+def test_not_implemented_yet() -> None:
+    # An RSEQ's private words are on the B6-list, which a parameter word
+    # cannot address as a scalar's location (planner's call 8).
+    src = wrap("F(A,B).=RSEQ", "    C = A", "    PRINT C", "END")
     with pytest.raises(
-        GenieError, match=re.escape(f"not implemented yet: {construct}")
+        GenieError,
+        match=re.escape("not implemented yet: PRINT of C, a private word"),
     ):
         compile67(src)
 

@@ -35,7 +35,7 @@ There were two GENIE dialects.
 | 1963 | 1964 GENIE | 8K |
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K |
 
-1967 GENIE is being implemented: with those eras `r1 genie` compiles what it can and refuses the rest, saying `not implemented yet`, and `--run` is not implemented yet.
+1967 GENIE is being implemented: with those eras `r1 genie` compiles what it can and refuses the rest, saying `not implemented yet`, and `--run` runs it under the 1968 SPIREL with the 1967 library's scalar routines; input and output of vectors and matrices stop the run with `not implemented yet`.
 The dialects are not blended.
 A 1967 construct in a 1964 program, such as `GO TO`, `+/` or `FORMAT`, is an error that names the dialect it belongs to: `GO TO is 1967 GENIE`.
 

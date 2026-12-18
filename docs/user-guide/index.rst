@@ -141,6 +141,6 @@ Compiling GENIE
        --era 1963 --run --data programs/genie/1964-poly.data
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
-``--era 1963`` selects 1964 GENIE; 1967 GENIE, the default, compiles in part, and does not run yet.
+``--era 1963`` selects 1964 GENIE; 1967 GENIE, the default, compiles and runs in part.
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NoReturn
 
-from ..asm import AssemblyError, ap2_line, ap2_name
+from ..asm import AssemblyError, ap2_line, ap2_name, name_word
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .dialect import GenieError
@@ -57,7 +57,14 @@ from .nodes import (
     Sub,
 )
 
-__all__ = ["HOOKS", "Generated", "Generator", "calls_in", "mentions"]
+__all__ = [
+    "HOOKS",
+    "Generated",
+    "Generator",
+    "calls_in",
+    "mentions",
+    "name_order_fields",
+]
 
 HOOKS = (
     "frame",
@@ -890,6 +897,66 @@ class Generator(Emitter):
         self.gen(arg, want, top=True)
         self.tsr(target, "U->T7")
 
+    # -------------------------------------------------------- I/O calls
+
+    def io_calls(self, st: Io, op: int, data_matrices: int) -> None:
+        """Code the I/O program's calls for ST (1964 p.65 words 200-206).
+
+        ``SB1 @op`` and ``TRA`` to the I/O program, then a parameter word
+        for each name, then a null word; the I/O program returns after
+        the null.  A parameter word has no room for a shape (planner's
+        call 8), so DATA of a matrix is a call of its own with ``SB1
+        @data_matrices``; the other names of the list keep their order
+        around it.
+        """
+        runs: list[tuple[int, list[str]]] = []
+        for name in st.names:
+            item = op
+            if st.verb == "DATA" and self.symbol(name).shape is Shape.MATRIX:
+                item = data_matrices
+            if runs and runs[-1][0] == item:
+                runs[-1][1].append(name)
+            else:
+                runs.append((item, [name]))
+        for item, names in runs:
+            words = [self.io_word(st.verb, name) for name in names]
+            self.emit("SB1", f"@{item:o}")
+            self.emit("TRA", self.routine("io"))
+            for setu, opn, address, aux in words:
+                self.emit(opn, address, aux, setu)
+            self.emit("OCT", "0")
+
+    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
+        """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
+        word (planner's call 8): the name in bits 1-30, and an address
+        field in bits 31-54.
+        """
+        sym = self.symbol(name)
+        scalar = sym.shape is Shape.SCALAR
+        match sym.storage:
+            case Storage.PARAMETER if self.fast:
+                return self.not_yet(f"{verb} of a fast parameter")
+            case Storage.PARAMETER if self.single_store:
+                address = self.storage_label(sym)
+            case Storage.PARAMETER if scalar:
+                address = self.parameter_operand(sym)
+            case Storage.PARAMETER:
+                address = self.parameter_word(sym)
+            case Storage.EXTERNAL if sym.fixed is None:
+                address = self.ref(sym)
+            case Storage.INTERNAL | Storage.CONSTANT if scalar:
+                address = self.storage_label(sym)
+            case _:
+                return self.not_yet(f"{verb} of {name}")
+        setu, opn, aux, im = name_order_fields(sym.name)
+        if im & 2:
+            address = f"|{address}|"
+        if im & 1:
+            address = "-" + address
+        if im & 4:
+            address = "@" + address
+        return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
+
     def parameter_word(self, sym: Symbol) -> str:
         """Return the address of a parameter's word: what it is passed by."""
         return self.parameter_operand(sym).removeprefix("*")
@@ -1333,6 +1400,16 @@ class Generator(Emitter):
         lines += after
         lines.append(" END")
         return Generated("\n".join(lines) + "\n", tuple(self.refs))
+
+
+def name_order_fields(name: str) -> tuple[int, int, int, int]:
+    """Return the (SETU, OPN, AUX, IM) fields that hold NAME's word.
+
+    They put bits 1-30 of `name_word` (the name in printer hexads) in an
+    order, for the I/O parameter words of 1964 p.65 (planner's call 8).
+    """
+    bits = name_word(name) >> 24
+    return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
 
 
 def _explicit_integer(e: Expr) -> int | None:

@@ -14,6 +14,8 @@ from r1_emulator.genie.compiler import split_ap1
 from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
 
+from .support.genie import assert_printout
+
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
 POLY_LINES = [
     "DATA Q",
@@ -65,6 +67,19 @@ def test_genie_era_refusals(
     assert not poly.with_suffix(".oct").exists()
 
 
+SCALARS_LINES = [
+    "DATA A",
+    "DATA K",
+    (
+        "A     +2.000000000000e+00  SQ    +1.414213562373e+00  "
+        "EX    +2.718281828459e+00  FX    -3"
+    ),
+    (
+        "KINV  +0                   ONE   +1                   "
+        "MONE  -1                   P     +8.000000000000e+00"
+    ),
+]
+
 SUM_1967 = """    DEFINE
 SUM(A,B,C).=SEQ
     C = A + B
@@ -87,11 +102,22 @@ def test_genie_1967_compiles(
         assert tuple(assemble(source).block()) == prog.words
         src.with_suffix(".oct").unlink()
     assert capsys.readouterr().err == ""
-    # Running 1967 GENIE needs its runtime (Task 7).
-    assert main(["genie", str(src), "--run"]) == 1
-    err = capsys.readouterr().err.strip()
-    assert err == "not implemented yet: running 1967 GENIE (--run)"
-    assert src.with_suffix(".oct").exists()
+
+
+def test_genie_1967_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No --era and --era 1968 compile 1967 GENIE and run it under the
+    # 1968 SPIREL on the 24K machine.
+    driver, data = copy(
+        tmp_path, "1967-scalars-driver.genie", "1967-scalars.data"
+    )
+    for era in ([], ["--era", "1968"]):
+        argv = ["genie", str(driver), *era, "--run", "--data", str(data)]
+        assert main(argv) == 0
+        out = capsys.readouterr()
+        assert out.err == ""
+        assert_printout(out.out.splitlines(), SCALARS_LINES)
 
 
 def test_genie_reports_errors(

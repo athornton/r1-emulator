@@ -20,7 +20,8 @@ from .devices import MagTape, self_loading_tape
 from .era import Era
 from .genie import Dialect, GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
-from .genie.run import default_entry, entry_name, run_1964
+from .genie.run import default_entry, entry_name
+from .genie.run import run as run_genie
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
@@ -255,12 +256,9 @@ def genie(
             objfile.dumps(compiled.programs)
         )
         programs += compiled.programs
-    if run and dialect is Dialect.GENIE_1967:
-        print(
-            "not implemented yet: running 1967 GENIE (--run)", file=sys.stderr
-        )
-        return 1
-    return _genie_run(programs, entry, data, steps) if run else 0
+    if not run:
+        return 0
+    return _genie_run(programs, entry, data, steps, dialect=dialect, era=era)
 
 
 def _genie_run(
@@ -268,8 +266,14 @@ def _genie_run(
     entry: str | None,
     data: str | None,
     steps: int,
+    *,
+    dialect: Dialect,
+    era: Era | None,
 ) -> int:
     """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
+
+    1964 GENIE runs under the 1964 Genie SPIREL on the 8K machine, 1967
+    GENIE under the 1968 SPIREL on ERA's machine (`genie.run.run`).
 
     Each error is labelled by what failed: ``--entry NAME`` for a name
     that is no program's, the data path for the data.  A run that ends
@@ -287,7 +291,9 @@ def _genie_run(
         return 1
     try:
         text = "" if data is None else Path(data).read_text()
-        result = run_1964(programs, entry=name, data=text, steps=steps)
+        result = run_genie(
+            programs, dialect, entry=name, data=text, steps=steps, era=era
+        )
     except (OSError, ValueError) as exc:  # only the data can fail here
         print(f"{data}: {exc}", file=sys.stderr)
         return 1
@@ -562,8 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=[int(e) for e in Era],
         metavar="YEAR",
         help="1963 compiles 1964 GENIE; 1966, 1968 and the default are "
-        "1967 GENIE (compiled; --run not implemented yet); 1961 and 1962 "
-        "have none",
+        "1967 GENIE, run on the 24K machine; 1961 and 1962 have none",
     )
     g.add_argument(
         "--run", action="store_true", help="run the compiled programs"

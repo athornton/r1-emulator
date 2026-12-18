@@ -1367,6 +1367,12 @@ class _ProgramAnalyser:
                 f"{st.verb} {name}: an array; a list holds scalars and "
                 "standard vectors and matrices (1967 p.38)",
             )
+        if st.verb == "DPUNCH" and sym.storage is not Storage.EXTERNAL:
+            raise self.error(
+                st.line,
+                f"DPUNCH {name}: DPUNCH applies only to external variables "
+                "(1967 p.41)",
+            )
 
     def erase(self, st: Erase) -> None:
         """ERASE frees non-scalars (1967 p.35)."""

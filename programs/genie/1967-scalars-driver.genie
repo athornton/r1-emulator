@@ -1,0 +1,15 @@
+    DEFINE
+RUNSC(Z).=SEQ
+    INTEGERS K,FX,KINV,ONE,MONE
+    DATA A,K
+    SQ = SQR(A)
+    EX = EXP(1.0)
+    FX = FIX(-2.5)
+    KINV = K^(-1)
+    ONE = 1^(-3)
+    MONE = (-1)^(-3)
+    P = 2.0^K
+    PRINT A,SQ,EX,FX,KINV,ONE,MONE,P
+END
+    DEFINE
+LEAVE

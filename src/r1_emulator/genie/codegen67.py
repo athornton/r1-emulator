@@ -54,9 +54,12 @@ each name (p.95).  A function passed as an argument is its ``*``
 codeword's word; a function parameter is called ``TSR *PF+k-1``.  An AP2
 octal operand too long for an address becomes a constant.
 
-Not generated yet (``not implemented yet``): input and output (Task 7),
-and vector and matrix arithmetic other than a copy (MCOPY) and a call's
-result (Tasks 8-9).
+Input and output (1967 p.38-43; LIB67 p.164): ``SB1 @op`` and ``TRA
+*←INOU``, the parameter words of planner's call 8 and a null word, with
+LIB67's operation numbers (planner's call 30).
+
+Not generated yet (``not implemented yet``): vector and matrix
+arithmetic other than a copy (MCOPY) and a call's result (Tasks 8-9).
 """
 
 from __future__ import annotations
@@ -104,6 +107,18 @@ _BY_NAME = {  # runtime routines, called by name (LIB67 p.3)
     "io": "←INOU",  # LIB67 p.164
     "ROW": "LENGT",  # 1967 p.61 words 14-15
 }
+_IO_OPS = {  # (B1) for ←INOU: LIB67 p.164; planner's call 30
+    "DPUNCH": 0,
+    "READ": 1,
+    "PRINT": 2,
+    "PUNCH": 3,
+    "DATA": 4,
+    "INPUT": 5,
+    "OUTPUT": 6,
+    "DISPLAY": 7,
+    "ACCEPT": 0o10,
+}
+_DATA_MATRICES = 0o14  # (B1): DATA of a matrix, our extension (call 30)
 _SETU_CONSTANTS = {"@d1": "I", "-@d1": "-I", "@d0": "Z"}
 _TAKES_SETU = frozenset(
     {"STO", "ADD", "SUB", "BUS", "BUS+2", "FAD", "FAD->", "FSB", "BSF"}
@@ -575,8 +590,29 @@ class Generator1967(Generator):
 
     @override
     def io(self, st: Io) -> None:
-        """Input and output need ←INOU's stand-in (Task 7)."""
-        self.not_yet(st.verb)
+        """Code an input or output command as ←INOU calls (LIB67 p.164).
+
+        ``SB1 @op``, ``TRA *←INOU``, a parameter word for each name and
+        a null word (`Generator.io_calls`), with LIB67's operation
+        numbers (planner's call 30; EXAMPLE3's DATA is ``SB1 @4``, 1967
+        p.70).  DATA of a declared matrix is a call of its own with
+        ``SB1 @14``, our extension (call 30).
+        """
+        self.io_calls(st, _IO_OPS[st.verb], _DATA_MATRICES)
+
+    @override
+    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
+        """As `Generator.io_word`; an RSEQ's private words are on the
+        B6-list, which a parameter word cannot address as a scalar's
+        location (planner's call 8), so they are refused.
+        """
+        sym = self.symbol(name)
+        if self.recursive and (
+            sym.storage is Storage.INTERNAL
+            or (sym.storage is Storage.PARAMETER and self.single_store)
+        ):
+            self.not_yet(f"{verb} of {name}, a private word of an RSEQ")
+        return super().io_word(verb, name)
 
     # -------------------------------------------------------- orders
 

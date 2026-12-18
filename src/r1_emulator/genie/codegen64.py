@@ -102,10 +102,10 @@ from __future__ import annotations
 
 from typing import override
 
-from ..asm import ap2_name, name_word
+from ..asm import ap2_name
 from ..spirel import GENIE_ACCUMULATOR
-from .analyse import ProgramInfo, Storage, Symbol
-from .codegen import Generator, calls_in
+from .analyse import ProgramInfo, Symbol
+from .codegen import Generator, calls_in, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
@@ -135,16 +135,6 @@ _DATA_MATRICES = 5  # (B1): DATA of matrices, our choice (see `io`)
 _FLOATED_ARGS = frozenset(
     {"SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT", "FIX"}
 )
-
-
-def name_order_fields(name: str) -> tuple[int, int, int, int]:
-    """Return the (SETU, OPN, AUX, IM) fields that hold NAME's word.
-
-    They put bits 1-30 of `name_word` (the name in printer hexads) in an
-    order, for the I/O parameter words of 1964 p.65 (planner's call 8).
-    """
-    bits = name_word(name) >> 24
-    return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
 
 
 class Generator1964(Generator):
@@ -257,59 +247,12 @@ class Generator1964(Generator):
         """Code DATA, PRINT, PUNCH or READ (1964 p.31-33; p.65 words 200-206).
 
         ``SB1 @op`` and ``TRA @*212``, then a parameter word for each
-        name, then a null word; the I/O program returns after the null.
-        A parameter word has no room for a shape (planner's call 8), so
-        DATA of a matrix, which reads m, n and the rows (p.31-32), is a
-        call of its own with ``SB1 @5`` (our choice); the other names of
-        the list keep their order around it.
+        name, then a null word (`Generator.io_calls`).  A parameter word
+        has no room for a shape (planner's call 8), so DATA of a matrix,
+        which reads m, n and the rows (p.31-32), is a call of its own with
+        ``SB1 @5`` (our choice).
         """
-        runs: list[tuple[int, list[str]]] = []
-        for name in st.names:
-            op = _IO_OPS[st.verb]
-            if st.verb == "DATA" and self.symbol(name).shape is Shape.MATRIX:
-                op = _DATA_MATRICES
-            if runs and runs[-1][0] == op:
-                runs[-1][1].append(name)
-            else:
-                runs.append((op, [name]))
-        for op, names in runs:
-            words = [self.io_word(st.verb, name) for name in names]
-            self.emit("SB1", f"@{op}")
-            self.emit("TRA", self.routine("io"))
-            for setu, opn, address, aux in words:
-                self.emit(opn, address, aux, setu)
-            self.emit("OCT", "0")
-
-    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
-        """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
-        word (planner's call 8): the name in bits 1-30, and an address
-        field in bits 31-54.
-        """
-        sym = self.symbol(name)
-        scalar = sym.shape is Shape.SCALAR
-        match sym.storage:
-            case Storage.PARAMETER if self.fast:
-                return self.not_yet(f"{verb} of a fast parameter")
-            case Storage.PARAMETER if self.single_store:
-                address = self.storage_label(sym)
-            case Storage.PARAMETER if scalar:
-                address = self.parameter_operand(sym)
-            case Storage.PARAMETER:
-                address = self.parameter_word(sym)
-            case Storage.EXTERNAL if sym.fixed is None:
-                address = self.ref(sym)
-            case Storage.INTERNAL | Storage.CONSTANT if scalar:
-                address = self.storage_label(sym)
-            case _:
-                return self.not_yet(f"{verb} of {name}")
-        setu, opn, aux, im = name_order_fields(sym.name)
-        if im & 2:
-            address = f"|{address}|"
-        if im & 1:
-            address = "-" + address
-        if im & 4:
-            address = "@" + address
-        return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
+        self.io_calls(st, _IO_OPS[st.verb], _DATA_MATRICES)
 
     # -------------------------------------------------------- the frame
 
