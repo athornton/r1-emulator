@@ -82,6 +82,10 @@ Lower case stays significant: `ab` is a×b, while `AB` is one name (1964 p.6).
 Every other character is as in the manual.
 Each respelling of a historical line is recorded in its `programs/genie/*.md`.
 
+**Line numbers.**
+The line numbers this page gives for the manual's programs (PFIT line 26, ADAMS line 105) are the compile listing's, which are octal, as in each program's `.md`.
+The compiler's own messages give the line of the source file, in decimal: ADAMS's listing line 105 is line 68 of `1967-example3.genie`.
+
 **`*` for ×.**
 `*` is multiplication, except where it is the power point inside a number: directly after a numeral or `.`, and directly followed by a digit or `-digit`, with no spaces, as in `3*8` and `3.0*-8`.
 Spaces may not appear within a number (1964 p.39), so `2 * 3` is 6, `2*3` is 2000.0, and `FN*GA` is FN×GA.
@@ -822,15 +826,15 @@ An expected file holds the digits the machine prints where they differ by more.
   Three things differ:
   - END is word 315, where the listing's is 306: 7 words longer.
     One is in line 13's relation `j = 0`, which our code tests as the difference of the two sides (as in 1964, above) where the listing has `IF(ZER)SKP @Z`.
-    Five are in the subscripted stores of lines 40 and 42: our code keeps the product on the B6-list while it reloads the subscripts, where the listing keeps it in R (`FMP T4,U->R`, then `R STO`), and line 40 moves its subscript through T6 where the listing loads it into B1 directly.
-    One is in line 52, where the listing adds into SQSUM in memory with `FAD->` and our code adds and stores.
+    Five are in the subscripted stores of lines 51 and 53: our code keeps the product on the B6-list while it reloads the subscripts, where the listing keeps it in R (`FMP T4,U->R`, then `R STO`), and line 51 moves its subscript through T6 where the listing loads it into B1 directly.
+    One is in line 65, where the listing adds into SQSUM in memory with `FAD->` and our code adds and stores.
     So the sequence starts from LOOP on are 1 to 7 words later than page 59's, and the shape test compares them by their fields and the internal they address.
   - Line 27's `BNA` assembles to 21600 in our instruction set; the back-translator, whose table lacks BNA, printed `00204` for it (p.61).
   - Line 26 is read `←B4+B3+1, U→B3`, which compiles to the back-translation's word 42, `@B3+B4+1`, though both pages print the first `B` like a `3`.
     The printer drops left strokes in that column (on the same line ADD's second D prints `Ɔ`); the back-translator prints addresses in octal and last, after the B registers, so `?3+B4+1` is two registers and the address 1; and B4 + B3 + 1 − B2 is the address of the new row's codeword that lines 35-40 fill. Read as the constant 34, the codeword went outside XDATA's block and the run stopped at TRAN.
     `programs/genie/1967-pfit.md` gives the evidence.
 - **ADAMS compiles 42 words longer than its listing:** END is word 421 octal, the listing's 347 (1967 p.72-74), 52 octal words apart.
-  23 of them come before LOOP, in the VSPACE calls and the stores into B and C of lines 47-58; the rest are 1 to 3 words on each subscripted store.
+  23 of them come before LOOP, in the VSPACE calls and the stores into B and C of lines 47-60; the rest are 1 to 3 words on each subscripted store.
   EXAMPLE3 and F compile to their listings' lengths and reference words (END 103 and 25, p.70-71).
   ADAMS's code is not compared word by word.
 - **The STEX version** (call 21): the transcribed April 1966 STEX runs under the 1968 layout, not SP68's own, which is longer and messages under another light.
