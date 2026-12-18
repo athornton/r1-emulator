@@ -110,9 +110,15 @@ class Address:
 class Neg:
     """Unary minus, which binds before ``^`` in 1964 (p.22), after it in
     1967 (1967 p.27 rule 14).
+
+    ``bare_power`` is True for a 1967 ``-A^B`` written without parentheses
+    round ``A^B``, which 1964 GENIE read as ``(-A)^B`` (planner's call 63).
+    It does not take part in comparisons, so ``-(A^B)`` and ``-A^B`` are
+    equal trees.
     """
 
     e: Expr
+    bare_power: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)

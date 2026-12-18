@@ -236,6 +236,7 @@ class _Tokens:
         self.functions = functions
         self.rules = rules
         self.k = 0
+        self.power_end = -1  # the cursor after the last A^B read
         if any(t.text == "+/" for t in self.tokens):
             if rules.dialect is Dialect.GENIE_1964:
                 raise refused_1967(line, "+/")
@@ -408,11 +409,15 @@ class _Tokens:
     def factor(self, *, pred: bool) -> Pred:
         if not self.rules.minus_before_power and self.accept("-"):
             # 1967: unary minus applies after exponentiation (p.27 rule 14).
-            return Neg(self.operand(self.factor(pred=pred)))
+            inner = self.factor(pred=pred)
+            bare = isinstance(inner, Power) and self.k == self.power_end
+            return Neg(self.operand(inner), bare_power=bare)
         u = self.unary(pred=pred)
         if not self.accept("^"):
             return u
-        return Power(self.operand(u), self.exponent())
+        power = Power(self.operand(u), self.exponent())
+        self.power_end = self.k
+        return power
 
     def exponent(self) -> Expr:
         tok = self.next()

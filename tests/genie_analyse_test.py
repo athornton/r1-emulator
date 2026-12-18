@@ -354,10 +354,11 @@ def test_result_and_library_shapes() -> None:
         infos(wrap("A = LENGTH(B)"))
 
 
-def test_1967_is_not_yet() -> None:
-    (dset,) = parse(wrap("A = 1"), G64)
-    with pytest.raises(GenieError, match="not implemented yet"):
-        analyse_set(dset, Dialect.GENIE_1967)
+def test_1967_analyses() -> None:
+    (dset,) = parse(wrap("A = 1"), Dialect.GENIE_1967)
+    (p,) = analyse_set(dset, Dialect.GENIE_1967)
+    assert p.dialect is Dialect.GENIE_1967
+    assert p.symbols["A"].type is Type.INTEGER
 
 
 def test_library_shapes_are_exact() -> None:
