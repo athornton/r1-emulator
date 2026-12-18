@@ -90,6 +90,9 @@ _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 _SL14 = light(14)
 _STEX = 0o135  # STEX's codeword once activated (SP64 p.40)
 _DATA, _PRINT, _PUNCH, _READ = 1, 2, 3, 4  # (B1) for *212, 1964 p.54
+# (B1) = 5 is DATA of matrices: our choice, since a parameter word has no
+# room for a shape (planner's call 8); code generation knows the shape.
+_DATA_MATRICES = 5
 
 
 @dataclass(frozen=True)
@@ -516,7 +519,8 @@ def _read(m: Machine, operand: Operand, name_bits: int) -> str | None:
 
 
 def _io(s: GenieSpirel1964, m: Machine) -> None:
-    """*212, the I/O program: (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ.
+    """*212, the I/O program: (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ
+    (1964 p.54), or 5 DATA of matrices (our choice, see `_data_array`).
 
     DATA and PRINT take scalars, vectors and matrices; PUNCH and READ
     take scalars only, in this milestone.  With SL14 off, DATA prints
@@ -534,12 +538,20 @@ def _io_from(s: GenieSpirel1964, m: Machine, op: int, at: int) -> None:
     while (word := m.mem[at]) != 0:
         operand = decode_parameter(m, at)
         at += 1
-        if op == _DATA and not m.light_on(SL, _SL14):
+        data = op in (_DATA, _DATA_MATRICES)
+        if data and not m.light_on(SL, _SL14):
             m.printer.lines.append(f"DATA {operand.name}")
-        if op == _DATA and operand.kind == "array":
+        if data and operand.kind == "array":
             _data_array(
-                s, m, operand, functools.partial(_resume_io, s, op=op, at=at)
+                s,
+                m,
+                operand,
+                functools.partial(_resume_io, s, op=op, at=at),
+                matrix=op == _DATA_MATRICES,
             )
+            return
+        if op == _DATA_MATRICES:
+            fail(m, f"DATA {operand.name}: a scalar in a list of matrices")
             return
         error = _io_one(s, m, op, operand, word & _NAME_BITS)
         if error is not None:
@@ -581,18 +593,19 @@ def _data_array(
     m: Machine,
     operand: Operand,
     then: Callable[[Machine], None],
+    *,
+    matrix: bool,
 ) -> None:
-    """Read a vector, ``n, e1..en``, or a matrix, ``m, n`` and then the
+    """Read a vector, ``n, e1..en``, or a MATRIX, ``m, n`` and then the
     rows (1964 p.31-32), made anew through STEX; then THEN.
 
-    The parameter word has no room for a shape (planner's call 8), so a
-    matrix is told by the ``*`` bit of the codeword it has already, from
-    MSPACE, say; a null codeword reads a vector.  This is our choice.
+    The parameter word has no room for a shape (planner's call 8), so the
+    compiler says which: ``(B1) = 5`` is DATA of matrices (our choice).
     """
     at = operand.address
     who = f"DATA {operand.name}"
     dims = []
-    for _ in range(2 if m.mem[at] & _STAR else 1):
+    for _ in range(2 if matrix else 1):
         word = _read_decimal(m)
         if isinstance(word, str):
             fail(m, word)
@@ -704,7 +717,10 @@ def _create(
     DIMS is (rows, None) for a vector of that length and (rows, columns)
     for a matrix, in the standard forms of 1964 p.82, made through STEX;
     then THEN.  A length of 0 only frees the old block.  STEX may move
-    blocks, so addresses are read again after each call.
+    blocks, so addresses are read again after each call.  A matrix's
+    codeword has the a-bit as well as the ``*`` bit (SPIREL manual,
+    "Codewords" p.3), so STEX frees an old matrix's rows with it and
+    keeps the rows' back-references right when it reorganizes.
     """
     rows, cols = dims
 
@@ -722,6 +738,7 @@ def _create(
             index=1,
             modifiers=("B1",),
             indirect=cols is not None,
+            codewords=cols is not None,
         )
         row(m, 1)
 

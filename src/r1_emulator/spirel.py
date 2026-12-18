@@ -123,6 +123,7 @@ def codeword(
     index: int = 0,
     modifiers: tuple[str, ...] = (),
     indirect: bool = False,
+    codewords: bool = False,
 ) -> int:
     """Build a codeword (SPIREL II).
 
@@ -140,6 +141,12 @@ def codeword(
         ``("B1",)`` for a vector.
     indirect
         The ``*`` bit (bit 31), set when the block holds codewords.
+    codewords
+        The a-bit (bit 28), set when the block holds codewords: the
+        primary codeword of a standard matrix has both (bits 28-39 are
+        4402, SPIREL manual, "Codewords" p.3).  STEX tests it (MASK1) to
+        free a block level by level and, when it reorganizes, to update
+        the back-references of the blocks a moved block's codewords label.
 
     Returns
     -------
@@ -150,6 +157,7 @@ def codeword(
     return (
         (length & SHORT_MASK) << 39
         | (index & 0o7777) << 27
+        | int(codewords) << 26
         | int(indirect) << 23
         | bm << 15
         | (address & SHORT_MASK)

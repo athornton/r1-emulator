@@ -520,3 +520,73 @@ def test_vector_errors_stop_the_run() -> None:
         _, result = run(*body, define=("VECTORS A,B",), data=data)
         assert result.halt is Halt.HANG
         assert result.detail.startswith(message), result.detail
+
+
+def test_data_of_a_declared_matrix_not_yet_made() -> None:
+    # Review fix 1: DATA of a MATRIX reads m, n and the rows (p.31-32)
+    # though its codeword is still null.
+    _, result = run(
+        "    DATA P,M,Q",
+        "    PRINT M",
+        define=("MATRIX M",),
+        data="1.5\n2, 2, 1.0, 2.0, 3.0, 4.0\n2.5\n",
+    )
+    ok(result)
+    assert result.printer == [
+        "DATA P",
+        "DATA M",
+        "DATA Q",
+        *format_lines(
+            "M",
+            Shape.MATRIX,
+            [
+                [float_word(1.0), float_word(2.0)],
+                [float_word(3.0), float_word(4.0)],
+            ],
+        ),
+    ]
+
+
+def _active_words(s: GenieSpirel1964) -> int:
+    """Return the words of STEX's domain not counted free in (100)."""
+    mem = s.machine.mem
+    return mem[0o102] - mem[0o101] - (mem[0o100] >> 39 & SHORT_MASK)
+
+
+def test_recreating_a_matrix_frees_its_rows() -> None:
+    # Review fix 2: a matrix's codeword has the a-bit, so STEX frees its
+    # rows with it and its reorganizations keep the rows' back-references.
+    for body in (
+        ("    EXECUTE MSPACE(M,10,10)",),
+        ("    M = 2.0 N",),
+    ):
+        _, result = run(
+            "    INTEGER K",
+            "    EXECUTE MSPACE(N,10,10)",
+            "    FOR K = 1,1,400",
+            *body,
+            "    REPEAT",
+            "    PRINT K",
+            define=("MATRICES M,N",),
+        )
+        ok(result)
+        assert result.printer[-1] == "K     +401"
+
+
+def test_data_into_an_existing_matrix_frees_its_rows() -> None:
+    _, once = run(
+        "    EXECUTE MSPACE(M,2,2)",
+        define=("MATRIX M",),
+    )
+    _, again = run(
+        "    EXECUTE MSPACE(M,2,2)",
+        "    DATA M",
+        define=("MATRIX M",),
+        data="2, 2, 1.0, 2.0, 3.0, 4.0\n",
+    )
+    ok(once)
+    ok(again)
+    # The second matrix's 3 blocks are all that is active: the first's
+    # row blocks were given back with its codeword block.
+    assert _active_words(once.spirel) == 9
+    assert _active_words(again.spirel) == 9

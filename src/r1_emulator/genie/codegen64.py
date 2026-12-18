@@ -153,6 +153,7 @@ _STEX = 0o135  # STEX, once activated (p.82-83; SP64 p.40)
 _COPY, _MULTIPLY, _SCALE = 0o220, 0o223, 0o226  # p.55
 _ACCUMULATOR = 0o240  # U*, the non-scalar accumulator (p.82)
 _IO_OPS = {"DATA": 1, "PRINT": 2, "PUNCH": 3, "READ": 4}  # (B1), p.54
+_DATA_MATRICES = 5  # (B1): DATA of matrices, our choice (see `io`)
 _FLOATED_ARGS = frozenset(
     {"SIN", "COS", "SQR", "EXP", "LOG", "ATAN", "TAN", "COT", "FIX"}
 )
@@ -1379,13 +1380,27 @@ class _Generator:
 
         ``SB1 @op`` and ``TRA @*212``, then a parameter word for each
         name, then a null word; the I/O program returns after the null.
+        A parameter word has no room for a shape (planner's call 8), so
+        DATA of a matrix, which reads m, n and the rows (p.31-32), is a
+        call of its own with ``SB1 @5`` (our choice); the other names of
+        the list keep their order around it.
         """
-        words = [self.io_word(st.verb, name) for name in st.names]
-        self.emit("SB1", f"@{_IO_OPS[st.verb]}")
-        self.emit("TRA", f"@*{_IO:o}")
-        for setu, opn, address, aux in words:
-            self.emit(opn, address, aux, setu)
-        self.emit("OCT", "0")
+        runs: list[tuple[int, list[str]]] = []
+        for name in st.names:
+            op = _IO_OPS[st.verb]
+            if st.verb == "DATA" and self.symbol(name).shape is Shape.MATRIX:
+                op = _DATA_MATRICES
+            if runs and runs[-1][0] == op:
+                runs[-1][1].append(name)
+            else:
+                runs.append((op, [name]))
+        for op, names in runs:
+            words = [self.io_word(st.verb, name) for name in names]
+            self.emit("SB1", f"@{op}")
+            self.emit("TRA", f"@*{_IO:o}")
+            for setu, opn, address, aux in words:
+                self.emit(opn, address, aux, setu)
+            self.emit("OCT", "0")
 
     def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
         """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
