@@ -276,7 +276,7 @@ def test_unary_minus_power_comment_in_1967() -> None:
 def test_not_yet_library() -> None:
     with pytest.raises(GenieError) as err:
         infos(wrap("A = MEAN(V)", define=("VECTOR V",)))
-    assert err.value.message == "not implemented yet: MEAN"
+    assert err.value.message == "not implemented yet: MEAN (milestone 3)"
     with pytest.raises(GenieError) as err:
         infos(wrap("A = CSQR(V)", define=("VECTOR V",)))
     assert err.value.message == "not implemented yet: CSQR (milestone 3)"
@@ -385,3 +385,12 @@ def test_boolean_minus_and_erase() -> None:
     infos(wrap("ERASE V, M", define=("VECTOR V", "MATRIX M")))
     with pytest.raises(GenieError, match=r"1967 p\.35"):
         infos(wrap("A = 1.0", "ERASE A"))
+
+
+def test_not_yet_print_of_a_function() -> None:
+    # p.38 allows a function in an I/O list; it is milestone 3's.
+    with pytest.raises(GenieError) as err:
+        infos(wrap("PRINT H", define=("FUNCTION H",)))
+    assert err.value.message == (
+        "not implemented yet: PRINT of a function (milestone 3)"
+    )

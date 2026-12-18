@@ -402,9 +402,17 @@ Every routine called by TSR returns through PF.
 
 ### Not here yet
 
-- 1964 GENIE: vector and matrix add and subtract (\*221, \*222), matrix products (the rest of \*223), INV, TRAN, \*231, EVEN of a non-scalar, and PUNCH and READ of vectors and matrices.
+- 1964 GENIE vector and matrix arithmetic: vector and matrix add and subtract (\*221, \*222), matrix products (the rest of \*223), INV, TRAN, \*231, EVEN of a non-scalar, and PUNCH and READ of vectors and matrices.
   1967 GENIE has all of these.
-- 1967 GENIE: complex numbers and their routines; ACCEPT and DISPLAY (no typewriter input, no storage scope; planner's call 52); the library routines of the 1967 vocabulary not in the table above (planner's call 59); a product of an ARRAY's element and another non-scalar; a function in an I/O list; a call of a program whose single parameter is fast.
+  The 1964 refusals say `(milestone 3)`.
+- 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
+  - complex numbers and their routines;
+  - ACCEPT and DISPLAY (no typewriter input, no storage scope; planner's call 52);
+  - the library routines of the 1967 vocabulary not in the table above (planner's call 59);
+  - conditional vector and matrix equations, `W = V if A < 0.0, U` (p.28 makes any simple arithmetic command conditional);
+  - a call of a program whose single parameter is fast;
+  - a product of an ARRAY's element and another non-scalar inside a larger formula, such as `W = M*Q_1 + V` (a product that is the whole right side, `S = Q_1*V` or `W = M*Q_1`, compiles);
+  - PRINT, DATA, PUNCH and READ of a fast parameter or of an RSEQ's private word, and a function in an I/O list.
 - SPIREL's monitoring, other than the `DATA NAME` lines.
 
 ## Choices where the manuals are silent
@@ -632,6 +640,8 @@ Both dialects:
 - Library arguments are checked for shape as p.14 types each position, except that ROW also takes a vector: NEWTN applies ROW to a vector (p.72), and ROW is the same routine as LENGTH (\*210, p.14 and p.54).
 - CONTROL's arguments are not checked, since its `f` is any name (p.14); its 4th argument may be a label, as in the p.36 example.
 - Subscripts must be integer scalars (p.22 rules 8-9).
+  Their count is not checked against the shape: "any operand may be subscripted by as many as five integer operands" (p.22 rule 9; 1967 p.26 rule 12 says the same of any non-scalar), loaded into B1-B5 before the indirect address through the codeword.
+  So `V_(2,1)` of a standard vector is element 2, and `M_2` of a matrix uses whatever B2 holds.
   They are not checked against the vector's length at run time.
 - PUNCH and READ apply to externals and parameters only (p.32).
 - A store between shapes (a scalar into a vector, say) is an error: p.83's comment and unconverted store are for unlike types, and p.20-23 give no store between shapes.
@@ -648,6 +658,7 @@ Both dialects:
   An undeclared parameter takes the inferred type and shape at its first use on the right, or the right side's at its first store, and the defaults if it is never used.
 - **LET.** `LET K=3` and `LET t=TRUE` need no declaration (1967 p.18).
   `LET #NAME=+addr` may also fix a declared external scalar (p.19, "every numbered scalar").
+  A LET may name the registers T4-T6, B3-B5, CC and SL (p.19, p.47), not IL, which is not a 1967 register (p.8): `LET X=IL` makes X an alias of the private name IL.
 - **Relations.** A relation is a Boolean value; Boolean operands of a relation are an error (p.26), and so is a relation between two non-scalars.
   A scalar against a non-scalar is call 23.
 - **Booleans.** A Boolean never combines with a non-Boolean (p.97); a Boolean base needs an integer exponent, and `A^k` of any Boolean variable is a bit test, as `SL^k` is (p.25, p.99).
@@ -665,7 +676,7 @@ Both dialects:
 - **Recursion:** a program calls itself only if it is `.=RSEQ`; otherwise the call is an error citing p.16.
 - **Function parameters:** a parameter declared FUNCTION is a function; a library name passed alone is accepted.
 - **Registers.** Z may not be stored into (p.8, call 42); B6 and PF are private names.
-- **I/O lists (p.38).** A label, a fast register or an ARRAY in a list is an error; a function in a list, which p.38 allows, is `not implemented yet: PRINT of a function`.
+- **I/O lists (p.38).** A label, a fast register or an ARRAY in a list is an error; a function in a list, which p.38 allows, is `not implemented yet: PRINT of a function (milestone 3)`.
   DPUNCH applies only to externals (p.41).
 - **ERASE** takes vectors, matrices and arrays only (p.35).
 - **Several elements** of one non-scalar may be stored in one command (p.28); only whole names must differ.
@@ -722,7 +733,8 @@ Both dialects:
   p.103's reordering of terms to save temporaries is not done: formulas are evaluated as written.
 - **ARRAY marking** (call 47 does not say how VSPACE knows an ARRAY): before VSPACE or MSPACE of an ARRAY, the compiler ORs the a-bit into its codeword.
   A null codeword so marked is the word `matrices.ARRAY_MARK`, which the routine clears before calling STEX.
-  The routines take the old codeword as an ARRAY's when it has the a-bit, or is that mark, a vector-form block, or a matrix whose first row codeword has the a-bit.
+  The routines take the old codeword as an ARRAY's when it has the a-bit and also one of: it is that mark; it has no `*` bit (a vector of codewords); or its block's first word, the first row's codeword, has the a-bit (a matrix of codewords).
+  A codeword without the a-bit is never an ARRAY's (`matrices._is_array`).
   The weakness: VSPAC or MSPAC reached from an AP2 line, or passed as a function argument, does not mark an ARRAY.
 - **ARRAY elements.** `(A_J)_K` keeps element J's codeword address, with the `*` bit, in the private word `←ELMT`, and addresses K through it, the indices again from B1 (p.26 rule 12 says only "restarted with B1").
 - **A matrix power** loads R with the power (`LDR`, or `LDR U` for a computed one), U with the codeword address, and calls MPOWE (PFIT words 271-273); an integer matrix is floated by MFLT first.
@@ -765,14 +777,14 @@ Both dialects:
 - GAMMA and LGAMM at 0, a pole, give 0 and the error line.
 - SIN, COS and SINH with an argument in error leave R = 0.
 - TAN's errors are |x| ≥ 2<sup>47</sup> or cos x = 0 (LIB67 p.151); COT's, sin x = 0 (LIB67 p.65), which for a float is only x = 0.
-- A result too large for a word, EVEN or ODD of a floating point number, and an FXEXP integer result of 2<sup>47</sup> or more stop the run, as in 1964: LIB67 does not say.
+- A result too large or too small for a word, EVEN or ODD of a floating point number, and an FXEXP integer result of 2<sup>47</sup> or more stop the run, as in 1964: LIB67 does not say.
 - FXEXP of 0 to a power of 0 or less gives 0 and the error line (p.92).
 - INPUT and OUTPUT return to ←INOU through a resume word that `install67` takes; the state of a pending INPUT or OUTPUT list is kept by the stand-in.
 
 The non-scalar routines (`genie.matrices`):
 
 - Error lines are ours, in call 32's form: `ERROR IN NAME OPERAND` for a null operand, `ERROR IN NAME DIMENSIONS`, `ERROR IN SMDIV ARGUMENT +0` for a zero divisor, and `ERROR IN INV SINGULAR` (and MPOWE, SOLN).
-- These stop the run (`GENIE: ...`), as LIB67 does not say what happens: a vector with a matrix in MADD or MSUB; COL, TRAN, INV, DET or MPOWE of a vector; MCOPY of an ARRAY; a floating VSPACE or MSPACE dimension or MPOWE power; a result too large for a word; PUNCH or DPUNCH of a null vector or matrix; a matrix whose rows differ in length.
+- These stop the run (`GENIE: ...`), as LIB67 does not say what happens: a vector with a matrix in MADD or MSUB; COL, TRAN, INV, DET or MPOWE of a vector; MCOPY of an ARRAY; a floating VSPACE or MSPACE dimension or MPOWE power; a result too large or too small for a word (`runtime.result_word`, which every stand-in uses: the hardware's FMP gives 0 on underflow, but LIB67 is silent, so a stand-in stops on both, `GENIE: NAME: the result is too large` or `too small`); PUNCH or DPUNCH of a null vector or matrix; a matrix whose rows differ in length.
 - MADD, MSUB and MMPY of differing dimensions work on the corresponding subset and print the DIMENSIONS line.
 - MCOPY with (B1) = (B2) does nothing (SP68's duplicate codewords are not modelled).
 - Integer SMDIV truncates toward zero, as the R1's IDV does.

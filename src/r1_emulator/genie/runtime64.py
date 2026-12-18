@@ -37,13 +37,7 @@ from typing import TYPE_CHECKING
 
 from ..cpu import SL, Halt, Machine
 from ..spirel import GENIE_ACCUMULATOR
-from ..word import (
-    SHORT_MASK,
-    float_value,
-    float_word,
-    int_to_word,
-    mant_to_int,
-)
+from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .runtime import (
     INTEGER_RANGE,
@@ -70,6 +64,7 @@ from .runtime import (
     read_decimal,
     read_scalar,
     result,
+    result_word,
     return_via_pf,
     rows,
 )
@@ -415,11 +410,12 @@ def _scale(s: GenieSpirel, m: Machine) -> None:
     def scaled(m: Machine) -> None:
         out = []
         for row in rows(s, src) or []:
-            products = [x * number(word) for word in row]
-            if not all(math.isfinite(p) for p in products):
-                fail(m, "*226: the result is too large")
-                return
-            out.append([float_word(p) for p in products])
+            words = []
+            for p in (x * number(word) for word in row):
+                if (w := result_word(m, "*226", float(p))) is None:
+                    return
+                words.append(w)
+            out.append(words)
         fill(s, GENIE_ACCUMULATOR, out)
 
     if src == GENIE_ACCUMULATOR:
@@ -433,7 +429,7 @@ def _scale(s: GenieSpirel, m: Machine) -> None:
 def _multiply(s: GenieSpirel, m: Machine) -> None:
     """*223: the scalar product of the vectors at (B1) and (B2), to U and
     T7 (1964 p.55).  An operand in U* is freed (planner's call 10).
-    Matrix products are milestone 2.
+    Matrix products are milestone 3.
     """
     ats = (accumulator_or(s, m, 1), accumulator_or(s, m, 2))
     vectors = []
@@ -442,7 +438,7 @@ def _multiply(s: GenieSpirel, m: Machine) -> None:
             fail(m, "*223: a null vector or matrix")
             return
         if m.mem[at] & STAR:
-            fail(m, "not implemented yet: *223 of matrices (milestone 2)")
+            fail(m, "not implemented yet: *223 of matrices (milestone 3)")
             return
         vectors.append([number(w) for w in (rows(s, at) or [[]])[0]])
     a, b = vectors
@@ -450,16 +446,9 @@ def _multiply(s: GenieSpirel, m: Machine) -> None:
         fail(m, f"*223: vectors of lengths {len(a)} and {len(b)}")
         return
     total = sum(x * y for x, y in zip(a, b, strict=True))
-    if isinstance(total, int):
-        if abs(total) >= INTEGER_RANGE:
-            fail(m, "*223: the result is too large")
-            return
-        word = int_to_word(total)
-    elif not math.isfinite(total):
-        fail(m, "*223: the result is too large")
+    word = result_word(m, "*223", total)
+    if word is None:
         return
-    else:
-        word = float_word(total)
     if GENIE_ACCUMULATOR in ats:
         call_stex(s, m, GENIE_ACCUMULATOR, 0, lambda m, _: result(m, word))
         return

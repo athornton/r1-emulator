@@ -311,15 +311,14 @@ _NOT_ROUTINES_1967 = frozenset(
     ]
 )
 
-RECOGNISED_1967: dict[str, int | None] = {
-    name: 3 if name in _COMPLEX_1967 else None
-    for name in sorted(
-        VOCABULARY_1967 - _NOT_ROUTINES_1967 - set(LIBRARY_1967)
-    )
-}
+RECOGNISED_1967: dict[str, int] = dict.fromkeys(
+    sorted(VOCABULARY_1967 - _NOT_ROUTINES_1967 - set(LIBRARY_1967)), 3
+)
 """The other library routines of 1967 p.8, which analysis refuses with
-``not implemented yet: NAME`` (planner's call 59): each maps to the
-milestone that implements it, 3 for the complex ones, or None."""
+``not implemented yet: NAME (milestone 3)`` (planner's call 59): each
+maps to the milestone that implements it.  Milestone 3 is the complex
+ones' (`_COMPLEX_1967`); the final review ruled that every 1967 refusal
+names a milestone, so it takes the others too."""
 
 FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
 """The registers a 1967 program's single "fast" parameter may be

@@ -5,7 +5,8 @@ The 1964 Genie SPIREL routines (`runtime64`) and the 1967 library
 module holds what they have in common, typed against `GenieSpirel`:
 
 - how a stand-in stops the run (`fail`, planner's call 13) and returns
-  a function's result in U and T7 (`result`, `float_result`);
+  a function's result in U and T7 (`result`, `float_result`), and
+  makes a result's word, or stops if none holds it (`result_word`);
 - SPIREL's decimal print form and PRINT's lines (`format_number`,
   `format_lines`, `print_lines`; planner's call 9);
 - the I/O parameter words (`decode_parameter`; planner's call 8);
@@ -88,6 +89,7 @@ __all__ = [
     "read_scalar",
     "read_words",
     "result",
+    "result_word",
     "return_via_pf",
     "rows",
 ]
@@ -146,16 +148,38 @@ def result(m: Machine, word: int) -> None:
     return_via_pf(m)
 
 
-def float_result(m: Machine, name: str, x: float) -> None:
-    """Return X as a function's result, or stop if no R1 word holds it."""
+def result_word(m: Machine, name: str, x: float) -> int | None:
+    """Return X as an R1 word, or stop the run and return None if no word
+    holds it: every stand-in's result goes through here.
+
+    An int is an integer word, which holds magnitudes below 2^47.  A
+    float is a floating word, whose exponent is within 256^+-31
+    (`word.float_word`).  Out of range either way, the run stops naming
+    NAME, "the result is too large" or, for a nonzero float below the
+    range, "too small" (planner's call 13).  The hardware's FMP gives 0
+    on underflow, but the library manuals say nothing of a result too
+    small, so a stand-in stops, as it does for one too large.
+    """
+    if isinstance(x, int):
+        if abs(x) < INTEGER_RANGE:
+            return int_to_word(x)
+        fail(m, f"{name}: the result is too large")
+        return None
     try:
         if not math.isfinite(x):
             raise OverflowError(x)
-        word = float_word(x)
+        return float_word(x)
     except OverflowError:
-        fail(m, f"{name}: the result is too large")
-        return
-    result(m, word)
+        size = "small" if math.isfinite(x) and abs(x) < 1 else "large"
+        fail(m, f"{name}: the result is too {size}")
+        return None
+
+
+def float_result(m: Machine, name: str, x: float) -> None:
+    """Return X as a function's result, or stop if no R1 word holds it."""
+    word = result_word(m, name, x)
+    if word is not None:
+        result(m, word)
 
 
 def number(word: int) -> int | float:

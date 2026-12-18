@@ -684,3 +684,33 @@ def test_singular_matrix() -> None:
         "ERROR IN SOLN SINGULAR",
         *want,
     ]
+
+
+def test_a_result_too_large_for_a_word_stops() -> None:
+    # 1e40 * 1e40 is beyond 256^31: no R1 word holds it, and the run stops
+    # naming the routine, as the scalar library does (planner's call 13).
+    _, result = run(
+        "    DATA V",
+        "    W = V*1.0*40",
+        "    PRINT W",
+        define=("VECTORS V,W",),
+        data="2\n1.0*40\n1.0*-40\n",
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: SMMPY: the result is too large"
+    assert result.printer == ["DATA V"]
+
+
+def test_a_result_too_small_for_a_word_stops() -> None:
+    # 1e-50 * 1e-40 is below 256^-31: it stops as a result too large does
+    # (the scalar library's rule), naming the other bound.
+    _, result = run(
+        "    DATA V",
+        "    W = V*1.0*-40",
+        "    PRINT W",
+        define=("VECTORS V,W",),
+        data="2\n1.0*-50\n1.0\n",
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: SMMPY: the result is too small"
+    assert result.printer == ["DATA V"]

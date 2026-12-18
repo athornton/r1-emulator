@@ -577,7 +577,8 @@ def main(argv: list[str] | None = None) -> int:
         "--entry",
         metavar="NAME",
         help="program to run, by its source spelling (Px) or its AP1 "
-        "spelling (P.X); default is the last one compiled",
+        "spelling (P.X); default: the last program taking at most one "
+        "parameter",
     )
     g.add_argument(
         "--data",

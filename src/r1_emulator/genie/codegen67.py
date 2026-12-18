@@ -84,14 +84,19 @@ when the operation is done.
 A matrix to an integer power is MPOWE's (LIB67 p.121; PFIT words
 271-273).
 
-Not generated yet (``not implemented yet``): a product of an ARRAY's
-element and another non-scalar.
+Not generated yet (``not implemented yet: ... (milestone 3)``): a
+product of an ARRAY's element and another non-scalar inside a larger
+formula (``W = M*Q_1 + V``; a product that is the whole right side,
+``S = Q_1*V`` or ``W = M*Q_1``, is generated); a conditional vector or
+matrix equation (1967 p.28); a call of a program whose parameter is
+fast; and PRINT, DATA, PUNCH and READ of a fast parameter or of an
+RSEQ's private word.
 """
 
 from __future__ import annotations
 
 import re
-from typing import override
+from typing import NoReturn, override
 
 from .. import isa
 from ..asm import ap2_name, is_operation
@@ -209,6 +214,20 @@ class Generator1967(Generator):
         self.titles: list[str] = []
         """TITLE's FORMATs, AP1 lines kept after the storage (call 35)."""
         super().__init__(info, fast_callees)
+
+    # -------------------------------------------------------- errors
+
+    @override
+    def not_yet(self, what: str) -> NoReturn:
+        """Refuse WHAT, naming the milestone that will implement it.
+
+        Every 1967 construct milestone 2 does not generate is milestone
+        3's (Global Constraints; final review): those of the shared walk
+        too, whose texts do not name one.
+        """
+        if "(milestone" not in what:
+            what += " (milestone 3)"
+        super().not_yet(what)
 
     # -------------------------------------------------------- the frame
 
@@ -712,15 +731,18 @@ class Generator1967(Generator):
     def combined(self, op: str, left: Shape, right: Shape) -> Shape:
         """Return the shape of ``left op right`` (1967 p.23-24 rules
         4-6), as analysis has checked it.  An ARRAY's element in a
-        product with another non-scalar is not generated yet: which of
-        a vector and a matrix it is is not known here.
+        product with another non-scalar inside a larger formula is not
+        generated yet: which of a vector and a matrix it is is not known
+        here.  A product's shape is asked for only when it is an operand
+        of another operation, so ``S = Q_1*V`` and ``W = M*Q_1`` are
+        generated.
         """
         if left is Shape.SCALAR:
             return right
         if right is Shape.SCALAR or op in "+-":
             return left
         if Shape.ARRAY in (left, right):
-            self.not_yet("a product with an ARRAY's element")
+            self.not_yet("a product with an ARRAY's element inside a formula")
         if left is Shape.VECTOR and right is Shape.VECTOR:
             return Shape.SCALAR
         if left is Shape.MATRIX and right is Shape.MATRIX:

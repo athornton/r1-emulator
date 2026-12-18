@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 
 from ..cpu import SL, Machine
 from ..devices import flex_frames
-from ..word import float_value, float_word, int_to_word, mant_to_int
+from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .library import Shape
 from .matrices import (
@@ -85,6 +85,7 @@ from .runtime import (
     read_scalar,
     read_words,
     result,
+    result_word,
 )
 from .scribe import prescribe, scribe
 
@@ -151,17 +152,6 @@ def _error(m: Machine, name: str, argument: int) -> None:
     m.printer.lines.append(
         f"ERROR IN {name} ARGUMENT {format_number(argument)}"
     )
-
-
-def _word(m: Machine, name: str, x: float) -> int | None:
-    """Return X as a float word, or stop the run if no word holds it."""
-    try:
-        if not math.isfinite(x):
-            raise OverflowError(x)
-        return float_word(x)
-    except OverflowError:
-        fail(m, f"{name}: the result is too large")
-        return None
 
 
 # ------------------------------------------------ elementary functions
@@ -289,11 +279,11 @@ def _elementary(
         value, error = rule(x)
         if error:
             _error(m, name, argument)
-        word = _word(m, name, value)
+        word = result_word(m, name, value)
         if word is None:
             return
         if other is not None:
-            r = 0 if error else _word(m, name, other(x)[0])
+            r = 0 if error else result_word(m, name, other(x)[0])
             if r is None:
                 return
             m.r = r
@@ -328,7 +318,7 @@ def _float(s: Spirel1968, m: Machine) -> None:
     if argument >> 48 != 0:
         result(m, argument)
         return
-    word = _word(m, "FLOAT", float(mant_to_int(argument)))
+    word = result_word(m, "FLOAT", float(mant_to_int(argument)))
     if word is not None:
         result(m, word)
 
@@ -371,7 +361,7 @@ def _fxexp(s: Spirel1968, m: Machine) -> None:
             value = base**power
         except OverflowError:
             value = math.inf
-        word = _word(m, "FXEXP", value)
+        word = result_word(m, "FXEXP", value)
         if word is not None:
             result(m, word)
         return
@@ -401,7 +391,7 @@ def _flexp(s: Spirel1968, m: Machine) -> None:
         value = math.exp(power * math.log(base))
     except OverflowError:
         value = math.inf
-    word = _word(m, "FLEXP", value)
+    word = result_word(m, "FLEXP", value)
     if word is not None:
         result(m, word)
 

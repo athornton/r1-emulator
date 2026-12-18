@@ -747,3 +747,65 @@ def test_infer_in_a_program_compiles_no_code() -> None:
         int_to_word(3),
         int_to_word(4),
     ]
+
+
+_FAST_CALL = ("G(B3).=SEQ", "    B4 = B3", "END", "F(A).=SEQ")
+_ARRAYS = ("VECTORS V,W", "MATRIX M", "ARRAY Q")
+
+
+@pytest.mark.parametrize(
+    ("lines", "define", "line", "construct"),
+    [
+        (  # 1967 p.28: any simple arithmetic command may be conditional
+            ("F(A).=SEQ", "    W = V if A < 0.0, U", "END"),
+            ("VECTORS V,U,W",),
+            4,
+            "conditional vector and matrix equations",
+        ),
+        (
+            (*_FAST_CALL, "    EXECUTE G(2)", "END"),
+            ("FUNCTIONS G",),
+            7,
+            "a call of G, whose parameter is fast",
+        ),
+        (  # top level, S = Q_1*V and W = M*Q_1 compile (below)
+            ("F(A).=SEQ", "    W = M*Q_1 + V", "END"),
+            _ARRAYS,
+            6,
+            "a product with an ARRAY's element inside a formula",
+        ),
+        (
+            ("G(B3).=SEQ", "    PRINT B3", "END"),
+            (),
+            3,
+            "PRINT of a fast parameter",
+        ),
+        (
+            ("G(T4).=SEQ", "    DATA T4", "END"),
+            (),
+            3,
+            "DATA of a fast parameter",
+        ),
+        (
+            ("F(A,B).=RSEQ", "    DATA C", "    A = C", "END"),
+            (),
+            3,
+            "DATA of C, a private word of an RSEQ",
+        ),
+    ],
+)
+def test_not_yet_names_milestone_3(
+    lines: tuple[str, ...], define: tuple[str, ...], line: int, construct: str
+) -> None:
+    # Final review, Important 3: the 1967 constructs no milestone 2 task
+    # owns are refused, each naming milestone 3 (Global Constraints).
+    with pytest.raises(GenieError) as err:
+        compile67(wrap(*lines, define=define))
+    want = f"line {line}: not implemented yet: {construct} (milestone 3)"
+    assert str(err.value) == want
+
+
+def test_array_element_product_at_the_top_compiles() -> None:
+    # Only a product nested in a larger formula is refused (above).
+    lines = ("F(A).=SEQ", "    S = Q_1*V", "    W = M*Q_1", "END")
+    compile67(wrap(*lines, define=_ARRAYS))

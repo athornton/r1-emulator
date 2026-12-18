@@ -367,20 +367,31 @@ def test_genie_run_keeps_output_on_abnormal_halt(
 def test_genie_1964_file_without_era(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Review Focus 1.  With no --era a 1964 file is read as 1967 GENIE: it
-    # runs or stops with a message, and the compiler's comments are on
-    # standard error, never in the printout.  --era 1963 gives milestone
-    # 1's lines.
+    # Review Focus 1.  With no --era a 1964 file is read as 1967 GENIE:
+    # SUBR runs to the end (status 0) and prints its values in the 1967
+    # layout, and the compiler's comment is on standard error, never in
+    # the printout.  --era 1963 gives milestone 1's lines.
     subr, driver, data = copy(
         tmp_path, "1964-subr.genie", "1964-subr-driver.genie", "1964-subr.data"
     )
     argv = ["genie", str(subr), str(driver), "--run", "--data", str(data)]
-    status = main(argv)
+    assert main(argv) == 0
     out = capsys.readouterr()
-    comment = f"{subr}: line 29: equating unlike types: "
-    assert any(line.startswith(comment) for line in out.err.splitlines())
-    assert not any(str(tmp_path) in line for line in out.out.splitlines())
-    assert status == 0 or out.err.strip()
+    comment = "equating unlike types: VPRIME is floating point, right side"
+    assert out.err.splitlines() == [f"{subr}: line 29: {comment} is integer"]
+    assert out.out.splitlines() == [
+        # SUBR's values in the 1967 layout (1967 p.38)
+        "DATA SC",
+        "DATA A",
+        "DATA B",
+        "SCLR  +2.000000000000e+00  DPROD -1.855000000000e+00",
+        "V1",
+        "    1 +1.000000000000e+00 +2.000000000000e+00 +4.000000000000e+00",
+        "SCNT",
+        "    1 +1.850815717680e+00 -2.402997961721e+00 -1.529885656466e+00",
+        "VPRIM",
+        "    1 +2.500000000000e-01 +2.000000000000e+00                  +0",
+    ]
     assert main([*argv, "--era", "1963"]) == 0
     out = capsys.readouterr()
     assert_printout(
@@ -402,3 +413,13 @@ def test_genie_not_yet_message(
         f"{src}: line 3: not implemented yet: COMPLEX (milestone 3)"
     )
     assert not src.with_suffix(".oct").exists()
+
+
+def test_genie_entry_help(capsys: pytest.CaptureFixture[str]) -> None:
+    # The help names the default `run.default_entry` gives (final review).
+    with pytest.raises(SystemExit) as exit_:
+        main(["genie", "--help"])
+    assert exit_.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "default: the last program taking at most one parameter" in text
+    assert "last one compiled" not in text

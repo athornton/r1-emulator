@@ -161,8 +161,9 @@ def test_library_1967() -> None:
     assert LIBRARY_1967["ODD"].result is Type.BOOLEAN
     explicit = {k for k, f in LIBRARY_1967.items() if f.explicit_only}
     assert explicit == {"VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"}
-    assert RECOGNISED_1967["FFT"] is None
-    assert RECOGNISED_1967["MEAN"] is None
+    # Every 1967 refusal names a milestone (final review ruling).
+    assert RECOGNISED_1967["FFT"] == 3
+    assert RECOGNISED_1967["MEAN"] == 3
     assert RECOGNISED_1967["CSQR"] == 3
     assert RECOGNISED_1967["MOD"] == 3
     assert not set(RECOGNISED_1967) & set(LIBRARY_1967)

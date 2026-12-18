@@ -31,8 +31,8 @@ Conventions (LIB67 p.17-19 and each routine's page):
   ours (``ERROR IN NAME OPERAND``, ``ERROR IN NAME DIMENSIONS``, and
   ``ERROR IN SMDIV ARGUMENT x`` for a zero divisor), in the form of
   planner's call 32.  What LIB67 does not cover (a vector and a matrix
-  added, COL or TRAN of a vector, a result too large for a word) stops
-  the run (planner's call 13).
+  added, COL or TRAN of a vector, a result too large or too small for
+  a word) stops the run (planner's call 13).
 - INV, DET, SOLN and MPOWE (LIB67 p.96, p.80, p.148, p.121) eliminate
   by Gauss-Jordan with partial pivoting in Python floats, and round to
   R1 words at the end.  A pivot no larger than 2^-44 of the matrix's
@@ -56,14 +56,12 @@ Conventions (LIB67 p.17-19 and each routine's page):
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 from ..cpu import Halt, Machine
 from ..word import SHORT_MASK, float_word, int_to_word, mant_to_int
 from .library import Shape
 from .runtime import (
-    INTEGER_RANGE,
     STAR,
     accumulator_or,
     call_stex,
@@ -74,6 +72,7 @@ from .runtime import (
     format_number,
     number,
     result,
+    result_word,
     return_via_pf,
     rows,
 )
@@ -173,21 +172,17 @@ def _value(s: GenieSpirel, at: int) -> _Value | None:
 def _words(
     m: Machine, name: str, values: list[list[_Number]]
 ) -> list[list[int]] | None:
-    """Return VALUES as words, or stop the run if one is too large."""
+    """Return VALUES as words, or stop the run if one is out of range
+    (`runtime.result_word`).
+    """
     out = []
     for row in values:
         words = []
         for x in row:
-            if isinstance(x, int):
-                if abs(x) >= INTEGER_RANGE:
-                    fail(m, f"{name}: the result is too large")
-                    return None
-                words.append(int_to_word(x))
-            elif not math.isfinite(x):
-                fail(m, f"{name}: the result is too large")
+            word = result_word(m, name, x)
+            if word is None:
                 return None
-            else:
-                words.append(float_word(x))
+            words.append(word)
         out.append(words)
     return out
 
@@ -568,7 +563,9 @@ def _eliminate(
 def _float_words(
     m: Machine, name: str, values: list[list[float]]
 ) -> list[list[int]] | None:
-    """Return float VALUES as words, or stop the run if one is too large."""
+    """Return float VALUES as words, or stop the run if one is out of
+    range.
+    """
     return _words(m, name, [[float(x) for x in row] for row in values])
 
 

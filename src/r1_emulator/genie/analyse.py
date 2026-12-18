@@ -1356,7 +1356,7 @@ class _ProgramAnalyser:
                 st.line, f"{st.verb} {name}: not a variable (1967 p.38)"
             )
         if sym.function:
-            raise not_yet(st.line, f"{st.verb} of a function")
+            raise not_yet(st.line, f"{st.verb} of a function", milestone=3)
         if sym.storage is Storage.REGISTER:
             raise self.error(
                 st.line,

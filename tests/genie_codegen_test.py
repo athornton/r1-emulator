@@ -120,7 +120,7 @@ def test_objfile_round_trip() -> None:
 def test_inv_and_tran_are_milestone_2() -> None:
     for line in ("    EXECUTE INV(A)", "    B = TRAN(A)"):
         src = wrap("F(W).=SEQ", line, "END", define=("MATRICES A,B",))
-        with pytest.raises(GenieError, match="milestone 2"):
+        with pytest.raises(GenieError, match="milestone 3"):
             compile64(src)
 
 
@@ -128,7 +128,7 @@ def test_not_implemented_yet_is_reported() -> None:
     src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
     with pytest.raises(
         GenieError,
-        match=r"vector and matrix arithmetic \(milestone 2\)",
+        match=r"vector and matrix arithmetic \(milestone 3\)",
     ):
         compile64(src)
 

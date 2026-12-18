@@ -95,7 +95,7 @@ Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
 - A non-scalar equation copies a named operand to U* with *220, scales
   it with *226 if a scalar multiplies it (planner's call 10; words
   31-36), and ends with the store template of p.83 (words 37-44).
-  Other non-scalar arithmetic is milestone 2.
+  Other non-scalar arithmetic is milestone 3.
 """
 
 from __future__ import annotations
@@ -172,13 +172,13 @@ class Generator1964(Generator):
         """Call a library function by its fixed codeword, and a program
         by its reference word (``@*REF``, p.80) or its LET codeword.
 
-        INV, TRAN and other vector and matrix results are milestone 2.
+        INV, TRAN and other vector and matrix results are milestone 3.
         """
         key = ap2_name(c.name)
         lib = self.library.get(key)
         if lib is not None:
             if key in ("INV", "TRAN"):
-                self.not_yet(f"{c.name} (milestone 2)")
+                self.not_yet(f"{c.name} (milestone 3)")
             if isinstance(lib.result, Shape) and not lib.explicit_only:
                 self.not_yet("vector and matrix results")
             return self.routine(key)
@@ -197,10 +197,10 @@ class Generator1964(Generator):
 
     @override
     def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """INV and TRAN are milestone 2; see `Generator.nonscalar_assign`."""
+        """INV and TRAN are milestone 3; see `Generator.nonscalar_assign`."""
         for n in calls_in(value):
             if ap2_name(n) in ("INV", "TRAN"):
-                self.not_yet(f"{n} (milestone 2)")
+                self.not_yet(f"{n} (milestone 3)")
         super().nonscalar_assign(target, value)
 
     @override

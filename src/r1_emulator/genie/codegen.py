@@ -638,13 +638,13 @@ class Generator(Emitter):
 
     def scalar_product(self, e: BinOp) -> None:
         """``V1 * V2`` of two vectors: *223, the result in U (SUBR words
-        24-30).  Other non-scalar arithmetic in a formula is milestone 2.
+        24-30).  Other non-scalar arithmetic in a formula is milestone 3.
         """
         left, right = self.nonscalar(e.left), self.nonscalar(e.right)
         if e.op != "*" or left is None or right is None:
-            self.not_yet("vector and matrix arithmetic (milestone 2)")
+            self.not_yet("vector and matrix arithmetic (milestone 3)")
         if Shape.MATRIX in (left.shape, right.shape):
-            self.not_yet("matrix products (milestone 2)")
+            self.not_yet("matrix products (milestone 3)")
         self.to_b(left, "B1")
         self.to_b(right, "B2")
         self.tsr(self.routine("scalar product"))
@@ -666,15 +666,15 @@ class Generator(Emitter):
                 self.nonscalar(value.right),
             )
             if (left is None) == (right is None):
-                self.not_yet("vector and matrix arithmetic (milestone 2)")
+                self.not_yet("vector and matrix arithmetic (milestone 3)")
             sym = left or right
             scalar = value.right if left is not None else value.left
             if sym is None or mentions(scalar, self.nonscalar):
-                self.not_yet("vector and matrix arithmetic (milestone 2)")
+                self.not_yet("vector and matrix arithmetic (milestone 3)")
             self.copy_to_accumulator(sym)
             self.scale(scalar)
         else:
-            self.not_yet("vector and matrix arithmetic (milestone 2)")
+            self.not_yet("vector and matrix arithmetic (milestone 3)")
         self.store_accumulator(target)
 
     def copy_to_accumulator(self, sym: Symbol) -> None:
