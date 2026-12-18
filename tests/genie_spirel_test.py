@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.resources
+from pathlib import Path
+
 import pytest
 
 from r1_emulator.asm import assemble
@@ -70,8 +73,31 @@ def test_symbol_table_overflow() -> None:
     s = GenieSpirel1964()
     for k in range(64):
         s.define(f"N{k}")
-    with pytest.raises(MemoryError):
+    with pytest.raises(ValueError, match="more than 64 external names"):
         s.define("ONE MORE")
+
+
+def test_stex_source_is_package_data() -> None:
+    """The packaged STEX source is the transcription in programs/."""
+    packaged = importlib.resources.files("r1_emulator") / "data"
+    transcribed = Path(__file__).resolve().parents[1] / "programs"
+    name = "spirel-154-stex.ap1"
+    assert (packaged / name).read_bytes() == (transcribed / name).read_bytes()
+
+
+def test_stex_is_loaded_from_the_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GenieSpirel1964 reads nothing from the repository's programs/."""
+    real = Path.read_text
+
+    def guarded(self: Path, *args: object, **kwargs: object) -> str:
+        assert "programs" not in self.parts, f"read {self}"
+        return real(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", guarded)
+    s = GenieSpirel1964()
+    assert s.block(STEX_PROGRAM)[1] > 0
 
 
 def test_execute_passes_parameters() -> None:

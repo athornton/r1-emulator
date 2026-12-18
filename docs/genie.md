@@ -110,21 +110,22 @@ The options are:
 
 - `--run` runs the compiled programs and prints the printer lines on standard output.
 - `--entry NAME` chooses the program to run; by default it is the last program of the last file.
+  NAME is the program's AP1 spelling (`P.X`), as the run tape carries it, or its source spelling (`Px`), which is converted as `asm.ap2_name` does (our choice; the two cannot be confused, since a source name has no `.`).
+  A name that is no compiled program's is refused before the run: `--entry arith: no program named arith (POLY, RUNPO)`.
 - `--data PATH` gives the text for DATA (see below).
 - `--steps N` limits the number of orders obeyed (5,000,000 by default).
 
 The compiler's comments, such as those on stores between unlike types (1964 p.83), go to standard error.
 An error in a file is reported as `FILE: line N: message`, and `r1 genie` exits with status 1.
+`--run` with no programs to run (a file of definition sets with no programs) says `no programs to run`.
 A run that does not end normally prints `halted: REASON DETAIL` on standard error and exits with status 1.
 An error found by a runtime routine stops the run with a detail that starts `GENIE:`, such as `GENIE: DATA: the data tape ended`.
-
-`r1 genie --run` finds STEX in the `programs/` directory of a source checkout, so it works only from a checkout, not from an installed wheel.
-That is a known limitation.
+So does a load that would make more than 64 external names, the size of the Symbol Table (1964 p.38): `GENIE: loading P64: more than 64 external names (1964 p.38)`, before any program runs.
 
 ### The `.ap1` and `.oct` files
 
 `FILE.ap1` holds each program's AP1 source, from its `NAME ORG` to its `END`, one after the other.
-Each reassembles with `r1 asm`.
+Each reassembles with `r1 asm` once the file is split at each `NAME ORG` line, as `genie.compiler.split_ap1` does: `r1 asm` of the whole file assembles only the first program, stopping at its END.
 
 `FILE.oct` holds the assembled programs, each relocatable from word 1, in the listing format of `programs/*.oct` (see {doc}`/transcribing`).
 Each program is preceded by a header line:
@@ -151,6 +152,11 @@ START   CLA     #10
 
 AP2 has no pseudo-orders, except `LET NAME=+nnnnn`, which defines an operation code (AL p.5).
 Continuation lines and FLX are not implemented.
+
+Two choices are ours:
+
+- A bare number in AUX is decimal and `+n` octal, as in ADDR. AL p.2 lists the forms AUX may take (a blank, an absolute number, `U-F`, `Bi+1` and so on) but does not say how an absolute number is read; the rule is taken from ADDR's.
+- AP1's assembler-made names `%n%NAME` (the labels local to a macro) are not read in AP2 lines. AP2 has no macros (AL p.5), so it has no use for them.
 
 ### The run tape and DATA
 
@@ -255,6 +261,7 @@ Each choice is also recorded in the code that makes it, with its page.
    - A vector or matrix with a null codeword prints its name line only.
    - Booleans print as integers (TRUE `-0`, FALSE `-1`): the parameter word has no room for a type.
    - With SL14 off, DATA prints `DATA NAME` before each item (1964 p.32).
+   - Names, in PRINT and in DATA's `DATA NAME` line, are printed in their AP1 spelling, which the parameter word holds (call 8): `h` prints as `.H` and `Jx` as `J.X`.
 10. **Operands are freed only when they are U\*.**
     SP64 says \*221-\*223 and \*226 free their first operand's storage; that is read as "consume it when it is U\* (240)", and named operands are never freed.
     SUBR words 24-35 (1964 p.63) call \*223 on V1 without a copy, but copy V1 into U\* with \*220 before \*226.
@@ -317,10 +324,13 @@ Each choice is also recorded in the code that makes it, with its page.
 - A program with no parameters gets the frame of one scalar parameter, without the store to `←T7ST`.
 - A single parameter that is a fast register (T4-T6, B3-B5) is the "fast" case of p.77: uses of it in the program are the register.
   A call of a program whose parameter is fast is refused with "not implemented yet", since the notes do not show how a caller loads it.
+  The refusal works only when the callee is compiled in the same file: `r1 genie` compiles each file on its own, so a call from another file passes its argument in T7 while the callee reads its register, and the result is wrong without a warning.
 - Calls push their arguments as SUBR words 47-50 and 56-61 do (p.80-81); `←Pn` are numbered through the program and never reused.
 - Integer arguments of SIN ... COT and FIX are floated; other arguments are passed as they are.
 - A store into B1-B5 whose last order already uses its AUX is `CLA U,U->Bi`.
 - The shift of `SL^k` is the listing's 45015 (LRS), from POLY's listing (SP64 p.99), where p.85 reads LUR.
+- A constant k in `SL^k` or `IL^k` must be 1-15, since the bits of a short logical word "are numbered 1 to 15" (1964 p.21 rule 7); any other is an error.
+  A variable k is not checked when the program runs (our choice).
 - A conditional EXECUTE is coded case by case, as a jump is.
 - A conditional equation or a jump (`CC = ...`) with no default case skips the store when its last case fails; the SUBR and POLY listings always have a default (SUBR words 146-173, 1964 p.64-65; SP64 p.99 words 4-32).
 - A relation is decided by testing the difference of its two sides.

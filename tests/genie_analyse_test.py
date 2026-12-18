@@ -431,3 +431,12 @@ def test_register_among_several_parameters_is_refused() -> None:
         infos(wrap("A = 1.0").replace("F(D)", "F(T5,D)"))
     with pytest.raises(GenieError, match=r"1964 p\.7"):
         infos(wrap("A = 1.0").replace("F(D)", "F(T7)"))
+
+
+@pytest.mark.parametrize("light", ["SL", "IL"])
+def test_light_bit_must_be_1_to_15(light: str) -> None:
+    for k in (1, 15):
+        infos(wrap(f"T4 = 1 if {light}^{k}, 0"))
+    for k in (0, 16, 20, 29):
+        with pytest.raises(GenieError, match=r"bits 1-15 .*1964 p\.21"):
+            infos(wrap(f"T4 = 1 if {light}^{k}, 0"))

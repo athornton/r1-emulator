@@ -144,6 +144,9 @@ _LET_REGISTERS = frozenset(
     {"T4", "T5", "T6", "B3", "B4", "B5", "CC", "SL", "IL"}
 )
 _SHORT_LOGICAL = frozenset({"SL", "IL"})  # p.21 rule 7
+# "bits are numbered 1 to 15 from left to right" (p.21 rule 7): a constant
+# k outside them is refused.  A variable k is not checked when it runs.
+_LIGHT_BITS = range(1, 16)
 _AP1_REGISTERS = frozenset(
     {*isa.A_NAMES, *isa.B_NAMES, *isa.SPECIAL_NAMES.values(), "I"}
 )
@@ -1256,6 +1259,18 @@ class _ProgramAnalyser:
                 raise self.error(
                     line,
                     "a logical operand's exponent is an integer (1964 p.21)",
+                )
+            k = e.exponent
+            if (
+                short
+                and isinstance(e.base, Name)
+                and isinstance(k, Num)
+                and k.value not in _LIGHT_BITS
+            ):
+                raise self.error(
+                    line,
+                    f"{e.base.name}^{k.value}: a short logical word has bits "
+                    "1-15 (1964 p.21 rule 7)",
                 )
             return Type.BOOLEAN
         if exp is Type.BOOLEAN:

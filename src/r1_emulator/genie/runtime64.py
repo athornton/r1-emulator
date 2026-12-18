@@ -169,7 +169,8 @@ def format_lines(
 
     ROWS are the words: one row of one word for a scalar, one row for a
     vector, a row per matrix row.  None is a null codeword, which prints
-    the name line only.
+    the name line only.  NAME is as the parameter word holds it, in its
+    AP1 spelling: ``h`` prints as ``.H`` (call 8).
     """
     if shape is Shape.SCALAR:
         if rows is None:

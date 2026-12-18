@@ -1,0 +1,162 @@
+# SPIREL system program *154 STEX, storage exchange (dynamic storage
+# allocation).  Assembled 4/11/66 11.32; octal "PROGRAM 154" 4/12/66 15.27.
+# Source: sources/102726215-05-04.pdf (*Assembly Language*, the "Coding
+# Examples" section), PDF pages 56-58 (source, lines 1-243) and 59-61
+# (octal, relative addresses 1-213, and symbol table).  `r1 asm`
+# reassembles this file to spirel-154-stex.oct word for word
+# (tests/asm_test.py).  See spirel-154-stex.md for the calling sequence
+# and transcription notes.
+#
+# The printer of the listing prints Z as 7 and B and R as P, F or E; the
+# SETU column here follows the octal.
+
+154 ORG
+             REM         STEX FOR SPIREL
+        T7   LT7+2       B1,B6+1
+        -Z   TRA         @*SAVE,U->R
+        Z    BAU+2       X,B6+1
+             LDR         STORAG
+        Z    LLS         d15,U->T6
+        Z    BAU         FIRSTEX,U->T5
+        Z    BAU         @B1,U->T4
+        B1   IF(ZER)TRA  REORG,R->Z
+        T7   IF(NUL)TRA  TAKE
+             REM         INACTIVATE SPACE ADDRESSED BY B1
+GIVE1        CLA         B1,U->T7
+             IF(NUL)TRA  GIVE5,U->B4
+             CRL         d15,R->B3
+        T7   LUR         d24,U->B5
+        B5   LUR         3,U->B5
+             IF(NUL)TRA  GIVE2
+             LDR         MASK2
+        Z    IF(NUL)SKP  T7
+             AB4         B5,CC+1
+             AB4         B5-1
+GIVE2   Z    BAU         @B3+1,U->R
+        Z    BAU         @B4
+             IF(NEG)SKP  T5
+        R    ADD->       T6
+        B4   RPA         B1
+        T7   AND         MASK1
+             IF(NUL)TRA  GIVE3
+        B1   STO         B6,B6+1
+        B4   ADD         @B3-1,U->B1
+        Z    BAU+2       @B3,B6+1
+             TRA         GIVE1,R->Z
+GIVE3   Z    LDR->       B1,R->B4
+        Z    LLS         d15,U->PF
+        Z    BAU         @B4-1,PF+1
+             IF(POS)SKP  T5,R->Z
+             TRA         GIVE4
+        PF   LRS         d15,B4-1
+        R    BAU         *STORAG,I->B3
+             STO         B4
+        B3   IF(NUL)TRA  CC+1
+        B4   RPA         B3,CC+1
+        B4   RPA         STORAG
+GIVE4   Z    BAU         @B1
+             IF(NZE)SKP  T4
+             TRA         TAKE
+GIVE5   -I   ADD->       B6-1,B1-1
+             IF(NZE)TRA  GIVE1,R->Z
+             CLA         B6-2,I->B6
+             TRA         GIVE3,U->B1
+             REM         ACTIVATE BLOCK OF LENGTH B2+1
+TAKE    B2   IF(ZER)TRA  ATAKE,R->Z
+        Z    BAU         @B2+1,U->T7
+        T6   IF(POS)SKP  T7
+        Z    TRA         ATAKE,U->B1
+             20000       @Z,U->T6       ; NOP in the listing; see the .md
+             LDR         *STORAG,I->B3
+        Z    LLS         d15
+             IF(POS)SKP  T7,U->B5
+             TRA         REORG
+TAKE1   T4   STO         B3,B3+1
+TAKE2   B5   LRS         d15,R->B4
+        B5   IF(ZER)TRA  TAKE3
+        R    STO         B3+B2,I->B4
+TAKE3   B4   RPA         STORAG
+        T4   IF(ZER)TRA  ATAKE,R->Z
+        B3   TRA         ATAKE,U->B1
+             REM         WRITE ACTIVE BLOCKS TO LOW ADDRESSES
+REORG   B6   MLN         04000,U->T7
+             STX         Z,I->B6
+             SB3         *FIRSTEX,I->B4
+             TRA         REORG7
+REORG1       CLA         *B4,U->B5
+             CRL         d15,R->B1
+        B6   IF(NZE)TRA  REORG2
+             SB3         B3+B1+1,I->B4
+             TRA         REORG6
+REORG2       CLA         @B5+B6
+             RPA,WTG     *B4
+             AND         MASK1
+             IF(NZE)TRA  REORG3,B3+1
+             AB3         B1,B4-1
+        B4   RPA         CC+1,B1+1
+        I    AB4,ERM     B1+1,U->B5
+             CLA,WTG+3   B5,B1-1
+             TRA         REORG7
+REORG3       CLA,WTG+3   B4,B4+1
+REORG4       SUR,LDR+3   B4,B4+1
+             IF(NUL)TRA  REORG5,B1-1
+             50114       MASK2,R->B5
+             IF(NUL)TRA  CC+1
+        R    LUL         d9,CC+1
+        R    LUL         d9,B5-1
+             DMR         d36
+             IF(PSNxZER)TRA CC+1,B5+1
+             ADD         @B5-1,U->B5
+        B3   RWT         B5-1
+REORG5  B1   IF(NZE)TRA  REORG4,B3+1
+REORG6  Z    BAU         @B4,CC+X
+             IF(NEG)SKP  T4
+        B6   STX         2,U->PF
+REORG7  B4   IF(NZE)SKP  @*LASTEX
+             TRA         REORG8
+             LDR         B4
+        Z    LLS         d15,U->B1
+             IF(NUL)TRA  REORG1
+        B3   SUB         @B1+B4,I->B4
+             TRA         REORG7,U->B6
+REORG8  T7   MLF         04000,U->B6
+        T4   IF(NNZ)SKP  T5
+        PF   ADD->       T4
+             IF(SLF)SKP  00002
+             TRA         REORG9
+             CLA         000024010000000000
+             BAU         @NOTE,U->T7
+             SLN         00002
+             TSR         *XCWD
+             SLF         00002
+REORG9       LDR         G,R->B4
+             CLA         B4,U->B5
+        Z    LDR         MASK2,U->PF
+REOR10  B5   IF(NZE)SKP  @B4+1,B4+1
+        T6   TRA         REOR11,U->B5
+             CLA         B4+1
+             LUR         d27,U->B1
+             CLA         B1+PF,U->PF
+             IF(NUL)SKP  Z,PF-1
+             APF         1
+        PF   RPA         B4+1
+             TRA         REOR10
+REOR11  T4   IF(NZE)TRA  TAKE1,R->Z
+        Z    TRA         TAKE2,U->B2
+ATAKE   |T6| LRS         d15
+        R    RPL         STORAG
+        B1   STX         @*B6-1,U->T7
+        Z    IF(ZER,NTG)TRA @*UNSAVE,B6-1
+        T7   LT7         B6-1,U->B1
+        PF   AB6         @77776,U->CC
+MASK1        OCT         400000000
+MASK2        OCT         777777777740077777
+NOTE         BCD         REORGANIZATION
+G            EQU         125
+XCWD         EQU         126
+SAVE         EQU         136
+UNSAVE       EQU         137
+STORAG       EQU         100
+FIRSTEX      EQU         101
+LASTEX       EQU         102
+             END

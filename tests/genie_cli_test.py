@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from r1_emulator.asm import assemble
+from r1_emulator import cli
+from r1_emulator.asm import AssemblyError, assemble
 from r1_emulator.cli import main
 from r1_emulator.genie.compiler import split_ap1
 from r1_emulator.genie.dialect import ERA_REFUSED, NOT_YET_1967
@@ -112,3 +113,83 @@ def test_genie_abnormal_halt(
     argv = ["genie", str(poly), str(driver), "--era", "1963", "--run"]
     assert main([*argv, "--data", str(data)]) == 1
     assert capsys.readouterr().err.startswith("halted: ")
+
+
+def test_genie_run_with_no_programs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = tmp_path / "empty.genie"
+    empty.write_text("    DEFINE\n    DEFINE\nLEAVE\n")
+    assert main(["genie", str(empty), "--era", "1963", "--run"]) == 1
+    assert capsys.readouterr().err.strip() == "no programs to run"
+
+
+def test_genie_light_bit_out_of_range(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "x.genie"
+    bad.write_text(
+        "    DEFINE\nP(D).=SEQ\n    T4 = 1 if SL^20, 0\nEND\n"
+        "    DEFINE\nLEAVE\n"
+    )
+    assert main(["genie", str(bad), "--era", "1963"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith(f"{bad}: line 3: SL^20: a short logical word")
+
+
+def test_genie_reports_value_errors(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ValueError from the compiler is reported, not a traceback."""
+    (poly,) = copy(tmp_path, "1964-poly.genie")
+
+    def fail(*_: object) -> None:
+        raise AssemblyError(5, "ADDR", "cannot read d")
+
+    monkeypatch.setattr(cli, "compile_file", fail)
+    assert main(["genie", str(poly), "--era", "1963"]) == 1
+    assert capsys.readouterr().err.strip() == (
+        f"{poly}: ERROR IN ADDR AT LINE 5: cannot read d"
+    )
+
+
+def test_genie_too_many_external_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    many = tmp_path / "many.genie"
+    lines = ["    DEFINE"]
+    for k in range(65):
+        lines += [f"P{k}(D).=SEQ", "    D = 1.0", "END"]
+    many.write_text("\n".join([*lines, "    DEFINE", "LEAVE", ""]))
+    assert main(["genie", str(many), "--era", "1963", "--run"]) == 1
+    err = capsys.readouterr().err.strip()
+    assert err.startswith("halted: ")
+    assert err.endswith(
+        " GENIE: loading P64: more than 64 external names (1964 p.38)"
+    )
+
+
+def test_genie_entry_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    poly, driver = copy(tmp_path, "1964-poly.genie", "1964-poly-driver.genie")
+    argv = ["genie", str(poly), str(driver), "--era", "1963", "--run"]
+    assert main([*argv, "--entry", "arith"]) == 1
+    assert capsys.readouterr().err.strip() == (
+        "--entry arith: no program named arith (POLY, RUNPO)"
+    )
+
+
+def test_genie_entry_in_source_spelling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "x.genie"
+    src.write_text(
+        "    DEFINE\nPx(D).=SEQ\n    PRINT D\nEND\n    DEFINE\nLEAVE\n"
+    )
+    argv = ["genie", str(src), "--era", "1963", "--run"]
+    for spelling in ("Px", "P.X"):
+        assert main([*argv, "--entry", spelling]) == 0
+        assert capsys.readouterr().err == ""

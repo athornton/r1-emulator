@@ -43,7 +43,9 @@ Choices where the manual is silent (each is also noted where it is made):
 - A program with no parameters gets the k=1 scalar frame without the
   store to ←T7ST.
 - A single parameter that is a fast register (T4-T6, B3-B5) is the
-  "fast" case of p.77; uses of it in the program are the register.
+  "fast" case of p.77; uses of it in the program are the register.  A
+  call of such a program is refused only when the callee is in the same
+  compile (one file); a call from another file passes T7 unchecked.
 - Calls: one argument that is a name or number is loaded with
   ``CLA x,U->T7`` (SUBR word 4); one computed argument goes to T7 by the
   TSR's AUX (REMND word 7).  Several arguments are pushed as SUBR words
@@ -909,9 +911,10 @@ class _Generator:
         """Code P up to its test; return the test's name for IF(...).
 
         A relation is coded as the difference of its sides, whose sign
-        and zero tests decide it: the manual's relation code is not in
-        our sources (1964 p.85 is not on this machine), so this is our
-        choice.  A Boolean is tested by its bit 1 (SP64 p.99 word 7).
+        and zero tests decide it.  This is our choice, made before the
+        notes (1964 p.85) were to hand; SUBR's listing tests with
+        ``IF(...)SKP`` of the other side instead.  A Boolean is tested
+        by its bit 1 (SP64 p.99 word 7).
         """
         match p:
             case Rel(op=op, left=lhs, right=rhs):
@@ -986,7 +989,9 @@ class _Generator:
         else:
             if key in self.fast_callees:
                 # How a 1964 caller loads a fast parameter is not in our
-                # sources (p.77 gives only the callee's side).
+                # sources (p.77 gives only the callee's side).  Only a
+                # callee in the same compile is known to be fast: a call
+                # across files passes T7, and is not caught.
                 self.not_yet(f"a call of {c.name}, whose parameter is fast")
             sym = self.symbol(c.name)
             if sym.shape is not Shape.SCALAR:

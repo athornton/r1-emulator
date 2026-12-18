@@ -20,7 +20,7 @@ from .devices import MagTape, self_loading_tape
 from .era import Era
 from .genie import GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
-from .genie.run import run_1964
+from .genie.run import entry_name, run_1964
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
@@ -219,7 +219,8 @@ def genie(
         Whether to run the programs of every file, printing the printer's
         lines on standard output.
     entry
-        Program the run tape executes; `None` for the last one.
+        Program the run tape executes, in its source or AP1 spelling (see
+        ``genie.run.entry_name``); `None` for the last one.
     data
         File whose text is typed as Flexowriter frames after the run tape,
         for DATA; `None` for none.
@@ -241,7 +242,7 @@ def genie(
     for path in paths:
         try:
             compiled = compile_file(path, dialect)
-        except (GenieError, OSError) as exc:
+        except (ValueError, OSError) as exc:  # GenieError is a ValueError
             if isinstance(exc, GenieError) and not exc.line:
                 print(exc, file=sys.stderr)
             else:
@@ -254,12 +255,32 @@ def genie(
             objfile.dumps(compiled.programs)
         )
         programs += compiled.programs
-    if not run:
-        return 0
+    return _genie_run(programs, entry, data, steps) if run else 0
+
+
+def _genie_run(
+    programs: list[objfile.CompiledProgram],
+    entry: str | None,
+    data: str | None,
+    steps: int,
+) -> int:
+    """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
+
+    Each error is labelled by what failed: ``--entry NAME`` for a name
+    that is no program's, the data path for the data.
+    """
+    if not programs:
+        print("no programs to run", file=sys.stderr)
+        return 1
+    try:
+        name = None if entry is None else entry_name(programs, entry)
+    except ValueError as exc:
+        print(f"--entry {entry}: {exc}", file=sys.stderr)
+        return 1
     try:
         text = "" if data is None else Path(data).read_text()
-        result = run_1964(programs, entry=entry, data=text, steps=steps)
-    except (OSError, ValueError) as exc:
+        result = run_1964(programs, entry=name, data=text, steps=steps)
+    except (OSError, ValueError) as exc:  # only the data can fail here
         print(f"{data}: {exc}", file=sys.stderr)
         return 1
     for line in result.printer:
@@ -533,7 +554,10 @@ def main(argv: list[str] | None = None) -> int:
         "--run", action="store_true", help="run the compiled programs"
     )
     g.add_argument(
-        "--entry", help="program to run; default is the last one compiled"
+        "--entry",
+        metavar="NAME",
+        help="program to run, by its source spelling (Px) or its AP1 "
+        "spelling (P.X); default is the last one compiled",
     )
     g.add_argument(
         "--data",

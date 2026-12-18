@@ -23,12 +23,13 @@ words from 1; `load` places word 1 at the first word of the block.
 
 from __future__ import annotations
 
+import importlib.resources
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 from . import isa, octfile
-from .asm import assemble_file, name_word, printer_char
+from .asm import assemble, name_word, printer_char
 from .cpu import Halt, Machine
 from .devices import (
     FLEX_CR,
@@ -95,7 +96,10 @@ ACTIVATE_STEX = 0o00000_3120_0000_00135  # control word, 1964 p.57, SP64 p.23
 EXECUTE_BY_NAME = 0o00000_3100_0000_00000
 
 _CASE_SHIFTS = (FLEX_LOWER_CASE, FLEX_UPPER_CASE)  # BMO Table 1
-_PROGRAMS = Path(__file__).resolve().parents[2] / "programs"
+# The STEX transcription is shipped as package data, so that an installed
+# package can run GENIE programs; tests check that it is a byte-for-byte
+# copy of programs/spirel-154-stex.ap1, the transcription's home.
+_STEX_SOURCE = "spirel-154-stex.ap1"
 _NAME_BITS = ((1 << 30) - 1) << 24  # bits 1-30 of a name word
 _LINE_WORDS = 12  # words per line of hexad print: 108 characters
 
@@ -359,6 +363,11 @@ class Spirel:
 # ------------------------------------------------------------ system programs
 
 
+def _package_data(name: str) -> str:
+    """Return the text of file NAME in the package's ``data`` folder."""
+    return (importlib.resources.files(__package__) / "data" / name).read_text()
+
+
 def _return_via_pf(m: Machine) -> None:
     m.b[0] = m.b[7]
 
@@ -463,9 +472,10 @@ class GenieSpirel1964(Spirel):
 
     It adds to `Spirel` the Symbol Table and Value Table (1964 p.9, p.52),
     loading by name with SXREF-style linking (p.49-51), STEX from
-    ``programs/spirel-154-stex.ap1`` activated as *135 (SP64 p.40), and the
-    reader at 20 that executes a run tape (p.57).  The Python stand-ins of
-    this layout are named by `stand_in_names`.
+    ``programs/spirel-154-stex.ap1`` (shipped as the package data file
+    ``r1_emulator/data/spirel-154-stex.ap1``) activated as *135 (SP64
+    p.40), and the reader at 20 that executes a run tape (p.57).  The
+    Python stand-ins of this layout are named by `stand_in_names`.
 
     Parameters
     ----------
@@ -494,7 +504,7 @@ class GenieSpirel1964(Spirel):
         m.mem[TABLE_LENGTH] = 0
         self.load_words(
             STEX_PROGRAM,
-            assemble_file(_PROGRAMS / "spirel-154-stex.ap1").block(),
+            assemble(_package_data(_STEX_SOURCE)).block(),
         )
         self._stub = self.take(2)
         m.mem[SPIREL_STOP] = isa.encode(
@@ -539,8 +549,8 @@ class GenieSpirel1964(Spirel):
         if index is None:
             index = m.mem[TABLE_LENGTH]
             if index >= ST_SIZE:
-                msg = f"more than {ST_SIZE} external names"
-                raise MemoryError(msg)
+                msg = f"more than {ST_SIZE} external names (1964 p.38)"
+                raise ValueError(msg)
             m.mem[self.block(SYMBOL_TABLE)[0] + index] = key
             m.mem[self.block(VALUE_TABLE)[0] + index] = 0
             m.mem[TABLE_LENGTH] = index + 1
@@ -581,6 +591,12 @@ class GenieSpirel1964(Spirel):
         -------
         int
             The address of word 1.
+
+        Raises
+        ------
+        ValueError
+            If the program's name and the names it refers to make more
+            than 64 external names (1964 p.38).
         """
         first = self.take(len(words))
         self.machine.load_words(first, words)

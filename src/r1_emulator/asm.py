@@ -1177,9 +1177,11 @@ def ap2_line(text: str, *, opcodes: Mapping[str, int] | None = None) -> str:
     names in OPCODES are operation codes.  The keys of OPCODES (and of
     the OPCODES given to `is_operation`) are spelled as in the AP2 source,
     as ``LET`` wrote them; they are emitted through `ap2_name`.  AUX
-    numbers follow the same rules as ADDR.  Registers keep their AP1
-    meaning (planner's call 15).  Internal whitespace is normalised to
-    single blanks.
+    numbers follow the same rules as ADDR (our choice: AL p.2 lists only
+    AUX's forms).  AP1's macro-local names ``%n%NAME`` are not read, since
+    AP2 has no macros (AL p.5).  Registers keep their AP1 meaning
+    (planner's call 15).  Internal whitespace is normalised to single
+    blanks.
 
     Raises
     ------

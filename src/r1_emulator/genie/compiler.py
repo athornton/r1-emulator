@@ -85,7 +85,11 @@ def compile_file(path: str | Path, dialect: Dialect) -> CompiledSet:
 
 
 def split_ap1(text: str) -> list[str]:
-    """Split AP1 text into one source per program, each from its ORG."""
+    """Split AP1 text into one source per program, each from its ORG.
+
+    A generated ``.ap1`` must be split so: `asm.assemble` of the whole
+    text stops at the first program's END.
+    """
     sources: list[str] = []
     for line in text.splitlines(keepends=True):
         if _ORG.match(line) or not sources:
