@@ -402,22 +402,6 @@ def test_not_implemented_yet() -> None:
         compile67(src)
 
 
-def test_vector_arithmetic_is_not_implemented_yet() -> None:
-    # Two computed non-scalar operands would need a non-scalar temporary
-    # on the B6-list (1967 p.29), which is not generated yet.
-    src = wrap(
-        "F(V,W).=SEQ",
-        "    W = (V + V) - (V + V)",
-        "END",
-        define=("VECTORS V,W",),
-    )
-    with pytest.raises(
-        GenieError,
-        match="not implemented yet: a vector or matrix formula of two",
-    ):
-        compile67(src)
-
-
 def test_objfile_prefix_round_trip() -> None:
     lines = ["    A = SIN(B)", "    A = COS(B) + X"]
     cs = compile67(wrap("F(A,B).=SEQ", *lines, "END", define=("SCALAR X",)))

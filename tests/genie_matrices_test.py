@@ -390,3 +390,115 @@ def test_stand_ins_are_listed() -> None:
         "MMPY",
         "TRAN",
     } <= set(STAND_INS_67)
+
+
+# ------------------------------------------- formulas of two formulas
+#
+# 1967 p.29: "Temporary storage for non-scalars is always on the
+# B6-list"; p.94-95: U* is saved by taking a B6-list word as its
+# codeword, without STEX's free of the target.
+
+
+def _f(values: list[float]) -> list[Fraction]:
+    return [Fraction(x) for x in values]
+
+
+def _fm(values: list[list[float]]) -> list[list[Fraction]]:
+    return [_f(r) for r in values]
+
+
+def _add(
+    x: list[Fraction], y: list[Fraction], sign: int = 1
+) -> list[Fraction]:
+    return [a + sign * b for a, b in zip(x, y, strict=True)]
+
+
+def _madd(
+    x: list[list[Fraction]], y: list[list[Fraction]]
+) -> list[list[Fraction]]:
+    return [_add(a, b) for a, b in zip(x, y, strict=True)]
+
+
+def test_vector_formula_of_two_formulas() -> None:
+    v, u = [1.5, -2.0, 4.0], [0.25, 3.0, -1.0]
+    _, result = run(
+        "    DATA V,U",
+        "    W = (V+V) - (V+V)",
+        "    X = (V+U) - (V-U)",
+        "    H = (V+U)*(V-U)",
+        "    PRINT W,X,H",
+        define=("VECTORS V,U,W,X",),
+        data=vdata(v) + vdata(u),
+    )
+    ok(result)
+    fv, fu = _f(v), _f(u)
+    plus, minus = _add(fv, fu), _add(fv, fu, -1)
+    dot = sum((a * b for a, b in zip(plus, minus, strict=True)), Fraction(0))
+    assert value(result, "W") == vector(_add(_add(fv, fv), _add(fv, fv), -1))
+    assert value(result, "X") == vector(_add(plus, minus, -1))
+    want = format_print_1967(
+        [
+            ("W", Shape.VECTOR, vector([Fraction(0)] * 3)),
+            ("X", Shape.VECTOR, vector(_add(plus, minus, -1))),
+            ("H", Shape.SCALAR, [[float_word(float(dot))]]),
+        ]
+    )
+    assert_printout(result.printer, ["DATA V", "DATA U", *want])
+
+
+def test_matrix_product_of_two_formulas() -> None:
+    a = [[1.0, 2.0], [3.0, 4.0]]
+    b = [[0.5, -1.0], [2.0, 0.0]]
+    c = [[1.0, 0.0, 2.0], [-1.0, 3.0, 1.0]]
+    d = [[0.0, 1.0, 1.0], [2.0, 0.5, -2.0]]
+    _, result = run(
+        "    DATA A,B,C,D",
+        "    P = (A+B)*(C+D)",
+        define=("MATRICES A,B,C,D,P",),
+        data=mdata(a) + mdata(b) + mdata(c) + mdata(d),
+    )
+    ok(result)
+    want = _product(_madd(_fm(a), _fm(b)), _madd(_fm(c), _fm(d)))
+    assert value(result, "P") == matrix(want)
+
+
+def test_formula_nested_three_deep() -> None:
+    v, u = [1.0, 2.0, -3.0], [0.5, -0.25, 8.0]
+    _, result = run(
+        "    DATA V,U",
+        "    W = (((V+U) - (V-U)) + ((V+V) - (U+U))) - ((U+V) + (U-V))",
+        define=("VECTORS V,U,W",),
+        data=vdata(v) + vdata(u),
+    )
+    ok(result)
+    fv, fu = _f(v), _f(u)
+    inner = _add(
+        _add(_add(fv, fu), _add(fv, fu, -1), -1),
+        _add(_add(fv, fv), _add(fu, fu), -1),
+    )
+    want = _add(inner, _add(_add(fu, fv), _add(fu, fv, -1)), -1)
+    assert value(result, "W") == vector(want)
+    s = result.spirel
+    assert s.machine.b[6] == s.b6_start  # the temporaries were popped
+
+
+def test_formula_temporaries_do_not_leak() -> None:
+    # The same program run with N = 0 and N = 3: each temporary's block
+    # is freed when the formula is done, so STEX's count of inactive
+    # words is the same.
+    v, u = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]
+    body = (
+        "    INTEGER N",
+        "    DATA V,U,N",
+        "    FOR J = 1, 1, N",
+        "    W = ((V+U) - (V-U)) + ((V+V) - (U+U))",
+        "    ERASE W",
+        "    REPEAT",
+    )
+    define = ("VECTORS V,U,W",)
+    _, before = run(*body, define=define, data=vdata(v) + vdata(u) + "0\n")
+    ok(before)
+    _, result = run(*body, define=define, data=vdata(v) + vdata(u) + "3\n")
+    ok(result)
+    assert free_words(result) == free_words(before)
+    assert result.spirel.machine.b[6] == result.spirel.b6_start

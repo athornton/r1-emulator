@@ -709,6 +709,12 @@ class Generator(Emitter):
         of p.83 after its ``CLA A,U->B1``.
         """
         self.tsr(self.routine("stex"), "U->B2", setu="Z")
+        self.move_accumulator_to_b1()
+
+    def move_accumulator_to_b1(self) -> None:
+        """Move U*'s codeword to the word whose address is in B1, clear
+        U*, and point the block's back-reference at the word (p.83).
+        """
         self.emit("LDR->", f"{self.accumulator:o}", "R->B2", setu="Z")
         self.emit("STO", "@B1", setu="R")
         self.emit("RPA,WTG", "B2", setu="B1")

@@ -71,10 +71,12 @@ read at two levels (planner's call 47); VSPACE and MSPACE of an ARRAY
 first mark its codeword with the a-bit, our choice, since the routine
 cannot tell an ARRAY from its arguments (`matrices`).
 
-Not generated yet (``not implemented yet``): a non-scalar formula both
-of whose operands are formulas, which needs a non-scalar temporary on
-the B6-list (p.29); a product of an ARRAY's element and another
-non-scalar; powers of matrices (Task 9).
+When both operands are formulas, the left is kept in a non-scalar
+temporary on the B6-list (p.29, p.94-95; `push_accumulator`) and freed
+when the operation is done.
+
+Not generated yet (``not implemented yet``): a product of an ARRAY's
+element and another non-scalar; powers of matrices (Task 9).
 """
 
 from __future__ import annotations
@@ -532,7 +534,9 @@ class Generator1967(Generator):
     def pair(self, left: Expr, right: Expr, key: str, want: Type) -> None:
         """Two non-scalar operands: their codeword addresses in B1 and B2,
         B1 or B2 null for the one computed into U* (PFIT words 217-223:
-        ``CLA PF+3,U->B2``, ``Z TSR *MMPY,U->B1``).
+        ``CLA PF+3,U->B2``, ``Z TSR *MMPY,U->B1``).  When both are
+        computed, the left is kept in a temporary on the B6-list while
+        the right is computed (1967 p.29), and freed after.
         """
         named = (self.direct(left, want), self.direct(right, want))
         match named:
@@ -549,7 +553,45 @@ class Generator1967(Generator):
                 self.to_b(a, "B1")
                 self.tsr(self.routine(key), "U->B2", setu="Z")
             case _:
-                self.not_yet("a vector or matrix formula of two formulas")
+                self.accumulate(left, want)
+                self.push_accumulator()
+                self.accumulate(right, want)
+                self.emit("CLA", "@B6-1", "U->B1")
+                self.tsr(self.routine(key), "U->B2", setu="Z")
+                dot = key == "MMPY" and all(
+                    self.shape_of(x) is Shape.VECTOR for x in (left, right)
+                )
+                self.pop_temporary(keep_u=dot)
+
+    def push_accumulator(self) -> None:
+        """Save U* in a non-scalar temporary on the B6-list (1967 p.29,
+        p.94-95): p.95's store template with B the word at (B6), less
+        STEX's free ("not on B6-list"), then B6 moved past it.
+
+        ``CLA @B6,U->B1``, ``Z LDR-> 10,R->B2``, ``R STO @B1``, ``B1
+        RPA,WTG B2``, ``AB6 @1``.  The manual shows no code for the
+        temporary; this is the template as p.95 gives it, our choice.
+        """
+        self.emit("CLA", "@B6", "U->B1")
+        self.move_accumulator_to_b1()
+        self.emit("AB6", "@1")
+
+    def pop_temporary(self, *, keep_u: bool) -> None:
+        """Free the non-scalar temporary at B6-1 through STEX, as ERASE
+        frees (p.95), and drop it from the B6-list: ``CLA @B6-1,U->B1``,
+        ``Z TSR @*135,U->B2``, ``AB6 -1``.  STEX uses U and T7, so a
+        scalar product's result (KEEP_U) is pushed above the temporary
+        first (``STO B6,B6+1``) and popped after (``CLA B6-1,B6-1``).
+        """
+        below = "@B6-1"
+        if keep_u:
+            self.emit("STO", "B6", "B6+1")
+            below = "@B6-2"
+        self.emit("CLA", below, "U->B1")
+        self.tsr(self.routine("stex"), "U->B2", setu="Z")
+        if keep_u:
+            self.emit("CLA", "B6-1", "B6-1")
+        self.emit("AB6", _minus(1))
 
     def scaled(
         self, nonscalar: Expr, scalar: Expr, key: str, want: Type
