@@ -1,0 +1,15 @@
+    DEFINE
+POLY(P,Q).=SEQ
+    REM     P=SUM Q^I FOR I=0,...,J WHERE SL 1, 2, OR 3
+            ON INDICATES J
+    CC=#ONE if SL^1, #TWO if SL^2, #THREE if SL^3, #END
+ONE P=Q+1.0
+        SLF     +40000
+    CC=#END
+TWO P=Q^2+Q+1.0
+        SLF     +20000
+THREE P=Q^3+Q^2+Q+1.0
+        SLF     +10000
+END
+    DEFINE
+LEAVE

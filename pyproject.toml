@@ -145,6 +145,13 @@ extend = "ruff-shared.toml"
     "C901",    # the disassembler branches on every field value
     "RUF001",  # the multiplication sign is R1 notation (ALL tests)
 ]
+"src/r1_emulator/genie/lexer.py" = [
+    "C901",    # the lexer branches on every kind of token
+    "PLR0912", # the lexer branches on every kind of token
+]
+"src/r1_emulator/genie/parser.py" = [
+    "C901",    # statement dispatch branches on every GENIE command
+]
 "src/r1_emulator/devices.py" = [
     "RUF001",  # the multiplication sign is an R1 printer character
 ]

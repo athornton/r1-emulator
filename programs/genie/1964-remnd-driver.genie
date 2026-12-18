@@ -1,0 +1,14 @@
+    DEFINE
+    FUNCTIONS REMND,INT
+INT(V).=SEQ
+    INTEGER N
+    N = FIX(V)
+    RESULT = N - 1.0 if V < N, N + 0.0
+END
+RUNRE(DUMMY).=SEQ
+    RX = REMND(7.0, 2.0)
+    RY = REMND(-1.25, 0.5)
+    PRINT RX, RY
+END
+    DEFINE
+LEAVE

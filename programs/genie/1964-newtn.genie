@@ -1,0 +1,28 @@
+    DEFINE
+    VECTORS COEF,GUESS,POFR
+NEWTN(COEF,GUESS).= SEQ
+    INTEGERS J,K,L,M
+    L = ROW(COEF)
+    EXECUTE VSPACE(POFR,L)
+    FOR J = 1,1,L
+    GA = GUESS_J
+    FOR K = 1,1,20
+    FN = 1.0
+    FOR M = 1,1,L
+    FN = COEF_M+FN*GA
+    REPEAT
+    CC = #INIT if 1<K
+    FO = FN, GO = GA
+    GA = 1.001GA
+    CC = #LOOP
+INIT GS = GA, DELF = FN-FO
+    CC = #QUIT if DELF = 0
+    GA = GA-FN(GA-GO)/DELF
+    GO = GS, FO = FN
+LOOP REPEAT
+QUIT GUESS_J = GA
+    POFR_J = FN
+    REPEAT
+END
+    DEFINE
+LEAVE

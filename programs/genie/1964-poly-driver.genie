@@ -1,0 +1,21 @@
+    DEFINE
+    FUNCTION POLY
+RUNPO(DUMMY).=SEQ
+    DATA Q
+        SLN     +40000
+    EXECUTE POLY(P,Q)
+    PRINT P
+    DATA Q
+        SLN     +20000
+    EXECUTE POLY(P,Q)
+    PRINT P
+    DATA Q
+        SLN     +10000
+    EXECUTE POLY(P,Q)
+    PRINT P
+    DATA Q
+    EXECUTE POLY(P,Q)
+    PRINT P
+END
+    DEFINE
+LEAVE

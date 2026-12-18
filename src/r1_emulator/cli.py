@@ -1,4 +1,6 @@
-"""Command line: ``r1 asm``, ``r1 disasm``, ``r1 run``, and ``r1 panel``."""
+"""Command line: ``r1 asm``, ``r1 disasm``, ``r1 run``, ``r1 panel``, and
+``r1 genie``.
+"""
 
 from __future__ import annotations
 
@@ -13,16 +15,21 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import asm, isa, octfile, tapefile
-from .cpu import Machine
+from .cpu import Halt, Machine
 from .devices import MagTape, self_loading_tape
 from .era import Era
+from .genie import GenieError, dialect_for_era, objfile
+from .genie.compiler import compile_file
+from .genie.run import entry_name, run_1964
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
 from .word import to_octal
 
 
-def assemble(path: str, output: str | None, *, symbols: bool) -> int:
+def assemble(
+    path: str, output: str | None, *, symbols: bool, ap2: bool = False
+) -> int:
     """Assemble an AP1 source file into a listing (``.oct``).
 
     Parameters
@@ -33,6 +40,8 @@ def assemble(path: str, output: str | None, *, symbols: bool) -> int:
         File to write the listing to; `None` means standard output.
     symbols
         Whether to print the symbol table after the listing.
+    ap2
+        Whether the source is AP2 even without the ``.ap2`` suffix.
 
     Returns
     -------
@@ -40,7 +49,7 @@ def assemble(path: str, output: str | None, *, symbols: bool) -> int:
         Exit status: 1 if the source has an error.
     """
     try:
-        prog = asm.assemble_file(path)
+        prog = asm.assemble_file(path, ap2=True if ap2 else None)
     except asm.AssemblyError as exc:
         print(f"{path}: {exc}", file=sys.stderr)
         return 1
@@ -181,6 +190,107 @@ def run(
         print(f"typewriter: {line}")
     for line in m.printer.lines:
         print(f"printer: {line}")
+    return 0
+
+
+def genie(
+    paths: list[str],
+    *,
+    era: Era | None,
+    run: bool,
+    entry: str | None,
+    data: str | None,
+    steps: int,
+) -> int:
+    """Compile GENIE files and, with RUN, run them.
+
+    Each FILE is compiled on its own, and ``FILE.ap1`` (the generated
+    assembly) and ``FILE.oct`` (the assembled programs) are written beside
+    it.  The compiler's comments go to standard error.
+
+    Parameters
+    ----------
+    paths
+        GENIE source files.
+    era
+        Era whose GENIE to compile (``1963`` for 1964 GENIE); `None` for
+        the superset, which is 1967 GENIE.
+    run
+        Whether to run the programs of every file, printing the printer's
+        lines on standard output.
+    entry
+        Program the run tape executes, in its source or AP1 spelling (see
+        ``genie.run.entry_name``); `None` for the last one.
+    data
+        File whose text is typed as Flexowriter frames after the run tape,
+        for DATA; `None` for none.
+    steps
+        Maximum number of orders to obey.
+
+    Returns
+    -------
+    int
+        Exit status: 1 for an error in a file or the data, a refused era,
+        or a run that does not end normally.
+    """
+    try:
+        dialect = dialect_for_era(era)
+    except GenieError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    programs: list[objfile.CompiledProgram] = []
+    for path in paths:
+        try:
+            compiled = compile_file(path, dialect)
+        except (ValueError, OSError) as exc:  # GenieError is a ValueError
+            if isinstance(exc, GenieError) and not exc.line:
+                print(exc, file=sys.stderr)
+            else:
+                print(f"{path}: {exc}", file=sys.stderr)
+            return 1
+        for comment in compiled.comments:
+            print(f"{path}: {comment}", file=sys.stderr)
+        Path(path).with_suffix(".ap1").write_text(compiled.ap1)
+        Path(path).with_suffix(".oct").write_text(
+            objfile.dumps(compiled.programs)
+        )
+        programs += compiled.programs
+    return _genie_run(programs, entry, data, steps) if run else 0
+
+
+def _genie_run(
+    programs: list[objfile.CompiledProgram],
+    entry: str | None,
+    data: str | None,
+    steps: int,
+) -> int:
+    """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
+
+    Each error is labelled by what failed: ``--entry NAME`` for a name
+    that is no program's, the data path for the data.
+    """
+    if not programs:
+        print("no programs to run", file=sys.stderr)
+        return 1
+    try:
+        name = None if entry is None else entry_name(programs, entry)
+    except ValueError as exc:
+        print(f"--entry {entry}: {exc}", file=sys.stderr)
+        return 1
+    try:
+        text = "" if data is None else Path(data).read_text()
+        result = run_1964(programs, entry=name, data=text, steps=steps)
+    except (OSError, ValueError) as exc:  # only the data can fail here
+        print(f"{data}: {exc}", file=sys.stderr)
+        return 1
+    for line in result.printer:
+        print(line)
+    if result.halt is not Halt.HTR or result.detail:
+        print(
+            f"halted: {result.halt.value} {result.detail}".rstrip(),
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -353,6 +463,11 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument(
         "--symbols", action="store_true", help="print the symbol table"
     )
+    a.add_argument(
+        "--ap2",
+        action="store_true",
+        help="the source is AP2 (implied by the .ap2 suffix)",
+    )
     d = sub.add_parser(
         "disasm", help="disassemble a transcribed listing (.oct)"
     )
@@ -423,7 +538,44 @@ def main(argv: list[str] | None = None) -> int:
     pn.add_argument(
         "--no-browser", action="store_true", help="do not open a browser"
     )
+    g = sub.add_parser(
+        "genie", help="compile GENIE source into AP1 and octal, and run it"
+    )
+    g.add_argument("file", nargs="+")
+    g.add_argument(
+        "--era",
+        type=int,
+        choices=[int(e) for e in Era],
+        metavar="YEAR",
+        help="1963 compiles 1964 GENIE; 1966, 1968 and the default are "
+        "1967 GENIE (not implemented yet); 1961 and 1962 have none",
+    )
+    g.add_argument(
+        "--run", action="store_true", help="run the compiled programs"
+    )
+    g.add_argument(
+        "--entry",
+        metavar="NAME",
+        help="program to run, by its source spelling (Px) or its AP1 "
+        "spelling (P.X); default is the last one compiled",
+    )
+    g.add_argument(
+        "--data",
+        metavar="PATH",
+        help="text for DATA, read as Flexowriter frames from the paper "
+        "tape reader",
+    )
+    g.add_argument("--steps", type=int, default=5_000_000)
     args = p.parse_args(argv)
+    if args.cmd == "genie":
+        return genie(
+            args.file,
+            era=None if args.era is None else Era(args.era),
+            run=args.run,
+            entry=args.entry,
+            data=args.data,
+            steps=args.steps,
+        )
     if args.cmd == "panel":
         if (args.tls_cert is None) != (args.tls_key is None):
             p.error("--tls-cert and --tls-key go together")
@@ -441,7 +593,9 @@ def main(argv: list[str] | None = None) -> int:
             open_browser=not args.no_browser,
         )
     if args.cmd == "asm":
-        return assemble(args.file, args.output, symbols=args.symbols)
+        return assemble(
+            args.file, args.output, symbols=args.symbols, ap2=args.ap2
+        )
     if args.cmd == "disasm":
         return disasm(args.file)
     units = [mount.unit for mount in args.mag_tape]

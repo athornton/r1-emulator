@@ -1,0 +1,81 @@
+"""GENIE dialects, the era that selects each, and GENIE's error type.
+
+Two dialects exist: 1964 GENIE (*Notes on the Genie compiler*, January
+1964, with the 1964 "Genie SPIREL") and 1967 GENIE (the 1967 manual, with
+the 1968 SPIREL).  A construct from the other dialect is an error that
+names the dialect it belongs to; see `refused_1967`.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from ..era import Era
+
+__all__ = [
+    "ERA_REFUSED",
+    "NOT_YET_1967",
+    "Dialect",
+    "GenieError",
+    "dialect_for_era",
+    "refused_1967",
+]
+
+ERA_REFUSED = (
+    "GENIE before 1963 is not available: no description of "
+    "a compiler survives for the {year} machine"
+)
+NOT_YET_1967 = (
+    "1967 GENIE (--era 1966, 1968 or no --era) is not "
+    "implemented yet; use --era 1963 for 1964 GENIE"
+)
+
+
+class Dialect(Enum):
+    """A GENIE dialect, named by the year of its manual."""
+
+    GENIE_1964 = "1964"
+    """*Notes on the Genie compiler*, January 1964 (CHM 102726212)."""
+    GENIE_1967 = "1967"
+    """The GENIE section of the 1966-68 programming binder."""
+
+
+class GenieError(ValueError):
+    """An error in GENIE source, with the source line it was found on.
+
+    Parameters
+    ----------
+    line
+        The line number in the source file, or 0 when there is none.
+    message
+        What is wrong, citing the manual page where there is one.
+    """
+
+    def __init__(self, line: int, message: str) -> None:
+        self.line = line
+        self.message = message
+        super().__init__(f"line {line}: {message}" if line else message)
+
+
+def refused_1967(line: int, construct: str) -> GenieError:
+    """Return the error for a 1967 construct found in 1964 GENIE."""
+    return GenieError(line, f"{construct} is 1967 GENIE")
+
+
+def dialect_for_era(era: Era | None) -> Dialect:
+    """Return the GENIE dialect of a machine era.
+
+    ``--era 1963`` selects 1964 GENIE: the 1964 notes date from 1963-64.
+    ``--era 1966``, ``--era 1968`` and the superset (`None`) select 1967
+    GENIE.
+
+    Raises
+    ------
+    GenieError
+        For 1961 and 1962, for which no compiler description survives.
+    """
+    if era is None or era >= Era.Y1966:
+        return Dialect.GENIE_1967
+    if era == Era.Y1963:
+        return Dialect.GENIE_1964
+    raise GenieError(0, ERA_REFUSED.format(year=int(era)))

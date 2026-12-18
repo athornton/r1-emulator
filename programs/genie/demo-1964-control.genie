@@ -1,0 +1,30 @@
+    DEFINE
+CTRL(DUMMY).=SEQ
+    INTEGERS b,c,SUM,T,J,L
+    d = 2.0
+    y=a+b, a=5c/d, b=6, c=b+4
+    x = -20.0
+    K = 1.0 if y <= d, 2.0 if x < -12.9, 3.0
+    SUM = 0
+    FOR J = 5,-2,1
+    SUM = SUM+J
+    REPEAT
+    T = 0
+    FOR B3 = 1,1,4
+    T = T+B3
+    REPEAT
+    N = 0.0
+    FOR J = 1,1,2
+    FOR L = 1,1,3
+    CC = #NEXT if L = 3
+    N = N+1.0
+NEXT REPEAT
+    REPEAT
+    P = 0.0
+    CC = #SKIP if SUM /= 9
+    P = 1.0
+SKIP Q = 2.0
+    PRINT y,a,b,c,K,SUM,T,N,P,Q
+END
+    DEFINE
+LEAVE

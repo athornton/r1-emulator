@@ -13,6 +13,9 @@ fetch "$B/102726215-05-06-acc.pdf" 102726215-05-06.pdf      # SPIREL, 1968
 fetch "$B/102726214-05-01-acc.pdf" 102726214.pdf            # SPIREL and assembly, 1964
 fetch "$B/102726208-05-01-acc.pdf" 102726208.pdf            # Operating notes (test programs)
 fetch "$B/102726210-05-07-acc.pdf" 102726210-05-07.pdf      # Programming memo 6
+fetch "$B/102726212-05-01-acc.pdf" 102726212.pdf            # Notes on the Genie compiler, 1964
+fetch "$B/102726215-05-05-acc.pdf" 102726215-05-05.pdf      # GENIE, 1967
+fetch "$B/102726217-05-01-acc.pdf" 102726217.pdf            # Iliffe, Genie, 1961
 fetch "$B/102726230-05-01-acc.pdf" 102726230.pdf            # Math subroutine listings
 fetch "$B/102726235-05-01-acc.pdf" 102726235.pdf            # I/O library listings
 fetch "$B/102726215-05-08-acc.pdf" 102726215-05-08.pdf      # Magnetic tape, 1967

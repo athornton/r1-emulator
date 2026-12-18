@@ -42,13 +42,29 @@ So is a symbol that never appears in LOCN (AL68: "a blank location will be
 reserved").  The pool is in order of first reference, and equal literals
 share a word: the SPIREL 2^x listing (*236) has exactly this layout.
 
-Not implemented: continuation lines, FLX (the Flexowriter code table does
-not survive) and the self-loading tape output.
+AP2
+---
+AP2 (*Assembly Language*, AL p.5-9; SP64 p.65-70) is the assembler of the
+1964 SPIREL system and of GENIE's embedded assembly.  Its lines have the
+AP1 fields but its numbers differ: a bare number is decimal, ``+n`` is
+octal, ``++n`` and ``-+n`` are octal relative parts, ``#`` is the address
+sign (AP1's ``@``), and names may contain lower-case letters, which
+`ap2_name` folds into AP1 names.  A program is one relocatable program
+from word 1 with no ORG or END, and "pseudo-orders do not exist in AP2"
+(AL p.32), except ``LET NAME=+nnnnn``, which defines an operation code
+(AL p.5).  `ap2_line` translates one line to AP1 and `assemble` with
+``ap2=True`` assembles a whole file; a name in parentheses in ADDR is
+dropped, as AP1 ignores it.
+
+Not implemented: continuation lines, FLX and the self-loading tape
+output.  (The Flexowriter code table FLX needs survives as BMO Table 1,
+`devices.FLEX_LOWER` and `devices.FLEX_UPPER`.)
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -67,8 +83,14 @@ __all__ = [
     "AssemblyError",
     "Program",
     "Symbol",
+    "ap2_line",
+    "ap2_name",
     "assemble",
     "assemble_file",
+    "is_operation",
+    "is_setu",
+    "name_word",
+    "printer_char",
 ]
 
 # ------------------------------------------------------------ vocabulary
@@ -162,7 +184,7 @@ _PSEUDO = {
 _TEXT_PSEUDO = {"BCD", "FLX", "REM"}
 
 _ARROW = re.compile(r"->|→")
-_NAME = re.compile(r"[A-Z][A-Za-z0-9]*|%\d+%[A-Z][A-Za-z0-9]*")
+_NAME = re.compile(r"[.←]?[A-Z][A-Za-z0-9.]*|%\d+%[A-Z][A-Za-z0-9]*")
 _OCTAL = re.compile(r"[0-7]+")
 _DECIMAL = re.compile(r"d(\d+)")
 _FLOAT = re.compile(r"d?(\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?")
@@ -171,6 +193,15 @@ _NAME_LENGTH = 6  # AP1 retains the first six characters of a name
 # Printer codes for BCD and REF (BMO Table 2).  The blank is INFERRED from
 # REF, which fills names to 5 characters with code 25.
 _BCD_BLANK = 0o25
+
+
+def printer_char(code: int) -> str:
+    """Return the character a printer code (hexad) stands for in text.
+
+    This is `PRINTER_CHARS`, except that the blank, code 25, is a space.
+    BCD and REF fill with it, so printing text from words does too.
+    """
+    return " " if code == _BCD_BLANK else PRINTER_CHARS[code]
 
 
 def _printer_codes() -> dict[str, int]:
@@ -617,15 +648,12 @@ class _Assembler:
         if not self.program.relocatable:
             raise AssemblyError(line.lineno, "OPN", "REF in absolute program")
         text = line.operand
-        star = text.startswith("*")
-        name = (text.removeprefix("*").upper() + " " * 5)[:5]
-        codes = _printer_codes()
-        word = 0
-        for ch in name:
-            if ch not in codes:
-                raise AssemblyError(line.lineno, "ADDR", f"no code for {ch}")
-            word = word << 6 | codes[ch]
-        word = word << 24 | int(star) << 23
+        try:
+            word = name_word(
+                text.removeprefix("*").upper(), star=text[:1] == "*"
+            )
+        except ValueError as exc:
+            raise AssemblyError(line.lineno, "ADDR", str(exc)) from None
         self.refs.append((line, word))
 
     def absolute(self, line: _Line, text: str) -> int:
@@ -702,7 +730,7 @@ class _Assembler:
         self, line: _Line, item: str, *, combined: bool = False
     ) -> tuple[int, bool]:
         """Return the code of one item of OPN and whether it sets @."""
-        m = re.fullmatch(r"([A-Z0-9]+)((?:->|→|\+[0-7]+)*)", item)
+        m = re.fullmatch(r"([.\u2190A-Z0-9]+)((?:->|→|\+[0-7]+)*)", item)
         if not m:
             raise AssemblyError(line.lineno, "OPN", f"cannot read {item!r}")
         base, options = m.groups()
@@ -969,16 +997,228 @@ def _number_word(op: str, item: str) -> int:
     return float_word(-x if neg else x)
 
 
+def name_word(name: str, *, star: bool = False) -> int:
+    """Return the name word of REF and of GENIE's parameter words.
+
+    The name is padded with blanks to five characters and set in bits 1-30
+    as printer hexads (blank 25); bit 31 is the ``*`` bit.
+
+    Raises
+    ------
+    ValueError
+        If a character has no printer code.
+    """
+    codes = _printer_codes()
+    word = 0
+    for ch in (name + " " * 5)[:5]:
+        if ch not in codes:
+            raise ValueError(f"no code for {ch}")
+        word = word << 6 | codes[ch]
+    return word << 24 | int(star) << 23
+
+
+# ------------------------------------------------------------ AP2
+
+_AP2_SPECIAL_AP1 = {"ML", "TL", "P2", "TT", "FT"}
+_AP2_REGISTERS = {*_A, *_B, *_SPECIAL.keys(), "I"}
+_AP2_NUMBER = r"\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+"
+_AP2_TOKEN = rf"(?P<tok>{_AP2_NUMBER}|[.\u2190%A-Za-z][A-Za-z0-9.\u2190]*)"
+_AP2_FIRST = re.compile(rf"(?P<oct>\+)?{_AP2_TOKEN}")
+_AP2_NEXT = re.compile(rf"(?P<sign>[+-])(?P<oct>\+)?{_AP2_TOKEN}")
+_AP2_PAREN = re.compile(r"\([^)]*\)")
+_AP2_LET = re.compile(r"\s*LET\s+(\S+?)\s*=\s*\+([0-7]{5})\s*(?:;.*)?")
+
+
+def ap2_name(name: str) -> str:
+    """Return the AP1 spelling of an AP2 or GENIE private name.
+
+    The upper-case run is followed by ``.`` and the lower-case letters
+    upper-cased, then the numerals, cut to five characters: 1964 p.6
+    ("first lower-case tallied as two") and AL p.6 ("first four if lower
+    case").  ``ML TL P2 TT FT`` get a trailing ``.`` so that AP1 cannot
+    read them as special registers.
+    """
+    first = next((k for k, ch in enumerate(name) if ch.islower()), None)
+    if first is not None:
+        name = f"{name[:first]}.{name[first:]}"
+    name = name.upper()[:5]
+    return name + "." if name in _AP2_SPECIAL_AP1 else name
+
+
+def is_operation(token: str, opcodes: Collection[str] = ()) -> bool:
+    """Say whether TOKEN is an operation code in an AP2 line.
+
+    True for an AP1 or AP2 mnemonic (with options), ``IF(...)``, ``+`` and
+    five octal digits, or a name in OPCODES (spelled as in the source, not
+    through `ap2_name`); pseudo-orders are not
+    operations.
+    """
+    name = token.lstrip("-")
+    if name.startswith("IF("):
+        return True
+    if re.fullmatch(r"\+[0-7]{5}", name):
+        return True
+    base = re.split(r"[,+]|->|\u2192", name, maxsplit=1)[0]
+    return (
+        base in _OPS
+        or base in opcodes
+        or bool(re.fullmatch(r"[0-7]{5}", base))
+    )
+
+
+def is_setu(token: str) -> bool:
+    """Say whether TOKEN is a SETU field: a register form or octal digits.
+
+    In an AP2 line a SETU comes before the operation code, so a statement
+    whose first token is a SETU is AP2 only if its second token is an
+    operation code (planner's call 5).
+    """
+    return bool(token) and _parse_setu(token) is not None
+
+
+def _ap2_term(lineno: int, tok: str, *, octal: bool) -> str:
+    """Translate one number or name of an AP2 ADDR."""
+    if tok[0].isdigit() or (tok[0] == "." and tok[1:2].isdigit()):
+        if "." in tok or "e" in tok.lower():
+            if octal:
+                raise AssemblyError(lineno, "ADDR", f"octal float {tok}")
+            return tok
+        if octal:
+            if not _OCTAL.fullmatch(tok):
+                raise AssemblyError(lineno, "ADDR", f"bad octal {tok}")
+            return tok
+        return "d" + tok
+    if octal:
+        raise AssemblyError(lineno, "ADDR", f"+ before name {tok}")
+    return tok if tok in _AP2_REGISTERS else ap2_name(tok)
+
+
+def _ap2_addr(lineno: int, text: str) -> str:
+    """Translate the ADDR+MOD field of an AP2 line to AP1."""
+    text = _AP2_PAREN.sub("", text).replace("#", "@")
+    k = 0
+    while k < len(text) and text[k] in "-|@*":
+        k += 1
+    prefix, body = text[:k], text[k:]
+    suffix = ""
+    if "|" in prefix and body.endswith("|"):
+        body, suffix = body[:-1], "|"
+    out: list[str] = []
+    pos = 0
+    while pos < len(body):
+        m = (_AP2_FIRST if pos == 0 else _AP2_NEXT).match(body, pos)
+        if not m:
+            raise AssemblyError(lineno, "ADDR", f"cannot read {body[pos:]!r}")
+        term = _ap2_term(lineno, m["tok"], octal=bool(m["oct"]))
+        out.append((m.groupdict().get("sign") or "") + term)
+        pos = m.end()
+    return prefix + "".join(out) + suffix
+
+
+def _ap2_aux(text: str) -> str:
+    """Translate AUX: absolute numbers follow AP2's rules, registers stay.
+
+    AL p.2 allows a blank, an absolute number, or the register forms
+    ``U-F``, ``Bi+1`` and so on; a bare number is decimal and ``+n`` octal,
+    as in ADDR, and AP1's AUX takes octal.
+    """
+    if text.isdigit():
+        return f"{int(text):o}"
+    if re.fullmatch(r"\+[0-7]+", text):
+        return text[1:]
+    return text
+
+
+def _ap2_fields(
+    text: str, opcodes: Collection[str]
+) -> tuple[str, str, str, list[str], str]:
+    """Split an AP2 line into LOCN, SETU, OPN, the rest, and its comment."""
+    code, semi, comment = text.partition(";")
+    label = "" if code[:1].isspace() or not code else code.split()[0]
+    tokens = code.split()[1:] if label else code.split()
+    setu = ""
+    if tokens and not is_operation(tokens[0], opcodes):
+        if _parse_setu(tokens[0]) is not None and len(tokens) > 1:
+            setu = tokens.pop(0)
+    opn = tokens.pop(0) if tokens else ""
+    return label, setu, opn, tokens, semi + comment
+
+
+def _ap2_translate(text: str, opcodes: Collection[str], lineno: int) -> str:
+    if not text.strip() or text.lstrip().startswith(("#", ";")):
+        return text
+    label, setu, opn, rest, comment = _ap2_fields(text, opcodes)
+    if opn in _PSEUDO:
+        raise AssemblyError(
+            lineno,
+            "OPN",
+            f"{opn}: pseudo-orders do not exist in AP2 (AL p.32)",
+        )
+    if opn.startswith("+") and re.fullmatch(r"\+[0-7]{5}", opn):
+        opn = opn[1:]
+    elif opn in opcodes:
+        opn = ap2_name(opn)
+    tag = rest.pop() if len(rest) > 1 and rest[-1] in _TAGS else ""
+    operand = ""
+    if rest:
+        addr, comma, aux = _split_operand("".join(rest))
+        operand = _ap2_addr(lineno, addr) + comma + _ap2_aux(aux)
+    parts = [setu, opn, operand, tag, comment.strip()]
+    body = " ".join(p for p in parts if p)
+    return f"{ap2_name(label)} {body}" if label else f" {body}"
+
+
+def ap2_line(text: str, *, opcodes: Mapping[str, int] | None = None) -> str:
+    """Translate one AP2 order line to AP1.
+
+    A label in column 1 stays there, and a blank-led line stays
+    blank-led.  ``#`` becomes ``@``, a bare number is decimal (``d48``),
+    ``+octal`` and ``++n`` are octal, names go through `ap2_name`, and the
+    names in OPCODES are operation codes.  The keys of OPCODES (and of
+    the OPCODES given to `is_operation`) are spelled as in the AP2 source,
+    as ``LET`` wrote them; they are emitted through `ap2_name`.  AUX
+    numbers follow the same rules as ADDR (our choice: AL p.2 lists only
+    AUX's forms).  AP1's macro-local names ``%n%NAME`` are not read, since
+    AP2 has no macros (AL p.5).  Registers keep their AP1 meaning
+    (planner's call 15).  Internal whitespace is normalised to single
+    blanks.
+
+    Raises
+    ------
+    AssemblyError
+        If the ADDR field cannot be read, or the line is a pseudo-order.
+    """
+    return _ap2_translate(text, opcodes or (), 0)
+
+
+def _ap2_source(source: str) -> str:
+    """Translate AP2 source to AP1, one line to a line."""
+    opcodes: dict[str, int] = {}
+    out = []
+    for lineno, raw in enumerate(source.splitlines(), start=1):
+        if m := _AP2_LET.fullmatch(raw):
+            opcodes[m.group(1)] = int(m.group(2), 8)
+            out.append(f"{ap2_name(m.group(1))} EQU {m.group(2)}")
+        elif raw.split(None, 1)[:1] == ["LET"]:
+            raise AssemblyError(lineno, "OPN", "LET needs NAME=+nnnnn")
+        else:
+            out.append(_ap2_translate(raw, opcodes, lineno))
+    return "\n".join(out) + "\n"
+
+
 # ------------------------------------------------------------ entry points
 
 
-def assemble(source: str) -> Program:
-    """Assemble AP1 source text.
+def assemble(source: str, *, ap2: bool = False) -> Program:
+    """Assemble AP1 source text, or AP2 if AP2 is true.
 
     Parameters
     ----------
     source
         The program, one order or pseudo-order per line.
+    ap2
+        Whether SOURCE is AP2: one relocatable program from word 1, with
+        no ORG or END and no pseudo-orders but ``LET`` (AL p.5, p.32).
 
     Returns
     -------
@@ -991,6 +1231,9 @@ def assemble(source: str) -> Program:
         If a line cannot be assembled.
     """
     asm = _Assembler()
+    if ap2:
+        asm.org_seen = True  # the program is relocatable from word 1
+        source = _ap2_source(source)
     asm.pass1(source)
     asm.define_refs()
     asm.make_pool()
@@ -998,12 +1241,22 @@ def assemble(source: str) -> Program:
     return asm.program
 
 
-def assemble_file(path: str | Path) -> Program:
-    """Assemble an AP1 source file.
+def assemble_file(path: str | Path, *, ap2: bool | None = None) -> Program:
+    """Assemble an AP1 or AP2 source file.
+
+    Parameters
+    ----------
+    path
+        The source file.
+    ap2
+        Whether it is AP2; `None` means yes for the ``.ap2`` suffix.
 
     Returns
     -------
     Program
         The assembled program.
     """
-    return assemble(Path(path).read_text())
+    path = Path(path)
+    if ap2 is None:
+        ap2 = path.suffix == ".ap2"
+    return assemble(path.read_text(), ap2=ap2)

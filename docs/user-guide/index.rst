@@ -129,3 +129,18 @@ Long numbers and floating-point numbers in ADDR (``d0.5``), and symbols that are
 
 The assembler reproduces the transcribed listings word for word: each ``programs/*.ap1`` reassembles to its ``.oct`` (:file:`tests/asm_test.py`).
 The rules it follows where the manual is silent are described in the docstring of ``r1_emulator.asm``.
+
+Compiling GENIE
+===============
+
+:command:`r1 genie` compiles 1964 GENIE, the R1's high-level language, into AP1 and octal, and ``--run`` runs the compiled programs on the emulator:
+
+.. code-block:: sh
+
+   r1 genie programs/genie/1964-poly.genie programs/genie/1964-poly-driver.genie \
+       --era 1963 --run --data programs/genie/1964-poly.data
+
+It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
+``--era 1963`` selects 1964 GENIE; 1967 GENIE, the default, is not implemented yet.
+:command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
+See :doc:`/genie` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.
