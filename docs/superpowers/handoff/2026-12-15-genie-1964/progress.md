@@ -122,3 +122,30 @@ Task 7: minor (deferred): word.float_word still loops for ever on inf; both call
 Task 7: minor (deferred): the new test covers only 1e400; -1e400 and 1e309 confirmed by direct check only.
 Task 7: complete (3ffeb98..staged, review clean) — commit pending on signing
 Task 7: committed f514985 (3ffeb98..f514985, review clean)
+Task 8: BLOCKED before dispatch — the brief transcribes SUBR from 1964 p.63-65 and checks p.68-70; sources/102726212.pdf (and its OCR .txt) is not on this machine (also missing: 102726215-05-08, 102726236). Asked the user to OK downloading 102726212-05-01-acc.pdf (4.6 MB) from the CHM archive and adding it to fetch_sources.sh.
+Task 8: unblocked — user OK'd the downloads; sources/102726212.pdf (+ .txt), 102726215-05-08.pdf, 102726236.pdf fetched; fetch_sources.sh gains 102726212 (commit 7fb1415).
+Task 8: dispatched (BASE 7fb1415, implementer opus, id a2c7b1eb08cc6d16d)
+Task 8: DONE_WITH_CONCERNS dda8bd8 (signed). lint/typing/test clean: 1221 passed, 2 xfailed; library_test unedited. SUBR words 1-212 transcribed from PDF p.63-65, all 138 words agree with the p.68-70 back-translation under r1 disasm; no uncertain digits.
+Ruling: Task 8 concern 1 — NEWTN driver follows the COEF_M ruling and p.71 (VECTORS C,G,POFR; data 2,-3.0,2.0 / 2,0.8,3.3; G ≈ (1,2)), not the brief's driver — consistent with the Task 3 ruling — CARRY TO TASK 10: the by-hand step needs the same change — cost if wrong: driver rewrite.
+Ruling: Task 8 concern 2 — Task 6's marked choices replaced where the 1964 notes now show them (FOR test per p.86-87; REPEAT FAD→ for integer loop variables; conditional equation loads repeated names first and stores once, per SUBR words 146-173): the primary source beats our earlier choice — cost if wrong: none expected; reviewer to check.
+Task 8: concern 3 — relation code still ours (listing uses IF(...)SKP against the other side; our SUBR is 7 words longer, END 217 vs 210); inline ←INC/←FIN storage (p.86) not done. Reviewer to judge whether the shape test's tolerance of this is acceptable; candidate for Task 9/final review.
+Task 8: minor (deferred): DATA of a never-made matrix reads it as a vector (parameter word has no room for the shape; planner's call 8), marked as our choice.
+Task 8: minor (deferred): no SL14 printer monitoring for VSPACE/MSPACE (p.14; format not in sources).
+Task 8: minor (deferred): STEX reorganization while matrices exist is untested.
+Task 8: review dispatched over 7fb1415..dda8bd8 (opus)
+Task 8: review Needs fixes — Important: (1) DATA of an unmade MATRIX silently reads it as a vector (contradicts p.31-32; global constraint on stand-ins); (2) re-creating a matrix orphans its row blocks; next STEX reorganization makes a wild store (HANG at 77764).
+Ruling: finding 1 vs planner's call 8 — codegen knows the declared kind; pass it to the DATA stand-in by a recorded mechanism and read m, n and rows per p.31-32; fallback only if not clean: stop with a GENIE: message — spec's "no stand-in the manuals contradict" binds over call 8 — cost if wrong: one extra calling convention.
+Task 8: minor (deferred): shape test doesn't pin the known 7-word difference (assert end == 0o217 with a comment).
+Task 8: minor (deferred): *223 returns an integer result when every element is an integer word — unrecorded choice.
+Task 8: minor (deferred): subscripts not range-checked (A_5 after VSPACE(A,2) writes past the block); probably faithful; note in docs/genie.md.
+Task 8: minor (deferred): codegen64.py ~1600 lines, runtime64.py +480; non-scalar section extracts cleanly.
+Task 8: minor (deferred): trampoline state in a module-level WeakKeyDictionary; KeyError if install() not called — make call_stex fail with a GENIE: message.
+Task 8: ⚠️ p.66 placement of REMND's reference word at 221 not rendered by the reviewer.
+Task 8: fix round 1 dispatched (resume a2c7b1eb08cc6d16d; findings task-8-findings-round-1.md; FIX_BASE dda8bd8)
+Task 8: fix b34d8a9 (signed). DATA of a declared matrix: own *212 call with (B1)=5 (our choice, recorded), reads m, n, rows per p.31-32. Orphaned rows: root cause a missing a-bit (bit 28) on matrix primary codewords (SPIREL "Codewords" p.3, 4402 form); STEX's MASK1 test frees rows and fixes back-references; spirel.codeword gains codewords=True (default off); explicit row frees removed as redundant. 1224 passed, 2 xfailed.
+Ruling: accept the a-bit fix over the ruled explicit row frees — it is the manual's mechanism, the explicit frees alone did not stop the hang, and it keeps the p.83 store template as printed — cost if wrong: revert to explicit frees.
+Task 8: scoped re-review dispatched over dda8bd8..b34d8a9 (sonnet)
+Task 8: fix round 1/5 (2 addressed, 0 open; commits dda8bd8..b34d8a9). Re-review probes: 400× MSPACE, 300× DATA into existing matrix, 300× store template with matrix target, free-and-resize — all HTR. a-bit citation confirmed (SP68 "Codewords" p.3 `4402`; SP64 same).
+Task 8: minor (deferred): _copy into an existing matrix is covered only by the reviewer's probe, not a test.
+Task 8: complete (commits 7fb1415..b34d8a9, review clean)
+Session handoff 2026-12-17: user asked for a fresh session after Task 8; Tasks 9-10 and the final review continue there from this ledger and the handoff README.

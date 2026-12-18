@@ -1,4 +1,4 @@
-# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17
+# Handoff: GENIE milestone 1 (1964 GENIE), paused 2026-12-15, updated 2026-12-17 after Task 8
 
 Work is paused partway through the plan, pending a move to another machine.
 This directory holds the execution state, which normally lives in the
@@ -30,7 +30,8 @@ documentation.
 | 5 | Code generation I, REMND shape test | done, reviewed (1fcbbe9..fac3dbf) |
 | 6 | Code generation II, POLY listing and shape test | done, reviewed (f712704..ab8bf2f) |
 | 7 | Scalar runtime stand-ins, scalar I/O, run tape | done, reviewed (3ffeb98..f514985) |
-| 8-10 | Non-scalars, demos, CLI and docs | not started |
+| 8 | Non-scalars for SUBR and NEWTN, SUBR listing and shape test | done, reviewed (7fb1415..b34d8a9) |
+| 9-10 | Demos, CLI and docs | not started |
 
 ### Task 5 (finished 2026-12-17)
 
@@ -62,6 +63,23 @@ shared case-shift constants. One fix round (a DATA value like 1e400 hung
 other than SQR's, *216 with a zero base and some DATA details are marked
 choices pending the 1964 notes.
 
+### Task 8 (finished 2026-12-17)
+
+The 1964 notes (CHM 102726212) are now fetched by `scripts/fetch_sources.sh`
+(7fb1415); "1964 p.N" means PDF page N. dda8bd8: vectors, matrices and
+subscripts; SUBR's listing (PDF p.63-65, words 1-212, all 138 words agree
+with the p.68-70 back-translation); SUBR, REMND and NEWTN drivers that run.
+The notes overturned three Task 6 choices, now following p.86-87 and SUBR
+words 146-173 (FOR test, REPEAT FAD-> for integers, conditional equation).
+b34d8a9 (review fixes): DATA of a declared matrix gets its own *212 call
+with (B1)=5 (our choice) and reads m, n and rows; matrix primary codewords
+carry the a-bit (SPIREL "Codewords" p.3, `4402`) so STEX frees and
+reorganizes rows. Full suite: 1224 passed, 2 xfailed.
+
+Still ours, not the 1964 compiler's: relation code (the listing uses
+IF(...)SKP against the other side, so our SUBR is 7 words longer, END 217
+vs 210) and inline ←INC/←FIN storage (p.86).
+
 ## To resume
 
 1. Restore the workspace:
@@ -72,10 +90,11 @@ choices pending the 1964 notes.
    mv .superpowers/sdd/2026-12-15-genie-1964/README.md .superpowers/sdd/2026-12-15-genie-1964/handoff-readme.md
    ```
 
-2. Continue at Task 8: regenerate its brief with the
-   subagent-driven-development skill's `scripts/task-brief PLAN 8`, and
+2. Run `sh scripts/fetch_sources.sh` if `sources/102726212.pdf` is missing.
+3. Continue at Task 9: regenerate its brief with the
+   subagent-driven-development skill's `scripts/task-brief PLAN 9`, and
    dispatch with the carry-forwards below.
-3. Continue with Tasks 9-10, then the final whole-branch review. Hand it the
+4. Continue with Task 10, then the final whole-branch review. Hand it the
    ledger's deferred minors, and delete this handoff directory in the
    final cleanup.
 
@@ -90,6 +109,10 @@ choices pending the 1964 notes.
 - **Tasks 6-9:** a call to a program whose single parameter is a fast
   register is refused ("not implemented yet"); the 1964 caller convention
   is unknown. Rule from the manual if a demo or listing needs it.
+- **Task 10:** the NEWTN by-hand step must use the Task 8 driver
+  (`VECTORS C,G,POFR`, data `2, -3.0, 2.0` / `2, 0.8, 3.3`, G about
+  (1, 2)), not the plan's (1, 3). Record in `docs/genie.md` every choice
+  marked "our choice" in codegen64.py and runtime64.py.
 - **Task 10:** spirel.py finds STEX through `parents[2]/"programs"`, so an
   installed wheel can't run `r1 genie --run`. Also document the spelling
   traps: `A = B|C|` is refused, and `w2*3` reads as w×2000.0.
