@@ -419,25 +419,33 @@ _NUMBER_CHARS = set("0123456789.+-e*")
 _ENDS = {FLEX_CR, FLEX_TAB}
 
 
-def _read_decimal(m: Machine) -> int | str:
+# The case DATA's reader is in, kept from item to item: a tape is typed
+# with a shift only where the case changes.  Lower case at first.
+_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel1964, bool] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _read_decimal(s: GenieSpirel1964, m: Machine) -> int | str:
     """Read one DATA number; return its word, or an error message.
 
-    The number is read in lower case first, as SPIREL's decimal tapes
-    begin (SP64 p.32); case shifts change the case and are not part of
-    it, spaces are skipped, and CR, tab or comma ends it (1964 p.31,
-    planner's call 17).  Ends before the first character are skipped
-    (our choice).  A ``.`` or an exponent, ``e`` or ``*`` (SP64 p.32),
-    makes it floating; otherwise it is an integer, below 2^15 in size.
+    The reader is in lower case at first, as SPIREL's decimal tapes
+    begin (SP64 p.32); case shifts change the case, which holds from one
+    item to the next, and are not part of a number.  Spaces are skipped,
+    and CR, tab or comma ends a number (1964 p.31, planner's call 17).
+    Ends before the first character are skipped (our choice).  A ``.``
+    or an exponent, ``e`` or ``*`` (SP64 p.32), makes it floating;
+    otherwise it is an integer, below 2^15 in size.
     """
     tape = _Tape(m)
-    upper = False
+    upper = _DATA_UPPER.get(s, False)
     text = ""
     while True:
         frame = tape.frame()
         if frame is None:
             return "DATA: the data tape ended"
         if frame in (FLEX_LOWER_CASE, FLEX_UPPER_CASE):
-            upper = frame == FLEX_UPPER_CASE
+            upper = _DATA_UPPER[s] = frame == FLEX_UPPER_CASE
             continue
         if frame == FLEX_SPACE:
             continue
@@ -457,7 +465,7 @@ def _decimal_word(text: str) -> int | str:
     try:
         if "." in text or "e" in text:
             x = float(text)
-            if not math.isfinite(x):  # float_word(inf) would never end
+            if not math.isfinite(x):  # which float_word refuses
                 raise OverflowError(text)
             return float_word(x)
         value = int(text)
@@ -582,7 +590,7 @@ def _io_one(
         return None
     if op == _READ:
         return _read(m, operand, name_bits)
-    value = _read_decimal(m)
+    value = _read_decimal(s, m)
     if isinstance(value, str):
         return value
     m.mem[operand.address] = value
@@ -607,7 +615,7 @@ def _data_array(
     who = f"DATA {operand.name}"
     dims = []
     for _ in range(2 if matrix else 1):
-        word = _read_decimal(m)
+        word = _read_decimal(s, m)
         if isinstance(word, str):
             fail(m, word)
             return
@@ -620,7 +628,7 @@ def _data_array(
     def filled(m: Machine) -> None:
         for row in _cells(s, at):
             for cell in row:
-                value = _read_decimal(m)
+                value = _read_decimal(s, m)
                 if isinstance(value, str):
                     fail(m, value)
                     return

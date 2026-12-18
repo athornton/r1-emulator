@@ -330,6 +330,36 @@ def _is_constant(e: Expr) -> bool:
     return isinstance(e, Num) or (isinstance(e, Neg) and _is_constant(e.e))
 
 
+def _integer_constant(e: Expr) -> int | None:
+    """Return the value of an integer expression of numbers, or None.
+
+    Division truncates toward zero (our choice); a division by zero or a
+    negative power is left to the run.
+    """
+    match e:
+        case Num(kind="int" | "octal", value=v):
+            return int(v)
+        case Neg(e=x):
+            inner = _integer_constant(x)
+            return None if inner is None else -inner
+        case Abs(e=x):
+            inner = _integer_constant(x)
+            return None if inner is None else abs(inner)
+        case Power(base=lhs, exponent=rhs):
+            a, b = _integer_constant(lhs), _integer_constant(rhs)
+            return None if a is None or b is None or b < 0 else a**b
+        case BinOp(op=op, left=lhs, right=rhs):
+            a, b = _integer_constant(lhs), _integer_constant(rhs)
+            if a is None or b is None or (op == "/" and b == 0):
+                return None
+            if op == "/":
+                q = abs(a) // abs(b)
+                return -q if (a < 0) != (b < 0) else q
+            return {"+": a + b, "-": a - b, "*": a * b}[op]
+        case _:
+            return None
+
+
 def _is_simple(e: Expr) -> bool:
     """Say whether E is a name, or an element with simple subscripts."""
     if isinstance(e, Name | Address):
@@ -1260,16 +1290,17 @@ class _ProgramAnalyser:
                     line,
                     "a logical operand's exponent is an integer (1964 p.21)",
                 )
-            k = e.exponent
+            # A constant k is folded, so SL^(10+6) is checked as SL^16.
+            k = _integer_constant(e.exponent)
             if (
                 short
                 and isinstance(e.base, Name)
-                and isinstance(k, Num)
-                and k.value not in _LIGHT_BITS
+                and k is not None
+                and k not in _LIGHT_BITS
             ):
                 raise self.error(
                     line,
-                    f"{e.base.name}^{k.value}: a short logical word has bits "
+                    f"{e.base.name}^{k}: a short logical word has bits "
                     "1-15 (1964 p.21 rule 7)",
                 )
             return Type.BOOLEAN

@@ -333,6 +333,7 @@ Each choice is also recorded in the code that makes it, with its page.
 - A store into B1-B5 whose last order already uses its AUX is `CLA U,U->Bi`.
 - The shift of `SL^k` is the listing's 45015 (LRS), from POLY's listing (SP64 p.99), where p.85 reads LUR.
 - A constant k in `SL^k` or `IL^k` must be 1-15, since the bits of a short logical word "are numbered 1 to 15" (1964 p.21 rule 7); any other is an error.
+  An integer expression of numbers, such as `SL^(10+6)`, is folded to its value for this check (division truncating toward zero); the code still computes it.
   A variable k is not checked when the program runs (our choice).
 - A conditional EXECUTE is coded case by case, as a jump is.
 - A conditional equation or a jump (`CC = ...`) with no default case skips the store when its last case fails; the SUBR and POLY listings always have a default (SUBR words 146-173, 1964 p.64-65; SP64 p.99 words 4-32).
@@ -351,7 +352,7 @@ Each choice is also recorded in the code that makes it, with its page.
 - FIX rounds to the nearest integer, halves away from zero.
 - EVEN of a word that is not an integer stops the run.
 - \*223 gives an integer result when every element of both vectors is an integer word.
-- DATA reads a number in lower case first, as SPIREL's decimal tapes begin (SP64 p.32); each item starts in lower case again.
+- DATA's reader is in lower case at first, as SPIREL's decimal tapes begin (SP64 p.32); a case shift holds from one item to the next, as on a typed tape.
   An exponent may be written `e` or `*`.
   Ends (CR, tab, comma) before a number's first character are skipped.
 - DATA of the integer `-0` stores +0.
@@ -360,6 +361,7 @@ Each choice is also recorded in the code that makes it, with its page.
 
 The stand-ins compute in Python floating point and store their results as R1 words, so results agree with exact arithmetic only within the R1's mantissa.
 `2^3.0` goes through \*216, by LOG and EXP, and prints `+7.999999999998e+00`, not 8.
+The tests compare printed floats within a relative tolerance of 1e-11 (absolute 1e-14), a few units in the last of the thirteen printed digits, and integers, Booleans and text exactly; an expected file holds the digits the machine prints where they differ by more.
 
 ## Differences from the surviving code and the spec
 

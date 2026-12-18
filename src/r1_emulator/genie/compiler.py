@@ -1,8 +1,8 @@
 """Compile GENIE source to AP1 text and assembled programs.
 
 `compile_source` parses, analyses, generates AP1 for each one-line
-function and program (`codegen64.generate`), and assembles each with the
-existing assembler (`asm.assemble`).
+function and program (the dialect's `codegen.Generator` subclass), and
+assembles each with the existing assembler (`asm.assemble`).
 """
 
 from __future__ import annotations
@@ -13,15 +13,18 @@ from pathlib import Path
 
 from ..asm import assemble
 from .analyse import analyse_set
-from .codegen64 import generate_program
+from .codegen import Generator
+from .codegen64 import Generator1964
 from .dialect import NOT_YET_1967, Dialect, GenieError
-from .library import FAST_PARAMETERS_1964
 from .objfile import CompiledProgram
 from .parser import parse
 
 __all__ = ["CompiledSet", "compile_file", "compile_source", "split_ap1"]
 
 _ORG = re.compile(r"\S+\s+ORG\b")
+_GENERATORS: dict[Dialect, type[Generator]] = {
+    Dialect.GENIE_1964: Generator1964,
+}
 
 
 @dataclass
@@ -70,13 +73,14 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
         raise GenieError(0, NOT_YET_1967)
     out = CompiledSet(dialect)
     infos = [i for d in parse(text, dialect) for i in analyse_set(d, dialect)]
+    generator = _GENERATORS[dialect]
     fast = frozenset(
         i.name
         for i in infos
-        if len(i.params) == 1 and i.params[0].name in FAST_PARAMETERS_1964
+        if len(i.params) == 1 and i.params[0].name in generator.fast_parameters
     )
     for info in infos:
-        gen = generate_program(info, dialect, fast_callees=fast)
+        gen = generator(info, fast).program()
         own = info.symbols.get(info.name)
         fixed = own.fixed if own is not None else None
         out.programs.append(

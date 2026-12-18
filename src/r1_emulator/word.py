@@ -16,6 +16,8 @@ bits 1-6 are cleared (section VII, field 4 note).
 
 from __future__ import annotations
 
+import math
+
 WORD_BITS = 54
 WORD_MASK = (1 << WORD_BITS) - 1
 SHORT_BITS = 15
@@ -162,7 +164,18 @@ def float_value(word: int) -> float:
 
 
 def float_word(x: float) -> int:
-    """Encode a Python float as a normalised R1 floating-point word."""
+    """Encode a Python float as a normalised R1 floating-point word.
+
+    Raises
+    ------
+    ValueError
+        If X is infinite or NaN, which no R1 word represents.
+    OverflowError
+        If X is beyond the R1's exponent range.
+    """
+    if not math.isfinite(x):
+        msg = f"cannot represent {x!r} as an R1 floating-point word"
+        raise ValueError(msg)
     if x == 0:
         return 0
     neg = x < 0

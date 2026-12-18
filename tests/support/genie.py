@@ -74,8 +74,8 @@ def assert_printout(
     got: list[str],
     want: list[str],
     *,
-    rel: float = 1e-9,
-    abs_tol: float = 1e-12,
+    rel: float = 1e-11,
+    abs_tol: float = 1e-14,
 ) -> None:
     """Compare printer lines: floats in SPIREL's form within a tolerance,
     every other token exactly.

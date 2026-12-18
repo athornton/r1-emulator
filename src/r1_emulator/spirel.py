@@ -475,7 +475,8 @@ class GenieSpirel1964(Spirel):
     ``programs/spirel-154-stex.ap1`` (shipped as the package data file
     ``r1_emulator/data/spirel-154-stex.ap1``) activated as *135 (SP64
     p.40), and the reader at 20 that executes a run tape (p.57).  The
-    Python stand-ins of this layout are named by `stand_in_names`.
+    Python stand-ins of this layout are named in the `stand_ins_named`
+    attribute and returned by `stand_in_names`.
 
     Parameters
     ----------
