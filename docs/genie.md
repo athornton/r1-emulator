@@ -322,6 +322,7 @@ Each choice is also recorded in the code that makes it, with its page.
 - A store into B1-B5 whose last order already uses its AUX is `CLA U,U->Bi`.
 - The shift of `SL^k` is the listing's 45015 (LRS), from POLY's listing (SP64 p.99), where p.85 reads LUR.
 - A conditional EXECUTE is coded case by case, as a jump is.
+- A conditional equation or a jump (`CC = ...`) with no default case skips the store when its last case fails; the SUBR and POLY listings always have a default (SUBR words 146-173, 1964 p.64-65; SP64 p.99 words 4-32).
 - A relation is decided by testing the difference of its two sides.
   This is our own code: SUBR's listing tests with `IF(...)SKP` against the other side (words 15, 105, 153 and 162).
 - The computed increment and final value of a FOR are kept in `←INCk` and `←FINk` after END, not inline in the code as p.86 has them.
@@ -358,7 +359,7 @@ The stand-ins compute in Python floating point and store their results as R1 wor
 - **`←INC` and `←FIN`** are stored after END, not inline as p.86 has them.
 - **Storage order after the code.**
   Constants and internals come in order of first use, then one block of reference words (call 3).
-  SUBR's symbol table (1964 p.65-66) has the internals LNG1 to ←P1 at 213-217 and HALFP at 220, then REMND's reference word at 221, then the constants ←NUMB and ←ONEF at 222-224.
+  SUBR's symbol tables (1964 p.65-66) put LNG1, LNG2, DPROD, `.J` and ←P1 at 213-217 and the constant HALFP at 220, then REMND's reference word at 221 (p.66), among the constants: ←NUMB at 222 and 224, and ←ONEF at 223 (from the back-translation, p.68-70).
 - **Reference words come after END,** as the 1964 listings show them (1964 p.62: INT's at 16).
   The design's sentence on the `.oct` file puts them before word 1, which is the 1967 and SP68 form.
 - **SMBLZ and CNTXT** halt if called, and SXREF is done by the loader; see [What runs as a stand-in](#what-runs-as-a-stand-in).
