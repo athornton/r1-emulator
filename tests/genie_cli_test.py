@@ -1,0 +1,114 @@
+"""``r1 genie``: compile 1964 GENIE files, and run them."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from r1_emulator.asm import assemble
+from r1_emulator.cli import main
+from r1_emulator.genie.compiler import split_ap1
+from r1_emulator.genie.dialect import ERA_REFUSED, NOT_YET_1967
+from r1_emulator.genie.objfile import loads
+
+PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
+POLY_LINES = [
+    "DATA Q",
+    "P     +2.500000000000e+00",
+    "DATA Q",
+    "P     +1.500000000000e+01",
+    "DATA Q",
+    "P     +1.875000000000e+00",
+    "DATA Q",
+    "P     +1.875000000000e+00",
+]
+
+
+def copy(tmp_path: Path, *names: str) -> list[Path]:
+    """Copy programs/genie files to TMP_PATH, so outputs land there."""
+    return [Path(shutil.copy(PROGRAMS / name, tmp_path)) for name in names]
+
+
+def test_genie_writes_ap1_and_oct(tmp_path: Path) -> None:
+    (poly,) = copy(tmp_path, "1964-poly.genie")
+    assert main(["genie", str(poly), "--era", "1963"]) == 0
+    ap1 = poly.with_suffix(".ap1")
+    oct_ = poly.with_suffix(".oct")
+    assert ap1.exists()
+    assert oct_.exists()
+    (prog,) = loads(oct_.read_text())
+    assert prog.name == "POLY"
+    (source,) = split_ap1(ap1.read_text())
+    assert tuple(assemble(source).block()) == prog.words
+
+
+def test_genie_run_prints_the_printer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    poly, driver, data = copy(
+        tmp_path, "1964-poly.genie", "1964-poly-driver.genie", "1964-poly.data"
+    )
+    argv = ["genie", str(poly), str(driver), "--era", "1963", "--run"]
+    assert main([*argv, "--data", str(data)]) == 0
+    assert capsys.readouterr().out.splitlines() == POLY_LINES
+
+
+def test_genie_era_refusals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (poly,) = copy(tmp_path, "1964-poly.genie")
+    assert main(["genie", str(poly), "--era", "1961"]) == 1
+    assert capsys.readouterr().err.strip() == ERA_REFUSED.format(year=1961)
+    for era in ([], ["--era", "1968"]):
+        assert main(["genie", str(poly), *era]) == 1
+        assert capsys.readouterr().err.strip() == NOT_YET_1967
+    assert not poly.with_suffix(".oct").exists()
+
+
+def test_genie_reports_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "x.genie"
+    bad.write_text(
+        "    DEFINE\nP(DUMMY).=SEQ\n    GO TO L\nEND\n    DEFINE\nLEAVE\n"
+    )
+    assert main(["genie", str(bad), "--era", "1963"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith(f"{bad}: line 3: GO TO is 1967 GENIE")
+    assert "x.genie: line 3: GO TO is 1967 GENIE" in err
+
+
+def test_genie_bad_data_character(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    poly, driver = copy(tmp_path, "1964-poly.genie", "1964-poly-driver.genie")
+    data = tmp_path / "bad.data"
+    data.write_text("1.5;\n")
+    argv = ["genie", str(poly), str(driver), "--era", "1963", "--run"]
+    assert main([*argv, "--data", str(data)]) == 1
+    assert "no Flexowriter code for ';'" in capsys.readouterr().err
+
+
+def test_genie_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    driver, poly, data = copy(
+        tmp_path, "1964-poly-driver.genie", "1964-poly.genie", "1964-poly.data"
+    )
+    argv = ["genie", str(driver), str(poly), "--era", "1963", "--run"]
+    argv += ["--entry", "RUNPO", "--data", str(data)]
+    assert main(argv) == 0
+    assert capsys.readouterr().out.splitlines() == POLY_LINES
+
+
+def test_genie_abnormal_halt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    poly, driver = copy(tmp_path, "1964-poly.genie", "1964-poly-driver.genie")
+    data = tmp_path / "short.data"
+    data.write_text("1.5\n")
+    argv = ["genie", str(poly), str(driver), "--era", "1963", "--run"]
+    assert main([*argv, "--data", str(data)]) == 1
+    assert capsys.readouterr().err.startswith("halted: ")
