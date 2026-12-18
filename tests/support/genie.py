@@ -6,7 +6,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from r1_emulator.asm import ap2_name, assemble
+from r1_emulator.asm import ap2_name, assemble, printer_char
 from r1_emulator.genie import Dialect
 from r1_emulator.genie.compiler import CompiledSet, compile_source
 
@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "assert_printout",
+    "call_targets",
     "compile64",
+    "compile67",
     "fields",
     "load_all",
     "program",
@@ -41,6 +43,49 @@ def fields(word: int) -> tuple[int, int, int, int, int, int]:
 def compile64(text: str) -> CompiledSet:
     """Compile 1964 GENIE source."""
     return compile_source(text, Dialect.GENIE_1964)
+
+
+def compile67(text: str) -> CompiledSet:
+    """Compile 1967 GENIE source."""
+    return compile_source(text, Dialect.GENIE_1967)
+
+
+_TSR, _TRA = 0o40000, 0o01000
+_CC = 1  # BM field of a CC-relative address
+
+
+def prefix_name(word: int) -> str:
+    """Return the name in a reference word's bits 1-30, blanks dropped."""
+    codes = [word >> (48 - 6 * k) & 0o77 for k in range(5)]
+    return "".join(printer_char(c) for c in codes).rstrip()
+
+
+def call_targets(p: CompiledProgram) -> list[str]:
+    """Return the targets of the indirect TSR and TRA orders from word 1
+    to END, the first order of the END sequence, inclusive.
+
+    A target through a codeword below 300 is written ``*nnn``; one
+    through a reference word (CC-relative, into the prefix before word
+    1) is the name in that word.
+    """
+    targets = []
+    k_ref = len(p.prefix)
+    for k in range(1, p.end + 1):
+        w = p.words[k - 1]
+        _, op, _, _, ia, bm = fields(w)
+        m = w & 0o77777
+        if op not in (_TSR, _TRA) or not ia:
+            continue
+        if bm == 0 and m < 0o300:
+            targets.append(f"*{m:o}")
+        elif bm == _CC:
+            offset = m - 0o77777 if m >> 14 else m
+            at = k + 1 + offset
+            assert -k_ref < at <= 0, (
+                f"word {k:o}: target {at} is not a reference word"
+            )
+            targets.append(prefix_name(p.prefix[at + k_ref - 1]))
+    return targets
 
 
 def program(cs: CompiledSet, name: str) -> CompiledProgram:

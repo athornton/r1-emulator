@@ -200,5 +200,12 @@ class Emitter:
     def ref(self, sym: Symbol) -> str:
         """Return the label of an external's reference word (1964 p.78-79)."""
         star = sym.function or sym.shape is not Shape.SCALAR
-        self.refs.setdefault(sym.name, star)
-        return sym.name
+        return self.ref_name(sym.name, star=star)
+
+    def ref_name(self, name: str, *, star: bool) -> str:
+        """Return the label of NAME's reference word, which has the ``*``
+        bit if STAR: a routine called by name, as 1967 GENIE calls its
+        library (LIB67 p.3, p.20).
+        """
+        self.refs.setdefault(name, star)
+        return name

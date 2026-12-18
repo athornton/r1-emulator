@@ -102,14 +102,14 @@ from __future__ import annotations
 
 from typing import override
 
-from ..asm import name_word
+from ..asm import ap2_name, name_word
 from ..spirel import GENIE_ACCUMULATOR
 from .analyse import ProgramInfo, Storage, Symbol
-from .codegen import Generator
-from .dialect import NOT_YET_1967, Dialect, GenieError
+from .codegen import Generator, calls_in
+from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
-from .nodes import Io, Name, Num, Power
+from .nodes import Call, Expr, Io, Name, Num, Power
 
 __all__ = ["Generator1964", "generate", "name_order_fields"]
 
@@ -189,6 +189,42 @@ class Generator1964(Generator):
         lib = self.library.get(key)
         number = lib.codeword if lib is not None else _ROUTINES[key]
         return f"@*{number:o}"
+
+    @override
+    def call_target(self, c: Call) -> str:
+        """Call a library function by its fixed codeword, and a program
+        by its reference word (``@*REF``, p.80) or its LET codeword.
+
+        INV, TRAN and other vector and matrix results are milestone 2.
+        """
+        key = ap2_name(c.name)
+        lib = self.library.get(key)
+        if lib is not None:
+            if key in ("INV", "TRAN"):
+                self.not_yet(f"{c.name} (milestone 2)")
+            if isinstance(lib.result, Shape) and not lib.explicit_only:
+                self.not_yet("vector and matrix results")
+            return self.routine(key)
+        if key in self.fast_callees:
+            # How a 1964 caller loads a fast parameter is not in our
+            # sources (p.77 gives only the callee's side).  Only a
+            # callee in the same compile is known to be fast: a call
+            # across files passes T7, and is not caught.
+            self.not_yet(f"a call of {c.name}, whose parameter is fast")
+        sym = self.symbol(c.name)
+        if sym.shape is not Shape.SCALAR:
+            self.not_yet("vector and matrix results")
+        if sym.fixed is not None:
+            return f"@*{sym.fixed:o}"
+        return "@*" + self.ref(sym)
+
+    @override
+    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
+        """INV and TRAN are milestone 2; see `Generator.nonscalar_assign`."""
+        for n in calls_in(value):
+            if ap2_name(n) in ("INV", "TRAN"):
+                self.not_yet(f"{n} (milestone 2)")
+        super().nonscalar_assign(target, value)
 
     @override
     def light(self, power: Power, line: int) -> None:
@@ -342,8 +378,10 @@ def generate(info: ProgramInfo, dialect: Dialect) -> str:
     GenieError
         For a construct this milestone does not generate yet, ``"not
         implemented yet: <what>"`` (INV and TRAN add ``" (milestone
-        2)"``); for 1967 GENIE.
+        2)"``); for 1967 GENIE, which `compiler.generate_program`
+        generates.
     """
-    if dialect is Dialect.GENIE_1967:
-        raise GenieError(0, NOT_YET_1967)
+    if dialect is not Dialect.GENIE_1964:
+        msg = "codegen64 generates 1964 GENIE; use compiler.generate_program"
+        raise GenieError(0, msg)
     return Generator1964(info).program().ap1

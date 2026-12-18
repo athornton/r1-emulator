@@ -35,7 +35,7 @@ There were two GENIE dialects.
 | 1963 | 1964 GENIE | 8K |
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K |
 
-1967 GENIE is not implemented yet: with those eras `r1 genie` says so and stops.
+1967 GENIE is being implemented: with those eras `r1 genie` compiles what it can and refuses the rest, saying `not implemented yet`, and `--run` is not implemented yet.
 The dialects are not blended.
 A 1967 construct in a 1964 program, such as `GO TO`, `+/` or `FORMAT`, is an error that names the dialect it belongs to: `GO TO is 1967 GENIE`.
 
@@ -381,7 +381,7 @@ The tests compare printed floats within a relative tolerance of 1e-11 (absolute 
 
 ## Differences from 1967 GENIE
 
-1967 GENIE is not implemented yet.
+1967 GENIE is being implemented.
 These are the differences that matter (1964 notes against the 1967 manual):
 
 - 1964 has integer, floating point and Boolean types.

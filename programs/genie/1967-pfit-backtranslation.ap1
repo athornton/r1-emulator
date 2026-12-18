@@ -1,0 +1,232 @@
+# PFIT, 1967 GENIE: the back-translation of its compiled code, 4/20/66
+# 14.27.  Source: sources/102726215-05-05.pdf (the GENIE section of the
+# 1966-68 binder), PDF pages 61-64, lines 1-334; the sequence table and
+# reference words in octal are on page 59.  Transcribed from renders of
+# the page images, not the OCR.  See 1967-pfit.md.
+#
+# As the back-translator printed it: its `a` (immediate) is written `@`,
+# `→` is `->`, and the orders it printed as octal codes (21740, 10620,
+# 00204, 53100) are kept as five octal digits.  Its numbers are octal, as
+# AP1's are.  It prints no `@` on TRA, SPF and STO; `r1 asm` sets their
+# immediate bit as the octal of page 59 has it.  The reference words sit
+# at -7 ... 0 (relative 77770-77777), word 1 is L1, and END is word 306.
+# Line 55 (word 42) prints `a33+B4+1` where the source listing (page 57,
+# line 26) prints `#34+B3+1`; line 56 (word 43) prints 00204 where the
+# source has BNA.
+
+PFIT    ORG
+L77770       REF         *SMMPY
+L77771       REF         *MPOWE
+L77772       REF         *MSUB
+L77773       REF         *SOLN
+L77774       REF         *MMPY
+L77775       REF         *TRAN
+L77776       REF         *VSPAC
+L77777       REF         *LENGT
+L1      -Z   TRA         *136,U->R
+L2           SPF         B6-22
+        PF   RWT         L307
+             CLA         PF+1,U->T7
+             TSR         *L77777
+             SPF         *L307
+             STO         L311
+             CLA         PF+3,U->T7
+             TSR         *L77777
+             SPF         *L307
+             STO         L312
+             CLA         PF,U->T7
+             TSR         *L77777
+             SPF         *L307
+             STO         L313
+             21740       L312
+             SUB         L313
+             STO         L314
+             21740       L314
+             IF(ZER)SKP  @Z
+             TRA         L30
+             CLA         @L107
+             NOP         Z,U->CC
+L30     Z    BAU         PF,U->B1
+             LRS         33
+             CLA         @1150
+             LRS         14
+             CLA         L314,U->B2
+             LRS         17,R->T7
+             TSR         *126
+             SPF         *L307
+             CLA         B1,U->B4
+             CRL         17,R->B3
+        -B2  ADD         @33+B4+1,U->B3
+        B3   00204       B4+1,U->R
+             CRL         17
+             LRL         14
+             CLA         @120
+             LRS         14
+        R    CRR         17,U->T6
+L51     B3   RPA         T6,B2-1
+        T6   TSR         *126,U->T7
+             SPF         *L307
+        B2   IF(NZE)TRA  L51,B3+1
+        I    STO         L314
+L56          CLA         L311
+             IF(POS)SKP  L314
+             TRA         L107
+        I    ADD         L313
+             STO         L315
+L63          CLA         L312
+             IF(POS)SKP  L315
+             TRA         L105
+             CLA         L314,U->T6
+        I    BUS+2       L315,B6+1
+        T6   NOP         Z,U->B2
+             21740       B6-1,U->B1
+             21740       *PF,B6-1
+             NOP         Z,U->T4
+        T6   NOP         Z,U->B2
+             21740       L313,U->B1
+             21740       *PF
+             10620       T4,U->R
+        T6   NOP         Z,U->B2
+             CLA         L315,U->B1
+        R    STO         *PF
+        I    FAD->       L315
+             TRA         L63
+L105    I    FAD->       L314
+             TRA         L56
+L107         CLA+2       PF+5,B6+1
+        Z    BAU+2       @L311,B6+1
+             TSR         *L77776
+             SPF         *L307
+             CLA         PF,U->T7
+             TSR         *L77775
+             SPF         *L307
+             CLA         PF+7,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+        I    STO         L315
+L125         CLA         L311
+             IF(POS)SKP  L315
+             TRA         L161
+             21740       L315,U->B1
+             21740       *PF+2,U->T4
+             21740       L315,U->B1
+             21740       *PF+1
+             10620       T4,U->R
+             CLA         L315,U->B1
+        R    STO         *PF+5
+        I    STO         L314
+L140         CLA         L312
+             IF(POS)SKP  L314
+             TRA         L157
+             CLA         L315,U->T6
+             CLA         L314,U->B2
+             21740       T6,U->B1
+             21740       *PF+7,U->T4
+             21740       T6,U->B1
+             21740       *PF+2
+             10620       T4,U->R
+             CLA         L314,U->B2
+        T6   NOP         Z,U->B1
+        R    STO         *PF+7
+        I    FAD->       L314
+             TRA         L140
+L157    I    FAD->       L315
+             TRA         L125
+L161         CLA         PF,U->B1
+             CLA         PF+5,U->B2
+             TSR         *L77774
+             SPF         *L307
+             CLA         PF+3,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+             CLA         PF,U->B1
+             CLA         PF+7,U->B2
+             TSR         *L77774
+             SPF         *L307
+             CLA         PF+7,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+             CLA+2       PF+7,B6+1
+             CLA+2       PF+3,B6+1
+             TSR         *L77773
+             SPF         *L307
+             CLA         PF+3,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+             CLA         PF,U->T7
+             TSR         *L77775
+             SPF         *L307
+             CLA         PF+3,U->B2
+        Z    TSR         *L77774,U->B1
+             SPF         *L307
+             CLA         PF+4,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+             CLA         PF+1,U->B1
+             CLA         PF+4,U->B2
+             TSR         *L77772
+             SPF         *L307
+             CLA         PF+5,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+        Z    STO         *PF+6
+        I    STO         L315
+L247         CLA         L311
+             IF(POS)SKP  L315
+             TRA         L264
+             CLA         L315,U->T6
+             21740       T6,U->B1
+             21740       *PF+5
+             FMP         U,U->T4
+             21740       T6,U->B1
+             21740       *PF+2
+             FAD         T4
+             FAD->       *PF+6
+        I    FAD->       L315
+             TRA         L247
+L264         21740       L311
+             SUB         L312
+             53100       -U
+             FMP         L316
+             VDF         *PF+6,U->T4
+             LDR         -@1
+             CLA         PF+7
+             TSR         *L77771
+             SPF         *L307
+             SB1         10
+        T4   TSR         *L77770
+             SPF         *L307
+             CLA         PF+7,U->B1
+        Z    TSR         *135,U->B2
+             SPF         *L307
+        Z    LDR->       10,R->B2
+        R    STO         B1
+        B1   RWT         B2
+             TRA         *137
+L307         SB6         Z
+        T7   TRA         PF
+L311         OCT         000000000000000000
+L312         OCT         000000000000000000
+L313         OCT         000000000000000000
+L314         OCT         000000000000000000
+L315         OCT         000000000000000000
+L316         OCT         062000000000000000
+             END

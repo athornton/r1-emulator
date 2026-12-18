@@ -11,7 +11,7 @@ from r1_emulator import cli
 from r1_emulator.asm import AssemblyError, assemble
 from r1_emulator.cli import main
 from r1_emulator.genie.compiler import split_ap1
-from r1_emulator.genie.dialect import ERA_REFUSED, NOT_YET_1967
+from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
@@ -62,10 +62,36 @@ def test_genie_era_refusals(
     (poly,) = copy(tmp_path, "1964-poly.genie")
     assert main(["genie", str(poly), "--era", "1961"]) == 1
     assert capsys.readouterr().err.strip() == ERA_REFUSED.format(year=1961)
-    for era in ([], ["--era", "1968"]):
-        assert main(["genie", str(poly), *era]) == 1
-        assert capsys.readouterr().err.strip() == NOT_YET_1967
     assert not poly.with_suffix(".oct").exists()
+
+
+SUM_1967 = """    DEFINE
+SUM(A,B,C).=SEQ
+    C = A + B
+END
+    DEFINE
+LEAVE
+"""
+
+
+def test_genie_1967_compiles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "sum.genie"
+    src.write_text(SUM_1967)
+    for era in ([], ["--era", "1966"], ["--era", "1968"]):
+        assert main(["genie", str(src), *era]) == 0
+        (prog,) = loads(src.with_suffix(".oct").read_text())
+        assert prog.name == "SUM"
+        (source,) = split_ap1(src.with_suffix(".ap1").read_text())
+        assert tuple(assemble(source).block()) == prog.words
+        src.with_suffix(".oct").unlink()
+    assert capsys.readouterr().err == ""
+    # Running 1967 GENIE needs its runtime (Task 7).
+    assert main(["genie", str(src), "--run"]) == 1
+    err = capsys.readouterr().err.strip()
+    assert err == "not implemented yet: running 1967 GENIE (--run)"
+    assert src.with_suffix(".oct").exists()
 
 
 def test_genie_reports_errors(

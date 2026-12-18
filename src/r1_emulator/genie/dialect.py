@@ -14,7 +14,6 @@ from ..era import Era
 
 __all__ = [
     "ERA_REFUSED",
-    "NOT_YET_1967",
     "Dialect",
     "GenieError",
     "dialect_for_era",
@@ -26,10 +25,6 @@ __all__ = [
 ERA_REFUSED = (
     "GENIE before 1963 is not available: no description of "
     "a compiler survives for the {year} machine"
-)
-NOT_YET_1967 = (
-    "1967 GENIE (--era 1966, 1968 or no --era) is not "
-    "implemented yet; use --era 1963 for 1964 GENIE"
 )
 
 

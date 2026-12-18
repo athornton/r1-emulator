@@ -16,8 +16,7 @@ from r1_emulator.genie.codegen64 import (
     generate,
     name_order_fields,
 )
-from r1_emulator.genie.compiler import compile_source, split_ap1
-from r1_emulator.genie.dialect import NOT_YET_1967
+from r1_emulator.genie.compiler import generate_program, split_ap1
 from r1_emulator.genie.objfile import CompiledProgram, dumps, loads
 from r1_emulator.genie.parser import parse
 from r1_emulator.genie.runtime64 import install
@@ -134,12 +133,14 @@ def test_not_implemented_yet_is_reported() -> None:
         compile64(src)
 
 
-def test_1967_is_not_yet() -> None:
-    with pytest.raises(GenieError, match="1967"):
-        compile_source(
-            wrap("F(W).=SEQ", "    RESULT = W", "END"), Dialect.GENIE_1967
-        )
-    assert NOT_YET_1967
+def test_1967_generates() -> None:
+    src = wrap("F(W).=SEQ", "    RESULT = W", "END")
+    (info,) = analyse_set(
+        parse(src, Dialect.GENIE_1967)[0], Dialect.GENIE_1967
+    )
+    ap1 = generate_program(info)
+    assert ap1.startswith("F ORG\n")
+    assert ap1.endswith(" END\n")
 
 
 SCALAR_SET = wrap(

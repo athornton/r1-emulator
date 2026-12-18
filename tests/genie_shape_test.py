@@ -14,10 +14,19 @@ import pytest
 from r1_emulator import octfile
 from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import SL, Halt, light
+from r1_emulator.genie.objfile import CompiledProgram
 from r1_emulator.spirel import GenieSpirel1964
 from r1_emulator.word import float_word
 
-from .support.genie import compile64, fields, load_all, program
+from .support.genie import (
+    call_targets,
+    compile64,
+    compile67,
+    fields,
+    load_all,
+    prefix_name,
+    program,
+)
 
 LISTINGS = Path(__file__).resolve().parents[1] / "programs" / "genie"
 
@@ -166,3 +175,177 @@ def test_subr_shape() -> None:
             assert fields(ours[start - 1 + k]) == fields(theirs[at - 1 + k]), (
                 f"{label}+{k:o}"
             )
+
+
+# ------------------------------------------------------------ 1967 GENIE
+
+_SPF_END = fields(0o01_40007_00_4401_00000)  # SPF @*END+1 (1967 p.61)
+_STORE_OPS = [0o40007, 0o50401, 0o20001, 0o21641]  # SPF LDR-> STO RWT
+_PFIT_REFS = [
+    "SMMPY",
+    "MPOWE",
+    "MSUB",
+    "SOLN",
+    "MMPY",
+    "TRAN",
+    "VSPAC",
+    "LENGT",
+]
+_PFIT_CALLS = [
+    "*136",
+    "LENGT",
+    "LENGT",
+    "LENGT",
+    "*126",
+    "*126",
+    "VSPAC",
+    "TRAN",
+    "*135",
+    "MMPY",
+    "*135",
+    "MMPY",
+    "*135",
+    "SOLN",
+    "*135",
+    "TRAN",
+    "MMPY",
+    "*135",
+    "MSUB",
+    "*135",
+    "MPOWE",
+    "SMMPY",
+    "*135",
+    "*137",
+]
+
+
+def _backtranslation() -> CompiledProgram:
+    """PFIT's back-translation (1967 p.61-64), assembled."""
+    prog = assemble((LISTINGS / "1967-pfit-backtranslation.ap1").read_text())
+    prefix = tuple(prog.words[k] for k in range(-7, 1))
+    return CompiledProgram(
+        "PFIT", tuple(prog.block()), 0o306, (), prefix=prefix
+    )
+
+
+def _cc_target(p: CompiledProgram, k: int) -> int:
+    m = p.words[k - 1] & 0o77777
+    return k + 1 + (m - 0o77777 if m >> 14 else m)
+
+
+def _check_tsr_restores_pf(p: CompiledProgram) -> None:
+    """Every TSR through a reference word is followed by SPF @*END+1.
+
+    The SPF's AUX may save the result in a temporary.
+    """
+    for k in range(1, p.end):
+        w = p.words[k - 1]
+        if fields(w)[1] == _TSR and fields(w)[5] == _CC and fields(w)[4]:
+            spf = fields(p.words[k])
+            assert spf[:2] + spf[3:] == _SPF_END[:2] + _SPF_END[3:], (
+                f"word {k:o}"
+            )
+            assert _cc_target(p, k + 1) == p.end + 1, f"word {k + 1:o}"
+
+
+def _check_store_templates(p: CompiledProgram) -> None:
+    """After each TSR @*135, the store template (1967 p.95; ML p.106)."""
+    for k in range(1, p.end):
+        w = p.words[k - 1]
+        if fields(w)[1] == _TSR and w & 0o77777 == 0o135 and not fields(w)[5]:
+            ops = [fields(x)[1] for x in p.words[k : k + 4]]
+            assert ops == _STORE_OPS, f"word {k:o}"
+            assert p.words[k + 1] & 0o77777 == 0o10, f"word {k + 2:o}"
+
+
+def test_pfit_backtranslation_call_targets() -> None:
+    theirs = _backtranslation()
+    assert [prefix_name(w) for w in theirs.prefix] == _PFIT_REFS
+    assert call_targets(theirs) == _PFIT_CALLS
+    _check_tsr_restores_pf(theirs)
+    _check_store_templates(theirs)
+
+
+@pytest.mark.xfail(strict=True, reason="needs Task 8-9 matrix routines")
+def test_pfit_shape() -> None:
+    theirs = _backtranslation()
+    cs = compile67((LISTINGS / "1967-pfit.genie").read_text())
+    p = program(cs, "PFIT")
+    ours = list(p.words)
+    assert ours[:2] == list(theirs.words[:2])
+    assert fields(ours[2]) == fields(theirs.words[2])
+    assert _cc_target(p, 3) == p.end + 1
+    assert ours[p.end - 1 : p.end + 2] == list(theirs.words[0o305:0o310])
+    assert p.prefix == theirs.prefix
+    assert [prefix_name(w) for w in p.prefix] == _PFIT_REFS
+    assert call_targets(p) == call_targets(theirs) == _PFIT_CALLS
+    _check_tsr_restores_pf(p)
+    _check_store_templates(p)
+    symbols = assemble(p.ap1).symbols
+    for label in ("←FOR1", "←FOR3", "←FOR4", "←FOR5"):  # I STO (p.59)
+        word = ours[symbols[label].value - 1]
+        assert fields(word)[:5] == (0o20, 0o20001, 0, 4, 0), label
+        assert fields(word)[5] == _CC, label
+    for k in range(1, 6):  # I FAD-> (p.59)
+        word = ours[symbols[f"←RPT{k}"].value - 1]
+        assert fields(word)[:5] == (0o20, 0o10401, 0, 0, 0), f"←RPT{k}"
+        assert fields(word)[5] == _CC, f"←RPT{k}"
+    after = sorted(
+        (s.value, name) for name, s in symbols.items() if s.value > p.end + 2
+    )
+    assert [name for _, name in after] == [
+        ".N",
+        ".M",
+        ".H",
+        ".J",
+        ".I",
+        "←TW47",
+    ]
+    assert ours[-1] == float_word(2.0**47)
+    # The AP2 block (lines 14-40) is not compared field by field, but it
+    # is as many words as the back-translation's 30-54, and starts and
+    # loops as they do (words 30 and 51).
+    first = symbols["LOOP"].value - (0o51 - 0o30)
+    assert symbols["←FOR1"].value - first == 0o54 - 0o30 + 1
+    assert ours[first - 1] == theirs.words[0o30 - 1]
+    assert ours[symbols["LOOP"].value - 1] == theirs.words[0o51 - 1]
+
+
+SCALAR_1967 = """    DEFINE
+    SCALAR X
+    FUNCTION G
+SHAPE(A,B,C).=SEQ
+    INTEGER n, j
+    n = A
+    FOR j = 1, 1, n
+    B = B + SIN(X) + G(B, C, X)
+    REPEAT
+    C = SQR(B)
+END
+    DEFINE
+LEAVE
+"""
+
+
+def test_scalar_program_shape_1967() -> None:
+    # The frame, reference words, calls by name and loops of 1967 p.83-86
+    # and p.100-101, in PFIT's forms (p.59, p.61-64), on a scalar program.
+    cs = compile67(SCALAR_1967)
+    p = program(cs, "SHAPE")
+    pfit = _backtranslation()
+    assert p.words[0] == pfit.words[0]
+    assert p.words[1] == 0o01_40007_00_4100_77762  # SPF @B6-d13, p = 3
+    assert fields(p.words[2]) == fields(pfit.words[2])
+    assert _cc_target(p, 3) == p.end + 1
+    assert p.words[p.end - 1 : p.end + 2] == pfit.words[0o305:0o310]
+    # X is loaded first, into T5, as it is named twice (p.87; 1964 p.87).
+    assert [prefix_name(w) for w in p.prefix] == ["SQR", "G", "SIN", "X"]
+    assert p.prefix[3] == name_word("X")  # a scalar: no * bit
+    assert call_targets(p) == ["*136", "SIN", "G", "SQR", "*137"]
+    _check_tsr_restores_pf(p)
+    symbols = assemble(p.ap1).symbols
+    for1 = p.words[symbols["←FOR1"].value - 1]
+    rpt1 = p.words[symbols["←RPT1"].value - 1]
+    assert fields(for1)[:5] == fields(pfit.words[0o55 - 1])[:5]
+    assert fields(rpt1)[:5] == fields(pfit.words[0o105 - 1])[:5]
+    assert " Z BAU+2 @*X,B6+1" in p.ap1

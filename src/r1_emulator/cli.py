@@ -18,7 +18,7 @@ from . import asm, isa, octfile, tapefile
 from .cpu import Halt, Machine
 from .devices import MagTape, self_loading_tape
 from .era import Era
-from .genie import GenieError, dialect_for_era, objfile
+from .genie import Dialect, GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
 from .genie.run import default_entry, entry_name, run_1964
 from .panel.runner import QueueFull, Runner
@@ -255,6 +255,11 @@ def genie(
             objfile.dumps(compiled.programs)
         )
         programs += compiled.programs
+    if run and dialect is Dialect.GENIE_1967:
+        print(
+            "not implemented yet: running 1967 GENIE (--run)", file=sys.stderr
+        )
+        return 1
     return _genie_run(programs, entry, data, steps) if run else 0
 
 
@@ -557,7 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=[int(e) for e in Era],
         metavar="YEAR",
         help="1963 compiles 1964 GENIE; 1966, 1968 and the default are "
-        "1967 GENIE (not implemented yet); 1961 and 1962 have none",
+        "1967 GENIE (compiled; --run not implemented yet); 1961 and 1962 "
+        "have none",
     )
     g.add_argument(
         "--run", action="store_true", help="run the compiled programs"

@@ -4,8 +4,9 @@
 its AP1 text: operands, temporaries, expressions, elements of vectors and
 matrices, Booleans, predicates, calls, commands, loops and inline words.
 Where a dialect's templates differ it calls a hook (`HOOKS`), which the
-dialect's subclass gives: `codegen64.Generator1964` for 1964 GENIE.  The
-templates and the choices behind them are described in `codegen64`.
+dialect's subclass gives: `codegen64.Generator1964` for 1964 GENIE and
+`codegen67.Generator1967` for 1967 GENIE.  The templates and the choices
+behind them are described in those modules.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ from .nodes import (
     Sub,
 )
 
-__all__ = ["HOOKS", "Generated", "Generator"]
+__all__ = ["HOOKS", "Generated", "Generator", "calls_in", "mentions"]
 
 HOOKS = (
     "frame",
@@ -65,6 +66,7 @@ HOOKS = (
     "parameter_operand",
     "single_parameter_label",
     "routine",
+    "call_target",
     "light",
     "boolean_apply",
     "io",
@@ -185,6 +187,12 @@ class Generator(Emitter):
         KEY is ``"int^int"``, ``"float^float"``, ``"copy"``, ``"scalar
         product"``, ``"scale"``, ``"io"``, ``"stex"``, ``"save"``,
         ``"unsave"``, or a library function's AP1 name.
+        """
+        raise NotImplementedError
+
+    def call_target(self, c: Call) -> str:
+        """Return the TSR target of the call C, refusing what the dialect
+        does not generate yet.
         """
         raise NotImplementedError
 
@@ -575,7 +583,7 @@ class Generator(Emitter):
                 self.not_yet("vector and matrix arithmetic (milestone 2)")
             sym = left or right
             scalar = value.right if left is not None else value.left
-            if sym is None or _mentions(scalar, self.nonscalar):
+            if sym is None or mentions(scalar, self.nonscalar):
                 self.not_yet("vector and matrix arithmetic (milestone 2)")
             self.copy_to_accumulator(sym)
             self.scale(scalar)
@@ -764,28 +772,7 @@ class Generator(Emitter):
     def call(self, c: Call) -> None:
         """Execute a program or library function; its result is in U."""
         key = ap2_name(c.name)
-        lib = self.library.get(key)
-        if lib is not None:
-            if key in ("INV", "TRAN"):
-                self.not_yet(f"{c.name} (milestone 2)")
-            if isinstance(lib.result, Shape) and not lib.explicit_only:
-                self.not_yet("vector and matrix results")
-            target = self.routine(key)
-        else:
-            if key in self.fast_callees:
-                # How a 1964 caller loads a fast parameter is not in our
-                # sources (p.77 gives only the callee's side).  Only a
-                # callee in the same compile is known to be fast: a call
-                # across files passes T7, and is not caught.
-                self.not_yet(f"a call of {c.name}, whose parameter is fast")
-            sym = self.symbol(c.name)
-            if sym.shape is not Shape.SCALAR:
-                self.not_yet("vector and matrix results")
-            target = (
-                f"@*{sym.fixed:o}"
-                if sym.fixed is not None
-                else "@*" + self.ref(sym)
-            )
+        target = self.call_target(c)
         if len(c.args) == 1:
             self.single(c.args[0], key, target)
             return
@@ -934,9 +921,6 @@ class Generator(Emitter):
             return
         sym = self.symbol(eq.target.name)
         if sym.shape is not Shape.SCALAR:
-            for n in _calls(eq.value):
-                if ap2_name(n) in ("INV", "TRAN"):
-                    self.not_yet(f"{n} (milestone 2)")
             self.nonscalar_assign(sym, eq.value)
             return
         self.preload([value])
@@ -1185,6 +1169,7 @@ class Generator(Emitter):
             line = ap2_line(" " + text, opcodes=self.info.opcodes)
         except AssemblyError as exc:
             raise GenieError(self.line, str(exc)) from None
+        line = self.ap2_operands(line)
         for name, code in self.info.opcodes.items():
             if re.search(
                 rf"(?<![\w.←]){re.escape(ap2_name(name))}(?![\w.])", line
@@ -1199,6 +1184,13 @@ class Generator(Emitter):
                 self.storage_label(sym)
         order = self.emit("")
         order.raw = line
+
+    def ap2_operands(self, line: str) -> str:
+        """Return an AP2 line's AP1 text with its GENIE names resolved.
+
+        1964 GENIE keeps them as written (p.35).
+        """
+        return line
 
     def bcd(self, text: str) -> None:
         """BCD text in the program, 9 characters a word (p.36)."""
@@ -1247,38 +1239,38 @@ def _explicit_integer(e: Expr) -> int | None:
             return None
 
 
-def _mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:
+def mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:
     """Say whether E names a vector or matrix outside subscripts."""
     match e:
         case Name():
             return nonscalar(e) is not None
         case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _mentions(x, nonscalar)
+            return mentions(x, nonscalar)
         case BinOp(left=lhs, right=rhs) | Power(base=lhs, exponent=rhs):
-            return _mentions(lhs, nonscalar) or _mentions(rhs, nonscalar)
+            return mentions(lhs, nonscalar) or mentions(rhs, nonscalar)
         case Call(args=args):
-            return any(_mentions(a, nonscalar) for a in args)
+            return any(mentions(a, nonscalar) for a in args)
         case _:
             return False
 
 
-def _calls(e: Expr) -> list[str]:
+def calls_in(e: Expr) -> list[str]:
     """Return the names of the functions E calls."""
     match e:
         case Call(name=n, args=args):
-            return [n] + [c for a in args for c in _calls(a)]
+            return [n] + [c for a in args for c in calls_in(a)]
         case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _calls(x)
+            return calls_in(x)
         case BinOp(left=lhs, right=rhs):
-            return _calls(lhs) + _calls(rhs)
+            return calls_in(lhs) + calls_in(rhs)
         case Power(base=b, exponent=x):
-            return _calls(b) + _calls(x)
+            return calls_in(b) + calls_in(x)
         case Sub(indices=ix):
-            return [c for i in ix for c in _calls(i)]
+            return [c for i in ix for c in calls_in(i)]
         case Rel(left=lhs, right=rhs):
-            return _calls(lhs) + _calls(rhs)
+            return calls_in(lhs) + calls_in(rhs)
         case ArrayRef(inner=inner, indices=ix):
-            return _calls(inner) + [c for i in ix for c in _calls(i)]
+            return calls_in(inner) + [c for i in ix for c in calls_in(i)]
         case Num() | Name() | Address():
             return []
 
