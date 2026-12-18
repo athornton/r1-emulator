@@ -354,10 +354,11 @@ def test_result_and_library_shapes() -> None:
         infos(wrap("A = LENGTH(B)"))
 
 
-def test_1967_is_not_yet() -> None:
-    (dset,) = parse(wrap("A = 1"), G64)
-    with pytest.raises(GenieError, match="not implemented yet"):
-        analyse_set(dset, Dialect.GENIE_1967)
+def test_1967_analyses() -> None:
+    (dset,) = parse(wrap("A = 1"), Dialect.GENIE_1967)
+    (p,) = analyse_set(dset, Dialect.GENIE_1967)
+    assert p.dialect is Dialect.GENIE_1967
+    assert p.symbols["A"].type is Type.INTEGER
 
 
 def test_library_shapes_are_exact() -> None:
@@ -440,3 +441,10 @@ def test_light_bit_must_be_1_to_15(light: str) -> None:
     for k in (0, 16, 20, 29):
         with pytest.raises(GenieError, match=r"bits 1-15 .*1964 p\.21"):
             infos(wrap(f"T4 = 1 if {light}^{k}, 0"))
+
+
+def test_light_power_constant_expression_is_range_checked() -> None:
+    for k in ("(10+6)", "(2-2)"):
+        with pytest.raises(GenieError, match="bits 1-15"):
+            infos(wrap(f"T = SL^{k}"))
+    infos(wrap("T = SL^(2+3)"))

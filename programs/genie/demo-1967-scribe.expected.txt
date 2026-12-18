@@ -1,0 +1,18 @@
+ITER  12  X= -2.250  V=+1.50e 0
+ITER  40  X= -2.000  V=
+J= 1  JJ=  1
+J= 2  JJ=  4
+
+
+
+                                                                                                      PAGE 1
+SQUARES
+
+J= 3  JJ=  9
+
+
+
+                                                                                                      PAGE 2
+SQUARES
+
+J= 4  JJ= 16

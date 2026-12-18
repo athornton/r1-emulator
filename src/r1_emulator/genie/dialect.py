@@ -3,7 +3,7 @@
 Two dialects exist: 1964 GENIE (*Notes on the Genie compiler*, January
 1964, with the 1964 "Genie SPIREL") and 1967 GENIE (the 1967 manual, with
 the 1968 SPIREL).  A construct from the other dialect is an error that
-names the dialect it belongs to; see `refused_1967`.
+names the dialect it belongs to; see `refused_1967` and `refused_1964`.
 """
 
 from __future__ import annotations
@@ -14,20 +14,17 @@ from ..era import Era
 
 __all__ = [
     "ERA_REFUSED",
-    "NOT_YET_1967",
     "Dialect",
     "GenieError",
     "dialect_for_era",
+    "not_yet",
+    "refused_1964",
     "refused_1967",
 ]
 
 ERA_REFUSED = (
     "GENIE before 1963 is not available: no description of "
     "a compiler survives for the {year} machine"
-)
-NOT_YET_1967 = (
-    "1967 GENIE (--era 1966, 1968 or no --era) is not "
-    "implemented yet; use --era 1963 for 1964 GENIE"
 )
 
 
@@ -60,6 +57,24 @@ class GenieError(ValueError):
 def refused_1967(line: int, construct: str) -> GenieError:
     """Return the error for a 1967 construct found in 1964 GENIE."""
     return GenieError(line, f"{construct} is 1967 GENIE")
+
+
+def refused_1964(line: int, construct: str) -> GenieError:
+    """Return the error for a 1964 construct found in 1967 GENIE."""
+    return GenieError(line, f"{construct} is 1964 GENIE")
+
+
+def not_yet(
+    line: int, construct: str, *, milestone: int | None = None
+) -> GenieError:
+    """Return the error for a construct that is not implemented yet.
+
+    MILESTONE, when given, names the milestone that will implement it.
+    """
+    message = f"not implemented yet: {construct}"
+    if milestone is not None:
+        message += f" (milestone {milestone})"
+    return GenieError(line, message)
 
 
 def dialect_for_era(era: Era | None) -> Dialect:

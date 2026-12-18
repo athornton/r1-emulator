@@ -50,12 +50,14 @@ FLEX_UPPER: dict[str, int] = _flex_table(
 _FLEX_CASE_FREE = {" ": FLEX_SPACE, "\n": FLEX_CR, "\t": FLEX_TAB}
 
 # BMO Table 2 (printer codes).  Symbols that cannot be read reliably from
-# the scan are given as "?".
+# the scan are given as "?".  75 is the left arrow: EXAMPLE3's reference
+# word for ←INOU is 755055566440000000 (1967 p.70), and "ditto" prints as
+# ←←←←← (1967 p.39).
 PRINTER_CHARS = (
     "0123456789abcdef"  # 00-17
     "+-/.?×?*Δ*,()×=?"  # 20-37 (several uncertain)
     "ABCDEFGHIJKLMNOP"  # 40-57
-    "QRSTUVWXYZ<>↑?+'"  # 60-77 (several uncertain)
+    "QRSTUVWXYZ<>↑←+'"  # 60-77 (several uncertain)
 )
 
 

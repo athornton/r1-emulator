@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib.resources
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
@@ -52,24 +53,36 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 __all__ = [
+    "ACCUMULATOR_1968",
     "ACTIVATE_STEX",
     "B6_LIST",
+    "CHECK",
     "EXECUTE_BY_NAME",
     "FIRST_BLOCK",
     "GENIE_ACCUMULATOR",
     "GENIE_FREE",
+    "LASTEX_1968",
+    "LISTB6",
+    "LISTB6_LENGTH",
+    "READER_1968",
+    "SAVE_FRAME_1968",
     "SPIREL_ENTRY",
     "SPIREL_STOP",
     "STEX_PROGRAM",
+    "STOP_1968",
     "STORAGE_POINTER",
     "ST_SIZE",
+    "ST_SIZE_1968",
     "SYMBOL_TABLE",
     "TABLE_LENGTH",
     "VALUE_TABLE",
+    "GenieSpirel",
     "GenieSpirel1964",
     "Spirel",
+    "Spirel1968",
     "codeword",
     "name_word",
+    "program_codeword",
     "run_tape",
 ]
 
@@ -94,6 +107,15 @@ STEX_PROGRAM = 0o154  # becomes *135 when activated, SP64 p.40
 SPIREL_ENTRY, SPIREL_STOP = 0o20, 0o21  # 1964 p.57
 ACTIVATE_STEX = 0o00000_3120_0000_00135  # control word, 1964 p.57, SP64 p.23
 EXECUTE_BY_NAME = 0o00000_3100_0000_00000
+
+# The 1968 layout (Spirel1968).
+ACCUMULATOR_1968 = 0o10  # U*, SP68 p.11; 1967 p.87, p.94
+LISTB6, LISTB6_LENGTH = 0o112, 0o200  # B6-list block, SP68 p.13, p.80
+ST_SIZE_1968 = 0o400  # ST and VT, SP68 p.13
+LASTEX_1968 = 0o57400  # end of STEX's domain on 24K, SP68 p.102
+CHECK = 0o20  # SP68 p.14
+READER_1968, STOP_1968 = 0o21, 0o22  # planner's call 25
+SAVE_FRAME_1968 = 0o12  # SP68 p.89-90
 
 _CASE_SHIFTS = (FLEX_LOWER_CASE, FLEX_UPPER_CASE)  # BMO Table 1
 # The STEX transcription is shipped as package data, so that an installed
@@ -467,72 +489,135 @@ def run_tape(entry: str, *, activate_stex: bool = True) -> list[int]:
     return frames
 
 
-class GenieSpirel1964(Spirel):
-    """The SPIREL layout GENIE programs of 1964 run under.
+@dataclass
+class _Return:
+    """What `GenieSpirel.call_stex` keeps of a stand-in while STEX runs."""
 
-    It adds to `Spirel` the Symbol Table and Value Table (1964 p.9, p.52),
-    loading by name with SXREF-style linking (p.49-51), STEX from
-    ``programs/spirel-154-stex.ap1`` (shipped as the package data file
-    ``r1_emulator/data/spirel-154-stex.ap1``) activated as *135 (SP64
-    p.40), and the reader at 20 that executes a run tape (p.57).  The
-    Python stand-ins of this layout are named by `stand_in_names`.
+    pf: int
+    b1: int
+    b2: int
+    u: int
+    r: int
+    t7: int
+    then: Callable[[Machine, int], None]
+
+
+class GenieSpirel(Spirel):
+    """What the SPIREL layouts GENIE programs run under have in common.
+
+    It adds to `Spirel` the Symbol Table and Value Table, loading by name
+    with linked reference words, STEX from ``programs/spirel-154-stex.ap1``
+    (shipped as the package data file
+    ``r1_emulator/data/spirel-154-stex.ap1``) activated as *135, a way for
+    stand-ins to call STEX (`call_stex`), and the reader that executes a
+    run tape.  The Python stand-ins of a layout are named in the
+    `stand_ins_named` attribute and returned by `stand_in_names`.
 
     Parameters
     ----------
     machine
-        Machine to set up; the 8K machine of 1963 if `None`.
+        Machine to set up.
+    accumulator
+        U*, the non-scalar accumulator's codeword address.
+    stex_limit
+        The end of STEX's domain (LASTEX), and of what TAKE gives out.
+    st_size
+        Entries in ST and VT.
+    reader, stop
+        The run-tape reader's address and the HTR it stops at.
     """
 
     _stex_active = False
+    _st_source = ""
+    """Page that gives ST's size, for the overflow message."""
+    _stex_source = ""
+    """Pages that say vectors and matrices need STEX."""
 
-    def __init__(self, machine: Machine | None = None) -> None:
-        super().__init__(
-            machine if machine is not None else Machine(era=Era.Y1963)
-        )
+    def __init__(
+        self,
+        machine: Machine,
+        *,
+        accumulator: int,
+        stex_limit: int,
+        st_size: int,
+        reader: int,
+        stop: int,
+    ) -> None:
+        self.stex_limit = stex_limit
+        """LASTEX: the end of STEX's domain, and of TAKE's storage."""
+        super().__init__(machine)  # TAKEs for its stand-ins
+        self.accumulator = accumulator
+        """U*, the non-scalar accumulator's codeword address."""
+        self.b6_start = self.machine.b[6]
+        """The first word of the B6-list."""
+        self.st_size = st_size
+        """Entries in ST and VT."""
+        self.reader = reader
+        """The run-tape reader's address; programs it runs return here."""
+        self.stop = stop
+        """The HTR the reader stops at; CONTINUE resumes at `reader`."""
         self.run_tape_stop = 0
-        """Reader position of the last control word the reader at 20 read."""
-        m = self.machine
-        self.stand_ins_named: dict[str, str] = {
-            "20": "reader: SPIREL's control-word reader (1964 p.57)",
-            "*126": "XCWD: vector creation and hexad print (SP64 p.20-21)",
-            "*135": "TAKE, until STEX replaces it (SP64 p.40)",
-            "*136": "SAVE (SP64 VII-6)",
-            "*137": "UNSAVE (SP64 VII-6)",
-            "loader": "SPIREL's symbolic load and SXREF *173 (1964 p.49-51)",
-        }
+        """Reader position of the last control word the reader read."""
+        self.trampoline: int | None = None
+        """The word STEX returns to for `call_stex`, once it is made."""
+        self._pending: list[_Return] = []
+        self.stand_ins_named: dict[str, str] = {}
         """Python stand-ins of the layout, by program, with a description."""
+        m = self.machine
         for table in (SYMBOL_TABLE, VALUE_TABLE):
-            m.mem[table] = codeword(ST_SIZE, self.take(ST_SIZE))
+            m.mem[table] = self._table_codeword(st_size, self.take(st_size))
         m.mem[TABLE_LENGTH] = 0
         self.load_words(
             STEX_PROGRAM,
             assemble(_package_data(_STEX_SOURCE)).block(),
         )
         self._stub = self.take(2)
-        m.mem[SPIREL_STOP] = isa.encode(
-            setu=0, op=0, aux=0, im=0, ia=0, bm=0, m=SPIREL_ENTRY
+        m.mem[stop] = isa.encode(
+            setu=0, op=0, aux=0, im=0, ia=0, bm=0, m=reader
         )
-        m.native[SPIREL_ENTRY] = self._read_run_tape
+        m.native[reader] = self._read_run_tape
+
+    def _table_codeword(self, length: int, first: int) -> int:
+        """Return the codeword of ST or VT, a block at ``first``."""
+        return codeword(length, first)
 
     # ------------------------------------------------------------ storage
 
     @override
     def take(self, length: int) -> int:
-        """Allocate ``length`` words as `Spirel.take` does.
+        """Allocate ``length`` words below `stex_limit`, as TAKE does.
 
         Raises
         ------
         RuntimeError
             After `activate_stex`: TAKE is discarded and STEX owns (100).
+        MemoryError
+            If there is no room.
         """
         if self._stex_active:
             msg = "TAKE was discarded when STEX was activated; call *135"
             raise RuntimeError(msg)
-        return super().take(length)
+        m = self.machine
+        first = m.mem[STORAGE_POINTER] & SHORT_MASK
+        if first + length > self.stex_limit:
+            msg = f"no room for a block of {length} words"
+            raise MemoryError(msg)
+        m.mem[STORAGE_POINTER] = first + length
+        return first
 
     @override
     def _call_stub(self) -> int:
         return self._stub
+
+    def word_one(self, address: int) -> int:
+        """Return the address of word 1 of the program labelled at ADDRESS.
+
+        It is the codeword's address field f in both layouts: 1964
+        programs have initial index 0 and f = F, 1968 programs have their
+        reference words before word 1 and f = F + k (SP68 p.8).  `block`
+        gives F, the block's first word.
+        """
+        return self.machine.mem[address] & SHORT_MASK
 
     # ------------------------------------------------------- ST and VT
 
@@ -550,8 +635,11 @@ class GenieSpirel1964(Spirel):
         m = self.machine
         if index is None:
             index = m.mem[TABLE_LENGTH]
-            if index >= ST_SIZE:
-                msg = f"more than {ST_SIZE} external names (1964 p.38)"
+            if index >= self.st_size:
+                msg = (
+                    f"more than {self.st_size} external names"
+                    f" ({self._st_source})"
+                )
                 raise ValueError(msg)
             m.mem[self.block(SYMBOL_TABLE)[0] + index] = key
             m.mem[self.block(VALUE_TABLE)[0] + index] = 0
@@ -598,7 +686,7 @@ class GenieSpirel1964(Spirel):
         ------
         ValueError
             If the program's name and the names it refers to make more
-            than 64 external names (1964 p.38).
+            external names than ST holds.
         """
         first = self.take(len(words))
         self.machine.load_words(first, words)
@@ -609,10 +697,11 @@ class GenieSpirel1964(Spirel):
         return first
 
     def link(self, first: int, count: int) -> None:
-        """Link ``count`` reference words from address ``first`` (SXREF).
+        """Link ``count`` reference words from address ``first``.
 
         The address field of each becomes the VT address of the name in its
-        bits 1-30; the ``*`` bit is kept (1964 p.49-51).
+        bits 1-30; the ``*`` bit is kept (SXREF, 1964 p.49-51; CHINDX,
+        SP68 p.34).
         """
         mem = self.machine.mem
         for addr in range(first, first + count):
@@ -625,10 +714,10 @@ class GenieSpirel1964(Spirel):
     def activate_stex(self) -> None:
         """Do what the control word ``ACTIVATE_STEX`` does (SP64 p.40).
 
-        STEX takes over the free words from the first one to the B6 list,
-        as `tests/library_test.py` sets it up, and *135 becomes the
-        program at *154.  TAKE is discarded.  A second activation does
-        nothing.
+        STEX takes over the free words from the first one to `stex_limit`
+        (LASTEX, 102), as `tests/library_test.py` sets it up, and *135
+        becomes the program at *154.  TAKE is discarded.  A second
+        activation does nothing (SP68 p.25).
         """
         if self._stex_active:
             return
@@ -637,13 +726,82 @@ class GenieSpirel1964(Spirel):
         m.mem[0o125] = codeword(6, vector)
         m.mem[vector] = vector + 1
         first = m.mem[STORAGE_POINTER] & SHORT_MASK
-        n = B6_LIST - first
+        n = self.stex_limit - first
         m.mem[STORAGE_POINTER] = n << 39 | first
         m.mem[first] = n << 39
         m.mem[0o101] = first
-        m.mem[0o102] = B6_LIST
+        m.mem[0o102] = self.stex_limit
         m.mem[0o135] = m.mem[STEX_PROGRAM]
         self._stex_active = True
+
+    def make_trampoline(self) -> int:
+        """Take the one word `call_stex` makes STEX return to; name it.
+
+        It must be done before STEX is activated.
+
+        Returns
+        -------
+        int
+            The trampoline's address.
+        """
+        address = self.take(1)
+        self.machine.native[address] = self._return_from_stex
+        self.trampoline = address
+        self.stand_ins_named["trampoline"] = (
+            "where STEX returns to a stand-in that called it"
+        )
+        return address
+
+    def call_stex(
+        self,
+        codeword_address: int,
+        length: int,
+        then: Callable[[Machine, int], None],
+    ) -> None:
+        """Run the transcribed STEX (*135) from a stand-in, then THEN.
+
+        STEX frees the block of the codeword at CODEWORD_ADDRESS if it is
+        not null, and takes a block of LENGTH words and a header unless
+        LENGTH is 0 (``programs/spirel-154-stex.md``).  The stand-in's PF,
+        B1, B2, U, R and T7 are kept here; B1 and B2 are set for STEX and
+        PF to the trampoline (`make_trampoline`).  When STEX returns
+        there, they are restored, CC is set to return through PF, and
+        ``then(m, b1)`` is called with STEX's B1: the first word of the
+        new block, or 0 if there was no room.  THEN sets the codeword, and
+        finishes the stand-in or calls `call_stex` again.
+        """
+        m = self.machine
+        if self.trampoline is None:
+            msg = "call_stex needs make_trampoline first"
+            raise RuntimeError(msg)
+        stex = self.word_one(STEX_PROGRAM)
+        if self.word_one(0o135) != stex:
+            self._fail(
+                "vectors and matrices need STEX activated"
+                f" ({self._stex_source})"
+            )
+            return
+        self._pending.append(
+            _Return(m.b[7], m.b[1], m.b[2], m.a[1], m.r, m.a[7], then)
+        )
+        m.b[1] = codeword_address & SHORT_MASK
+        m.b[2] = length & SHORT_MASK
+        m.b[7] = self.trampoline
+        m.b[0] = stex
+
+    def _return_from_stex(self, m: Machine) -> None:
+        """Where STEX returns to a stand-in: see `call_stex`."""
+        if not self._pending:
+            self._fail(
+                "STEX returned to the trampoline with no stand-in waiting"
+            )
+            return
+        back = self._pending.pop()
+        first = m.b[1]
+        m.b[7], m.b[1], m.b[2] = back.pf, back.b1, back.b2
+        m.a[1], m.r, m.a[7] = back.u, back.r, back.t7
+        m.b[0] = back.pf
+        back.then(m, first)
 
     # --------------------------------------------------------- running
 
@@ -679,12 +837,12 @@ class GenieSpirel1964(Spirel):
     def stand_in_names(self) -> dict[str, str]:
         """Return every Python stand-in of this layout, with a description.
 
-        The keys are ``"20"``, ``"*126"``, ``"*135"``, ``"*136"``,
-        ``"*137"`` and ``"loader"``.
+        The keys are addresses (``"20"``), codewords (``"*126"``) and the
+        words ``"loader"`` and ``"trampoline"``.
         """
         return dict(self.stand_ins_named)
 
-    # ----------------------------------------------- the reader at 20
+    # ------------------------------------------------- the reader
 
     def _fail(self, message: str) -> None:
         self.machine.halt = Halt.HANG
@@ -704,20 +862,20 @@ class GenieSpirel1964(Spirel):
         return None
 
     def _read_run_tape(self, m: Machine) -> None:
-        """Read control words and act on them, as the reader at 20 (p.57).
+        """Read control words and act on them, as SPIREL's reader (p.57).
 
         After each CR it reads 18 octal digits.  ``ACTIVATE_STEX``
         activates STEX; ``EXECUTE_BY_NAME`` reads a CR and 5 hexads and
-        runs the named program with T7 = 0 and PF = 20, so that it returns
-        here.  A null word, an empty reader, or the first frame that does
-        not start a control word stops at 21 with HTR, where CONTINUE
-        resumes at 20 (planner's calls 13 and 18).
+        runs the named program with T7 = 0 and PF = `reader`, so that it
+        returns here.  A null word, an empty reader, or the first frame
+        that does not start a control word stops at `stop` with HTR, where
+        CONTINUE resumes at `reader` (planner's calls 13 and 18).
         """
         while True:
             self.run_tape_stop = m.reader.pos
             frame = self._next_frame()
             if frame != FLEX_CR:
-                m.b[0] = SPIREL_STOP  # empty, or not a control word
+                m.b[0] = self.stop  # empty, or not a control word
                 return
             control = 0
             for _ in range(18):
@@ -727,7 +885,7 @@ class GenieSpirel1964(Spirel):
                     return
                 control = control << 3 | digit
             if control == 0:
-                m.b[0] = SPIREL_STOP
+                m.b[0] = self.stop
                 return
             if control == ACTIVATE_STEX:
                 self.activate_stex()
@@ -757,5 +915,365 @@ class GenieSpirel1964(Spirel):
             self._fail(f"program {text} is not loaded")
             return
         m.a[7] = 0
-        m.b[7] = SPIREL_ENTRY
-        m.b[0] = self.block(vt)[0]
+        m.b[7] = self.reader
+        m.b[0] = self.word_one(vt)
+
+
+class GenieSpirel1964(GenieSpirel):
+    """The SPIREL layout GENIE programs of 1964 run under.
+
+    `GenieSpirel` with the 1964 values: the 8K machine, U* at 240, ST and
+    VT of 64 entries (1964 p.9, p.38, p.52), loading by name with
+    SXREF-style linking (p.49-51), STEX activated as *135 (SP64 p.40),
+    and the reader at 20 that executes a run tape, stopping at 21 (p.57).
+
+    Parameters
+    ----------
+    machine
+        Machine to set up; the 8K machine of 1963 if `None`.
+    """
+
+    _st_source = "1964 p.38"
+    _stex_source = "1964 p.57, p.82"
+
+    def __init__(self, machine: Machine | None = None) -> None:
+        super().__init__(
+            machine if machine is not None else Machine(era=Era.Y1963),
+            accumulator=GENIE_ACCUMULATOR,
+            stex_limit=B6_LIST,
+            st_size=ST_SIZE,
+            reader=SPIREL_ENTRY,
+            stop=SPIREL_STOP,
+        )
+        self.stand_ins_named.update(
+            {
+                "20": "reader: SPIREL's control-word reader (1964 p.57)",
+                "*126": "XCWD: vector creation and hexad print (SP64 p.20-21)",
+                "*135": "TAKE, until STEX replaces it (SP64 p.40)",
+                "*136": "SAVE (SP64 VII-6)",
+                "*137": "UNSAVE (SP64 VII-6)",
+                "loader": (
+                    "SPIREL's symbolic load and SXREF *173 (1964 p.49-51)"
+                ),
+            }
+        )
+
+
+# ------------------------------------------------------------ 1968 SPIREL
+
+_SAVE_SLOTS = 9  # PF B5 B4 B3 B2 B1 T6 T5 T4, then (R) (SP68 p.89)
+_ARRAY_BITS = 1 << 26 | 1 << 23  # the a-bit and the * bit (SP68 p.7)
+
+
+def program_codeword(length: int, word1: int, refs: int = 0) -> int:
+    """Return the 1968 codeword of a program with ``refs`` reference words.
+
+    SP68 p.7-8: a codeword with no B-mods addresses its first word as
+    word 1 of the program, with f = F - i + 1, and the words before word
+    1 are cross-reference words when the initial index i < 1.  So a
+    program with k reference words at relative -(k-1) ... -0 (AL p.38)
+    has i = -(k-1) in 12-bit ones' complement (k = 0: 0001, the "no
+    cross references" form of p.8; k = 1: 7777, zero; k = 2: 7776, as
+    p.8 shows), and f = F + k is word 1, where ``TSR *P`` enters.  The
+    block's length n includes the reference words.
+    """
+    index = 1 if refs == 0 else 0o7777 - (refs - 1)
+    return codeword(length, word1, index=index)
+
+
+class Spirel1968(GenieSpirel):
+    """The 1968 SPIREL layout 1967 GENIE programs run under.
+
+    `GenieSpirel` with the 1968 values (SP68 p.11-14, p.72, p.80, p.102):
+    the 24K machine, U* at 10, the B6-list a block of 200 octal words
+    labelled at *112, ST and VT blocks of 400 octal words, STEX's domain
+    up to LASTEX = 57400, and the 1968 forms of codewords (SP68 p.7-8),
+    with a program's reference words before word 1.  SAVE and UNSAVE use
+    a fixed frame (SP68 p.89-90).  XCWD (*126) also activates STEX when a
+    program gives it the control word, creates blocks with ``01yz`` and
+    lengthens a block with ``1150`` (SP68 p.21, p.25, p.33).  20 is the
+    CHECK codeword, the reader is at 21 and its stop at 22 (planner's
+    calls 25 and 26).
+
+    Parameters
+    ----------
+    machine
+        Machine to set up; the 24K machine of 1968 if `None`.
+    """
+
+    _st_source = "SP68 p.13"
+    _stex_source = "SP68 p.59; 1967 p.94"
+
+    def __init__(self, machine: Machine | None = None) -> None:
+        super().__init__(
+            machine if machine is not None else Machine(era=Era.Y1968),
+            accumulator=ACCUMULATOR_1968,
+            stex_limit=LASTEX_1968,
+            st_size=ST_SIZE_1968,
+            reader=READER_1968,
+            stop=STOP_1968,
+        )
+        m = self.machine
+        listb6 = self.take(LISTB6_LENGTH)
+        m.mem[LISTB6] = program_codeword(LISTB6_LENGTH, listb6)
+        m.b[6] = self.b6_start = listb6
+        m.native[self.word_one(0o136)] = self._save
+        m.native[self.word_one(0o137)] = self._unsave
+        self.native(CHECK, self._check)
+        self._scratch = self.take(1)
+        """A codeword XCWD uses while it lengthens a block (1150)."""
+        self.stand_ins_named.update(
+            {
+                "20": "CHECK: halts if called (SP68 p.14; planner's call 26)",
+                "21": (
+                    "reader: SPIREL's control-word reader, stopping at 22"
+                    " (SP68 p.24, p.59; planner's call 25)"
+                ),
+                "*126": (
+                    "XCWD: STEX activation, 01yz and 02yz zeros, 1150 append,"
+                    " hexad print (SP68 p.20-21, p.25, p.33)"
+                ),
+                "*135": "TAKE, until STEX replaces it (SP68 p.73-74)",
+                "*136": "SAVE, fixed frame (SP68 p.89; planner's call 27)",
+                "*137": "UNSAVE, fixed frame (SP68 p.90; planner's call 27)",
+                "loader": (
+                    "SPIREL's load by name and CHINDX *141"
+                    " (SP68 p.34, AL p.38)"
+                ),
+            }
+        )
+        self.make_trampoline()
+
+    @override
+    def _table_codeword(self, length: int, first: int) -> int:
+        """ST and VT are standard B1 vectors (SP68 p.13)."""
+        return codeword(length, first - 1, index=1, modifiers=("B1",))
+
+    @override
+    def load_words(self, number: int, words: list[int]) -> int:
+        """Store a program block and make its 1968 codeword at ``number``.
+
+        Returns
+        -------
+        int
+            The address of the first word of the block.
+        """
+        first = self.take(len(words))
+        self.machine.load_words(first, words)
+        self.machine.mem[number] = program_codeword(len(words), first)
+        return first
+
+    @override
+    def block(self, number: int) -> tuple[int, int]:
+        """Return (first address, length) of the block labelled at ``number``.
+
+        SP68 p.7-8: F = f + i with B-mods, f + i - 1 without, where the
+        initial index i is in 12-bit ones' complement (7777 and 0000 are
+        zero).
+
+        Returns
+        -------
+        tuple of int
+            First address F and length n.
+        """
+        cw = self.machine.mem[number]
+        length = cw >> 39 & SHORT_MASK
+        index = cw >> 27 & 0o7777
+        signed = index if index < 0o4000 else index - 0o7777
+        if not cw >> 15 & 0o377:
+            signed -= 1
+        return (cw + signed) & SHORT_MASK, length
+
+    @override
+    def load_program(
+        self,
+        name: str,
+        words: list[int],
+        refs: Sequence[tuple[int, int]] = (),
+        fixed: int | None = None,
+        *,
+        prefix: Sequence[int] = (),
+    ) -> int:
+        """Load a program with its reference words before word 1.
+
+        The block is the k words of PREFIX, at relative -(k-1) ... -0,
+        then WORDS from word 1 (AL p.38).  Its codeword, in the VT entry of
+        NAME or at FIXED, is `program_codeword`: initial index -(k-1) and
+        address word 1 (SP68 p.7-8).  The prefix is linked as CHINDX
+        (*141) does on the control word that sets the initial index:
+        each name entered in ST and its VT address put in the word's
+        address field (SP68 p.34).
+
+        Returns
+        -------
+        int
+            The address of word 1.
+
+        Raises
+        ------
+        ValueError
+            If REFS is given: 1968 programs carry their reference words
+            before word 1.
+        """
+        if refs:
+            msg = (
+                "1968 programs carry their reference words before word 1"
+                " (prefix=), not in refs (SP68 p.8)"
+            )
+            raise ValueError(msg)
+        k = len(prefix)
+        start = self.take(k + len(words))
+        self.machine.load_words(start, [*prefix, *words])
+        address = self.define(name) if fixed is None else fixed
+        self.machine.mem[address] = program_codeword(
+            k + len(words), start + k, k
+        )
+        self.link(start, k)
+        return start + k
+
+    # --------------------------------------------------- SAVE, UNSAVE
+
+    def _save(self, m: Machine) -> None:
+        """*136 SAVE with the fixed 12-octal-word frame (SP68 p.89).
+
+        B6+0 ... B6+8 take PF, B5, B4, B3, B2, B1, T6, T5, T4 when (R)
+        selects them (unselected slots are skipped), B6+9 takes (R), and
+        B6 moves on by 12 octal; return through P2.  SP68 does not say
+        what SAVE did when the B6-list was full: here the run stops
+        (planner's call 27).
+        """
+        base = m.b[6]
+        first, length = self.block(LISTB6)
+        if base + SAVE_FRAME_1968 > first + length:
+            self._fail("SAVE: the B6-list (*112) is full")
+            return
+        select = m.r & 0o777
+        for k, (series, reg) in enumerate(_SAVE_ORDER):
+            if select >> k & 1:
+                value = m.a[reg] if series == "a" else short_to_word(m.b[reg])
+                m.write(base + k, value)
+        m.write(base + _SAVE_SLOTS, m.r)
+        m.b[6] = (base + SAVE_FRAME_1968) & SHORT_MASK
+        _return_via_p2(m)
+
+    def _unsave(self, m: Machine) -> None:
+        """*137 UNSAVE: restore what SAVE's frame selects (SP68 p.90).
+
+        B6 goes back by 12 octal, the T-flags are cleared, and the return
+        is through P2.
+        """
+        base = (m.b[6] - SAVE_FRAME_1968) & SHORT_MASK
+        select = m.read(base + _SAVE_SLOTS) & 0o777
+        for k, (series, reg) in enumerate(_SAVE_ORDER):
+            if select >> k & 1:
+                value = m.read(base + k)
+                if series == "a":
+                    m.a[reg] = value
+                else:
+                    m.b[reg] = word_to_short(value)
+        m.b[6] = base
+        m.tflags = 0
+        _return_via_p2(m)
+
+    def _check(self, m: Machine) -> None:
+        """*20 CHECK, which no GENIE program here needs (planner's call 26)."""
+        del m
+        self._fail("CHECK not implemented")
+
+    # ------------------------------------------------------------- XCWD
+
+    @override
+    def _xcwd(self, m: Machine) -> None:
+        """*126 XCWD with the 1968 forms 1967 GENIE programs use.
+
+        Besides `Spirel._xcwd`'s hexad print:
+
+        - ``00000 3120 0000 00135`` activates STEX, as from the reader
+          (SP68 p.25; EXAMPLE3 gives it by ``TSR *126``, 1967 p.68).  A
+          second activation does nothing.
+        - ``nnnnn 01yz rrrr fffff`` with y = 2 frees F's old array if STEX
+          is active, and makes a block of n zeros with tag z, its codeword
+          at F with R's bits in bits 28-39 and initial index 1 (SP68
+          p.21).  ``nnnnn 02yz 0000 fffff`` is ``01yz 0002``.
+        - ``nnnnn 1150 0000 fffff`` adds n zero words at the end of the
+          block labelled at F (SP68 p.33).
+
+        Other forms raise `NotImplementedError`.
+        """
+        cw = m.a[7]
+        n = cw >> 39 & SHORT_MASK
+        wxyz = cw >> 27 & 0o7777
+        rest = cw >> 15 & 0o7777
+        f = cw & SHORT_MASK
+        if cw == ACTIVATE_STEX:
+            self.activate_stex()
+            _return_via_pf(m)
+        elif n and wxyz >> 3 == 0o012:  # 01yz, y = 2: zeros
+            self._zeros(m, n, wxyz & 7, rest, f)
+        elif n and wxyz >> 3 == 0o022 and not rest:  # 02yz = 01yz 0002
+            self._zeros(m, n, wxyz & 7, 0o0002, f)
+        elif wxyz == 0o1150 and not rest and 0 < n < 0o40000 and m.mem[f]:
+            self._append(m, n, f)
+        else:
+            super()._xcwd(m)
+
+    def _zeros(self, m: Machine, n: int, tag: int, r: int, f: int) -> None:
+        """Make a block of N zeros labelled at F, with R's codeword bits."""
+
+        def made(m: Machine, first: int) -> None:
+            if first == 0:
+                self._fail(f"XCWD: no room for a block of {n} words (STEX)")
+                return
+            m.load_words(first, [0] * n, [tag] * n)
+            # SP68 p.8: f = F - i with B-mods, F - i + 1 without; i = 1.
+            address = first - 1 if r & 0o377 else first
+            m.mem[f] = n << 39 | 1 << 27 | r << 15 | address
+
+        if self._stex_active:
+            self.call_stex(f, n, made)
+        else:
+            made(m, self.take(n))
+            _return_via_pf(m)
+
+    def _append(self, m: Machine, n: int, f: int) -> None:
+        """XCWD ``1150`` with R empty: N zeros at the end of F's block.
+
+        SP68 p.33: the new form of the block is made while the old one
+        exists, and the old form is freed when the new one is complete.
+        The new block is taken through STEX with `_scratch` as its
+        codeword; its header is then made to refer to F, and, when F's
+        codeword has the a-bit, the back-references of the blocks the
+        copied codewords label to their new places.  The old block alone
+        (not the blocks its codewords label) is freed through `_scratch`.
+        """
+        if not self._stex_active:
+            msg = "XCWD stand-in does 1150 only with STEX active"
+            raise NotImplementedError(msg)
+
+        def made(m: Machine, first: int) -> None:
+            if first == 0:
+                self._fail(f"XCWD: no room to add {n} words (STEX)")
+                return
+            old = m.mem[f]
+            old_first, length = self.block(f)  # STEX may have moved it
+            words = m.mem[old_first : old_first + length]
+            tags = m.tags[old_first : old_first + length]
+            m.load_words(first, [*words, *[0] * n], [*tags, *[0] * n])
+            m.mem[first - 1] = f  # the back-reference
+            if old & 1 << 26:
+                for j, word in enumerate(words):
+                    if word:
+                        header = self.block(first + j)[0] - 1
+                        m.mem[header] = first + j
+            m.mem[old_first - 1] = self._scratch
+            m.mem[self._scratch] = old & ~_ARRAY_BITS
+            moved = (old + first - old_first) & SHORT_MASK
+            m.mem[f] = (
+                (length + n) << 39
+                | old & ~(SHORT_MASK << 39) & ~SHORT_MASK
+                | moved
+            )
+            self.call_stex(self._scratch, 0, lambda m, _: None)
+
+        length = self.block(f)[1]
+        self.call_stex(self._scratch, length + n, made)

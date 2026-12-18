@@ -9,11 +9,14 @@ import pytest
 
 from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt
-from r1_emulator.genie import Dialect, GenieError
+from r1_emulator.genie import Dialect, GenieError, codegen
 from r1_emulator.genie.analyse import analyse_set
-from r1_emulator.genie.codegen64 import generate, name_order_fields
-from r1_emulator.genie.compiler import compile_source, split_ap1
-from r1_emulator.genie.dialect import NOT_YET_1967
+from r1_emulator.genie.codegen64 import (
+    Generator1964,
+    generate,
+    name_order_fields,
+)
+from r1_emulator.genie.compiler import generate_program, split_ap1
 from r1_emulator.genie.objfile import CompiledProgram, dumps, loads
 from r1_emulator.genie.parser import parse
 from r1_emulator.genie.runtime64 import install
@@ -117,7 +120,7 @@ def test_objfile_round_trip() -> None:
 def test_inv_and_tran_are_milestone_2() -> None:
     for line in ("    EXECUTE INV(A)", "    B = TRAN(A)"):
         src = wrap("F(W).=SEQ", line, "END", define=("MATRICES A,B",))
-        with pytest.raises(GenieError, match="milestone 2"):
+        with pytest.raises(GenieError, match="milestone 3"):
             compile64(src)
 
 
@@ -125,17 +128,19 @@ def test_not_implemented_yet_is_reported() -> None:
     src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
     with pytest.raises(
         GenieError,
-        match=r"vector and matrix arithmetic \(milestone 2\)",
+        match=r"vector and matrix arithmetic \(milestone 3\)",
     ):
         compile64(src)
 
 
-def test_1967_is_not_yet() -> None:
-    with pytest.raises(GenieError, match="1967"):
-        compile_source(
-            wrap("F(W).=SEQ", "    RESULT = W", "END"), Dialect.GENIE_1967
-        )
-    assert NOT_YET_1967
+def test_1967_generates() -> None:
+    src = wrap("F(W).=SEQ", "    RESULT = W", "END")
+    (info,) = analyse_set(
+        parse(src, Dialect.GENIE_1967)[0], Dialect.GENIE_1967
+    )
+    ap1 = generate_program(info)
+    assert ap1.startswith("F ORG\n")
+    assert ap1.endswith(" END\n")
 
 
 SCALAR_SET = wrap(
@@ -549,3 +554,11 @@ def test_unknown_statement_names_its_type() -> None:
     info.body.append(Odd())  # type: ignore[arg-type]
     with pytest.raises(GenieError, match="not implemented yet: Odd"):
         generate(info, Dialect.GENIE_1964)
+
+
+def test_generator_1964_overrides_every_hook() -> None:
+    for name in codegen.HOOKS:
+        assert getattr(Generator1964, name) is not getattr(
+            codegen.Generator, name
+        ), name
+    assert Generator1964.accumulator == 0o240

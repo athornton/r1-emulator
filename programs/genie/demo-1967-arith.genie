@@ -1,0 +1,17 @@
+    DEFINE
+ARITH(Z).=SEQ
+    INTEGERS M,J,K,N,P,Q
+    M = 8, J = 2
+    K = M^J + M/J - 3
+    N = 2^(-1) + 2 * 3
+    P = 1^(-2)
+    Q = (-1)^(-3)
+    A = -2.0^2
+    B = (-2.0)^2
+    C = 3*2 + 1
+    D = 2.0^0.5
+    E = |3 - 10|
+    PRINT K,N,P,Q,A,B,C,D,E
+END
+    DEFINE
+LEAVE

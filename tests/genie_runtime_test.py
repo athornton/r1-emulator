@@ -32,7 +32,7 @@ from r1_emulator.word import (
     mant_to_int,
 )
 
-from .support.genie import compile64, value_of
+from .support.genie import assert_printout, compile64, value_of
 
 CR = 0o24
 
@@ -600,3 +600,26 @@ def test_data_into_an_existing_matrix_frees_its_rows() -> None:
     # row blocks were given back with its codeword block.
     assert _active_words(once.spirel) == 9
     assert _active_words(again.spirel) == 9
+
+
+def test_data_keeps_the_case_across_items() -> None:
+    # The comma is typed in upper case, so the shift before it holds for
+    # the next item: "(" is not read as the lower-case digit of its code.
+    _, result = run("    INTEGERS M,N", "    DATA M,N", data="1,(\n")
+    assert result.halt is Halt.HANG
+    assert result.detail.startswith("GENIE: DATA:")
+    cs, result = run("    INTEGERS M,N", "    DATA M,N", data="1,2\n")
+    ok(result)
+    s = result.spirel
+    assert value_of(s, cs, "TP", "M") == int_to_word(1)
+    assert value_of(s, cs, "TP", "N") == int_to_word(2)
+
+
+def test_assert_printout_tolerance() -> None:
+    assert_printout(
+        ["X     +8.000000000000e+00"], ["X     +7.999999999998e+00"]
+    )
+    with pytest.raises(AssertionError):
+        assert_printout(
+            ["X     +8.000000000000e+00"], ["X     +7.999999999000e+00"]
+        )

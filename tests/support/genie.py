@@ -6,17 +6,19 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from r1_emulator.asm import ap2_name, assemble
+from r1_emulator.asm import ap2_name, assemble, printer_char
 from r1_emulator.genie import Dialect
 from r1_emulator.genie.compiler import CompiledSet, compile_source
 
 if TYPE_CHECKING:
     from r1_emulator.genie.objfile import CompiledProgram
-    from r1_emulator.spirel import GenieSpirel1964
+    from r1_emulator.spirel import GenieSpirel, GenieSpirel1964
 
 __all__ = [
     "assert_printout",
+    "call_targets",
     "compile64",
+    "compile67",
     "fields",
     "load_all",
     "program",
@@ -43,6 +45,49 @@ def compile64(text: str) -> CompiledSet:
     return compile_source(text, Dialect.GENIE_1964)
 
 
+def compile67(text: str) -> CompiledSet:
+    """Compile 1967 GENIE source."""
+    return compile_source(text, Dialect.GENIE_1967)
+
+
+_TSR, _TRA = 0o40000, 0o01000
+_CC = 1  # BM field of a CC-relative address
+
+
+def prefix_name(word: int) -> str:
+    """Return the name in a reference word's bits 1-30, blanks dropped."""
+    codes = [word >> (48 - 6 * k) & 0o77 for k in range(5)]
+    return "".join(printer_char(c) for c in codes).rstrip()
+
+
+def call_targets(p: CompiledProgram) -> list[str]:
+    """Return the targets of the indirect TSR and TRA orders from word 1
+    to END, the first order of the END sequence, inclusive.
+
+    A target through a codeword below 300 is written ``*nnn``; one
+    through a reference word (CC-relative, into the prefix before word
+    1) is the name in that word.
+    """
+    targets = []
+    k_ref = len(p.prefix)
+    for k in range(1, p.end + 1):
+        w = p.words[k - 1]
+        _, op, _, _, ia, bm = fields(w)
+        m = w & 0o77777
+        if op not in (_TSR, _TRA) or not ia:
+            continue
+        if bm == 0 and m < 0o300:
+            targets.append(f"*{m:o}")
+        elif bm == _CC:
+            offset = m - 0o77777 if m >> 14 else m
+            at = k + 1 + offset
+            assert -k_ref < at <= 0, (
+                f"word {k:o}: target {at} is not a reference word"
+            )
+            targets.append(prefix_name(p.prefix[at + k_ref - 1]))
+    return targets
+
+
 def program(cs: CompiledSet, name: str) -> CompiledProgram:
     """Return the compiled program NAME (AP1 spelling) of a set."""
     return next(p for p in cs.programs if p.name == name)
@@ -55,7 +100,7 @@ def load_all(s: GenieSpirel1964, cs: CompiledSet) -> None:
 
 
 def value_of(
-    s: GenieSpirel1964, cs: CompiledSet, program_name: str, name: str
+    s: GenieSpirel, cs: CompiledSet, program_name: str, name: str
 ) -> int:
     """Return the word at an internal scalar's label in a loaded program.
 
@@ -66,16 +111,15 @@ def value_of(
     relative = assemble(p.ap1).symbols[key[:6]].value
     address = p.fixed if p.fixed is not None else s.lookup(p.name)
     assert address is not None, f"{p.name} is not loaded"
-    first = s.block(address)[0]
-    return s.machine.mem[first + relative - 1]
+    return s.machine.mem[s.word_one(address) + relative - 1]
 
 
 def assert_printout(
     got: list[str],
     want: list[str],
     *,
-    rel: float = 1e-9,
-    abs_tol: float = 1e-12,
+    rel: float = 1e-11,
+    abs_tol: float = 1e-14,
 ) -> None:
     """Compare printer lines: floats in SPIREL's form within a tolerance,
     every other token exactly.

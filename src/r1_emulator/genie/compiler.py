@@ -1,8 +1,8 @@
 """Compile GENIE source to AP1 text and assembled programs.
 
 `compile_source` parses, analyses, generates AP1 for each one-line
-function and program (`codegen64.generate`), and assembles each with the
-existing assembler (`asm.assemble`).
+function and program (the dialect's `codegen.Generator` subclass), and
+assembles each with the existing assembler (`asm.assemble`).
 """
 
 from __future__ import annotations
@@ -12,16 +12,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..asm import assemble
-from .analyse import analyse_set
-from .codegen64 import generate_program
-from .dialect import NOT_YET_1967, Dialect, GenieError
-from .library import FAST_PARAMETERS_1964
+from .analyse import ProgramInfo, analyse_set
+from .codegen import Generated, Generator
+from .codegen64 import Generator1964
+from .codegen67 import Generator1967
+from .dialect import Dialect
 from .objfile import CompiledProgram
 from .parser import parse
+from .rules import rules_for
 
-__all__ = ["CompiledSet", "compile_file", "compile_source", "split_ap1"]
+__all__ = [
+    "CompiledSet",
+    "compile_file",
+    "compile_source",
+    "generate_program",
+    "split_ap1",
+]
 
 _ORG = re.compile(r"\S+\s+ORG\b")
+_GENERATORS: dict[Dialect, type[Generator]] = {
+    Dialect.GENIE_1964: Generator1964,
+    Dialect.GENIE_1967: Generator1967,
+}
 
 
 @dataclass
@@ -43,18 +55,52 @@ def _compiled(
     fixed: int | None,
     params: int,
 ) -> CompiledProgram:
-    """Assemble one program's AP1; find its END and reference words."""
+    """Assemble one program's AP1; find its END and reference words.
+
+    The reference words are either one block after the code (1964), or
+    the prefix, every location at or below 0 (1967; planner's call 43).
+    """
     prog = assemble(ap1)
     end = prog.symbols["END"].value
+    prefix = tuple(prog.words[k] for k in sorted(prog.words) if k <= 0)
     # The generator writes the reference words as one block, in order.
     blocks = (
         ((prog.symbols[ref_labels[0]].value, len(ref_labels)),)
-        if ref_labels
+        if ref_labels and not prefix
         else ()
     )
     return CompiledProgram(
-        name, tuple(prog.block()), end, blocks, fixed, ap1, params
+        name, tuple(prog.block()), end, blocks, fixed, ap1, params, prefix
     )
+
+
+def _fast_callees(
+    infos: list[ProgramInfo], dialect: Dialect
+) -> frozenset[str]:
+    """Return the programs whose single parameter is a fast register."""
+    fast = rules_for(dialect).fast_parameters
+    return frozenset(
+        i.name
+        for i in infos
+        if len(i.params) == 1 and i.params[0].name in fast
+    )
+
+
+def generate_program(
+    info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
+) -> str:
+    """Return the AP1 text of one analysed program in its dialect.
+
+    Raises
+    ------
+    GenieError
+        For a construct not implemented yet.
+    """
+    return _generate(info, fast_callees).ap1
+
+
+def _generate(info: ProgramInfo, fast_callees: frozenset[str]) -> Generated:
+    return _GENERATORS[info.dialect](info, fast_callees).program()
 
 
 def compile_source(text: str, dialect: Dialect) -> CompiledSet:
@@ -64,19 +110,12 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
     ------
     GenieError
         For an error in the source, or a construct not implemented yet.
-        1967 GENIE is not implemented yet.
     """
-    if dialect is Dialect.GENIE_1967:
-        raise GenieError(0, NOT_YET_1967)
     out = CompiledSet(dialect)
     infos = [i for d in parse(text, dialect) for i in analyse_set(d, dialect)]
-    fast = frozenset(
-        i.name
-        for i in infos
-        if len(i.params) == 1 and i.params[0].name in FAST_PARAMETERS_1964
-    )
+    fast = _fast_callees(infos, dialect)
     for info in infos:
-        gen = generate_program(info, dialect, fast_callees=fast)
+        gen = _generate(info, fast)
         own = info.symbols.get(info.name)
         fixed = own.fixed if own is not None else None
         out.programs.append(
