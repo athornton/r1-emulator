@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING
 
 from ..asm import ap2_name
 from ..cpu import Halt
-from ..devices import flex_frames
+from ..devices import (
+    FLEX_CR,
+    FLEX_FEED,
+    FLEX_LOWER_CASE,
+    FLEX_SPACE,
+    FLEX_TAB,
+    FLEX_UPPER_CASE,
+    flex_frames,
+)
 from ..spirel import SPIREL_ENTRY, GenieSpirel1964, run_tape
 from .runtime64 import install
 
@@ -23,7 +31,7 @@ if TYPE_CHECKING:
 
     from .objfile import CompiledProgram
 
-__all__ = ["RunResult", "entry_name", "run_1964"]
+__all__ = ["RunResult", "default_entry", "entry_name", "run_1964"]
 
 
 @dataclass
@@ -35,6 +43,51 @@ class RunResult:
     printer: list[str]
     punch: list[int]
     spirel: GenieSpirel1964
+    unread_data: bool = False
+    """Whether the run tape reader stopped before the end of DATA's text.
+
+    Feeds, case shifts and blank space do not count.
+    """
+
+
+_BLANK = frozenset(
+    (
+        FLEX_CR,
+        FLEX_FEED,
+        FLEX_LOWER_CASE,
+        FLEX_SPACE,
+        FLEX_TAB,
+        FLEX_UPPER_CASE,
+    )
+)
+
+
+def default_entry(programs: Sequence[CompiledProgram]) -> str:
+    """Return the name of the program a run tape executes by default.
+
+    That is the last of PROGRAMS that takes at most one parameter, since
+    the run tape gives its program the one dummy parameter T7 = 0 (1964
+    p.57); a program whose parameter count is not known (read from a
+    ``.oct`` file) may be it.  Choosing by parameters rather than only by
+    position is our choice.
+
+    Raises
+    ------
+    ValueError
+        If there are no PROGRAMS, or none of them takes one parameter.
+    """
+    if not programs:
+        msg = "no programs to run"
+        raise ValueError(msg)
+    for p in reversed(programs):
+        if p.params is None or p.params <= 1:
+            return p.name
+    names = ", ".join(sorted(p.name for p in programs))
+    msg = (
+        f"no program takes one parameter, as a run tape's program does "
+        f"(1964 p.57) ({names}): name one with --entry"
+    )
+    raise ValueError(msg)
 
 
 def entry_name(programs: Sequence[CompiledProgram], entry: str) -> str:
@@ -67,7 +120,7 @@ def run_1964(
     data_frames: Sequence[int] = (),
     steps: int = 5_000_000,
 ) -> RunResult:
-    """Load PROGRAMS and run ENTRY (the last program by default).
+    """Load PROGRAMS and run ENTRY (by default, see `default_entry`).
 
     The reader holds the run tape, then DATA typed as Flexowriter frames,
     then DATA_FRAMES (a punched tape for READ, say).  A normal end is
@@ -82,13 +135,11 @@ def run_1964(
     ------
     ValueError
         Before running, if DATA has a character with no Flexowriter code,
-        or if there are no PROGRAMS and no ENTRY.
+        or if there is no ENTRY and no `default_entry`.
     """
-    if entry is None and not programs:
-        msg = "no programs to run"
-        raise ValueError(msg)
-    frames = run_tape(entry or programs[-1].name) + flex_frames(data)
-    frames += data_frames
+    tape = run_tape(entry if entry is not None else default_entry(programs))
+    text = flex_frames(data)
+    frames = tape + text + list(data_frames)
     s = GenieSpirel1964()
     install(s)
     m = s.machine
@@ -101,6 +152,15 @@ def run_1964(
     m.reader.mount(frames)
     m.start(SPIREL_ENTRY)
     halt = m.run(steps)
+    start = max(len(tape), s.run_tape_stop)
+    unread = not _BLANK.issuperset(
+        m.reader.frames[start : len(tape) + len(text)]
+    )
     return RunResult(
-        halt, m.halt_detail, list(m.printer.lines), list(m.punch.frames), s
+        halt,
+        m.halt_detail,
+        list(m.printer.lines),
+        list(m.punch.frames),
+        s,
+        unread,
     )

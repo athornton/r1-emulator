@@ -109,10 +109,13 @@ P     +1.875000000000e+00
 The options are:
 
 - `--run` runs the compiled programs and prints the printer lines on standard output.
-- `--entry NAME` chooses the program to run; by default it is the last program of the last file.
+- `--entry NAME` chooses the program to run.
+  By default it is the last program, in the order the files are given, that takes at most one parameter, since the run tape gives its program one dummy parameter (1964 p.57); choosing by parameters is our choice.
+  So `RUNPO(DUMMY)` runs whichever order the POLY files are given in, and a file whose only program is `POLY(P,Q)` is refused: `no program takes one parameter, as a run tape's program does (1964 p.57) (POLY): name one with --entry`.
   NAME is the program's AP1 spelling (`P.X`), as the run tape carries it, or its source spelling (`Px`), which is converted as `asm.ap2_name` does (our choice; the two cannot be confused, since a source name has no `.`).
   A name that is no compiled program's is refused before the run: `--entry arith: no program named arith (POLY, RUNPO)`.
 - `--data PATH` gives the text for DATA (see below).
+  A run that ends normally with some of that text unread (blank space aside) fails, with `PATH: the run ended before reading all of the data`: the wrong entry program, or one that reads fewer values than the data holds, would otherwise end quietly.
 - `--steps N` limits the number of orders obeyed (5,000,000 by default).
 
 The compiler's comments, such as those on stores between unlike types (1964 p.83), go to standard error.

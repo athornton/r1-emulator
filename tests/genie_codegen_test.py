@@ -104,7 +104,7 @@ def test_objfile_round_trip() -> None:
             define=("FUNCTIONS G,H",),
         )
     )
-    plain = [dataclasses.replace(p, ap1="") for p in cs.programs]
+    plain = [dataclasses.replace(p, ap1="", params=None) for p in cs.programs]
     assert loads(dumps(cs.programs)) == plain
     extra = [
         CompiledProgram("P", (1, 2, 3), 2, (), fixed=0o247),

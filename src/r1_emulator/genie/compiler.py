@@ -37,7 +37,11 @@ class CompiledSet:
 
 
 def _compiled(
-    name: str, ap1: str, ref_labels: tuple[str, ...], fixed: int | None
+    name: str,
+    ap1: str,
+    ref_labels: tuple[str, ...],
+    fixed: int | None,
+    params: int,
 ) -> CompiledProgram:
     """Assemble one program's AP1; find its END and reference words."""
     prog = assemble(ap1)
@@ -48,7 +52,9 @@ def _compiled(
         if ref_labels
         else ()
     )
-    return CompiledProgram(name, tuple(prog.block()), end, blocks, fixed, ap1)
+    return CompiledProgram(
+        name, tuple(prog.block()), end, blocks, fixed, ap1, params
+    )
 
 
 def compile_source(text: str, dialect: Dialect) -> CompiledSet:
@@ -73,7 +79,9 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
         gen = generate_program(info, dialect, fast_callees=fast)
         own = info.symbols.get(info.name)
         fixed = own.fixed if own is not None else None
-        out.programs.append(_compiled(info.name, gen.ap1, gen.refs, fixed))
+        out.programs.append(
+            _compiled(info.name, gen.ap1, gen.refs, fixed, len(info.params))
+        )
         out.ap1 += gen.ap1
         out.comments += info.comments
     return out
