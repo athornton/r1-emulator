@@ -16,6 +16,7 @@ from r1_emulator.genie import GenieError, codegen
 from r1_emulator.genie.codegen67 import Generator1967
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.objfile import dumps, loads
+from r1_emulator.genie.runtime67 import install67
 from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
 
@@ -402,8 +403,18 @@ def test_not_implemented_yet() -> None:
 
 
 def test_vector_arithmetic_is_not_implemented_yet() -> None:
-    src = wrap("F(V,W).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
-    with pytest.raises(GenieError, match="not implemented yet"):
+    # Two computed non-scalar operands would need a non-scalar temporary
+    # on the B6-list (1967 p.29), which is not generated yet.
+    src = wrap(
+        "F(V,W).=SEQ",
+        "    W = (V + V) - (V + V)",
+        "END",
+        define=("VECTORS V,W",),
+    )
+    with pytest.raises(
+        GenieError,
+        match="not implemented yet: a vector or matrix formula of two",
+    ):
         compile67(src)
 
 
@@ -667,25 +678,31 @@ def test_rseq_templates() -> None:
     assert _contains(text, end)
 
 
-@pytest.mark.xfail(strict=True, reason="VSPACE stand-in: Task 8")
 def test_erase_frees() -> None:
     # 1967 p.35, p.95: CLA A,U->B1 / Z TSR @*135,U->B2 / SPF @*END+1.
+    # VSPAC is the library's (LIB67 p.156), entered by install67; STEX
+    # is activated as the run tape does (planner's call 21).
     src = wrap(
         "F(A,B).=SEQ",
         "    EXECUTE VSPACE(V,3)",
+        "    W = V",
         "    ERASE V",
         "END",
-        define=("VECTOR V",),
+        define=("VECTORS V,W",),
     )
     cs = compile67(src)
     s = Spirel1968()
+    install67(s)
     _load68(s, cs)
     cells = s.take(2)
+    s.activate_stex()
     halt = s.execute("F", [cells, cells + 1])
     assert halt is Halt.HTR, s.machine.halt_detail
-    v = s.lookup("V")
+    v, w = s.lookup("V"), s.lookup("W")
     assert v is not None
+    assert w is not None
     assert s.machine.mem[v] == 0
+    assert s.block(w)[1] == 3  # V was made, then copied to W
 
 
 def test_predicates_and_executes_run() -> None:

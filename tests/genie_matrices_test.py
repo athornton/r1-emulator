@@ -1,0 +1,392 @@
+"""Tests for the 1967 vector and matrix stand-ins and their code."""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from typing import TYPE_CHECKING
+
+from r1_emulator.cpu import Halt
+from r1_emulator.genie.compiler import CompiledSet
+from r1_emulator.genie.library import Shape
+from r1_emulator.genie.run import RunResult, run_1967
+from r1_emulator.genie.runtime import STAR, rows
+from r1_emulator.genie.runtime67 import STAND_INS_67, format_print_1967
+from r1_emulator.spirel import Spirel1968
+from r1_emulator.word import float_word, int_to_word
+
+from .support.genie import assert_printout, compile67
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+_STORAG = 0o100  # STEX's count of inactive words, bits 1-15 (SP68 p.73)
+
+
+def wrap(*lines: str, define: tuple[str, ...] = ()) -> str:
+    """Return a 1967 definition set holding LINES."""
+    head = ["    DEFINE", *(f"    {d}" for d in define)]
+    return "\n".join([*head, *lines, "    DEFINE", "LEAVE", ""])
+
+
+def run(
+    *body: str,
+    data: str = "",
+    define: tuple[str, ...] = (),
+    data_frames: tuple[int, ...] = (),
+) -> tuple[CompiledSet, RunResult[Spirel1968]]:
+    """Compile program TP(Z) with BODY and run it from the run tape."""
+    cs = compile67(wrap("TP(Z).=SEQ", *body, "END", define=define))
+    return cs, run_1967(cs.programs, data=data, data_frames=data_frames)
+
+
+def ok(result: RunResult[Spirel1968]) -> None:
+    assert result.halt is Halt.HTR, result.detail
+    assert result.detail == ""
+
+
+def vdata(values: list[float]) -> str:
+    """Return a vector's DATA text: its length, then its elements (1967
+    p.38).
+    """
+    return "".join(f"{x!r}\n" for x in [len(values), *values])
+
+
+def mdata(values: Sequence[Sequence[float]]) -> str:
+    """Return a matrix's DATA text: its rows and columns, then its rows
+    (1967 p.38).  An int is written as an integer.
+    """
+    head = f"{len(values)}\n{len(values[0])}\n"
+    return head + "".join(f"{x!r}\n" for row in values for x in row)
+
+
+def vector(values: list[Fraction] | list[float]) -> list[list[int]]:
+    return [[float_word(float(x)) for x in values]]
+
+
+def matrix(
+    values: list[list[Fraction]] | list[list[float]],
+) -> list[list[int]]:
+    return [[float_word(float(x)) for x in row] for row in values]
+
+
+def value(result: RunResult[Spirel1968], name: str) -> list[list[int]] | None:
+    """Return the words of the external non-scalar NAME after a run."""
+    s = result.spirel
+    vt = s.lookup(name)
+    assert vt is not None, name
+    return rows(s, vt)
+
+
+def free_words(result: RunResult[Spirel1968]) -> int:
+    """Return the number of inactive words in the STEX domain."""
+    return result.spirel.machine.mem[_STORAG] >> 39 & 0o77777
+
+
+def test_vector_arithmetic() -> None:
+    a, b = [1.0, 2.0, 3.0], [0.5, 0.25, 2.0]
+    _, result = run(
+        "    DATA A,B",
+        "    C = A + B",
+        "    D = A - B",
+        "    S = A*B",
+        "    E = 2.0 A",
+        "    F = A/4.0",
+        "    PRINT C,D,S,E,F",
+        define=("VECTORS A,B,C,D,E,F",),
+        data=vdata(a) + vdata(b),
+    )
+    ok(result)
+    v = Shape.VECTOR
+    want = format_print_1967(
+        [
+            ("C", v, vector([x + y for x, y in zip(a, b, strict=True)])),
+            ("D", v, vector([x - y for x, y in zip(a, b, strict=True)])),
+            (
+                "S",
+                Shape.SCALAR,
+                [[float_word(sum(x * y for x, y in zip(a, b, strict=True)))]],
+            ),
+            ("E", v, vector([2.0 * x for x in a])),
+            ("F", v, vector([x / 4.0 for x in a])),
+        ]
+    )
+    assert_printout(result.printer, ["DATA A", "DATA B", *want])
+
+
+def _product(
+    x: list[list[Fraction]], y: list[list[Fraction]]
+) -> list[list[Fraction]]:
+    return [
+        [
+            sum((r[t] * y[t][j] for t in range(len(y))), Fraction(0))
+            for j in range(len(y[0]))
+        ]
+        for r in x
+    ]
+
+
+def test_matrix_products() -> None:
+    m = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+    n = [[0.5, 1.0], [2.0, -1.0], [0.0, 3.0]]
+    v = [1.0, 0.5, -2.0]
+    _, result = run(
+        "    INTEGERS H,K,L",
+        "    DATA M,N,V",
+        "    P = M*N",
+        "    W = M*V",
+        "    X = V*N",
+        "    T = TRAN(M)",
+        "    H = ROW(M), K = COL(M), L = LENGTH(V)",
+        "    PRINT P,W,X,T,H,K,L",
+        define=("MATRICES M,N,P,T", "VECTORS V,W,X"),
+        data=mdata(m) + mdata(n) + vdata(v),
+    )
+    ok(result)
+    fm = [[Fraction(x) for x in r] for r in m]
+    fn = [[Fraction(x) for x in r] for r in n]
+    fv = [Fraction(x) for x in v]
+    column = [[x] for x in fv]  # M*V takes V as a column (LIB67 p.116)
+    want = format_print_1967(
+        [
+            ("P", Shape.MATRIX, matrix(_product(fm, fn))),
+            ("W", Shape.VECTOR, vector([r[0] for r in _product(fm, column)])),
+            ("X", Shape.VECTOR, matrix(_product([fv], fn))),
+            (
+                "T",
+                Shape.MATRIX,
+                matrix([list(c) for c in zip(*fm, strict=True)]),
+            ),
+            ("H", Shape.SCALAR, [[int_to_word(2)]]),
+            ("K", Shape.SCALAR, [[int_to_word(3)]]),
+            ("L", Shape.SCALAR, [[int_to_word(3)]]),
+        ]
+    )
+    assert_printout(result.printer, ["DATA M", "DATA N", "DATA V", *want])
+
+
+def test_integer_matrix_is_floated() -> None:
+    # p.97: an integer non-scalar is floated by MFLT before it is mixed.
+    im = [[1, 2], [3, 4]]
+    m2 = [[0.5, 0.25], [-1.0, 2.0]]
+    cs, result = run(
+        "    DATA KM,M2",
+        "    Q = KM + M2",
+        "    PRINT Q",
+        define=("INTEGER MATRIX KM", "MATRICES M2,Q"),
+        data=mdata(im) + mdata(m2),
+    )
+    ok(result)
+    assert "MFLT" in cs.programs[0].ap1
+    want = format_print_1967(
+        [
+            (
+                "Q",
+                Shape.MATRIX,
+                matrix(
+                    [
+                        [x + y for x, y in zip(a, b, strict=True)]
+                        for a, b in zip(im, m2, strict=True)
+                    ]
+                ),
+            )
+        ]
+    )
+    assert_printout(result.printer, ["DATA KM", "DATA M2", *want])
+    q = value(result, "Q")
+    assert q is not None
+    assert all(w >> 48 != 0 for r in q for w in r)  # floating point
+
+
+def test_operands_survive() -> None:
+    # LIB67 p.103-124: an operand which is not U* is not destroyed, and
+    # a new U* frees the old (planner's call 10).  The program is run
+    # with N = 0 and N = 2: its storage is the same, so a word not freed
+    # would show in STEX's count of inactive words.
+    a, b = [1.0, 2.0, 3.0], [0.5, 0.25, 2.0]
+    body = (
+        "    INTEGER N",
+        "    DATA A,B,N",
+        "    FOR J = 1, 1, N",
+        "    C = A + B",
+        "    C = (A + B) - A",
+        "    ERASE C",
+        "    REPEAT",
+    )
+    define = ("VECTORS A,B,C",)
+    _, before = run(*body, define=define, data=vdata(a) + vdata(b) + "0\n")
+    ok(before)
+    _, result = run(*body, define=define, data=vdata(a) + vdata(b) + "2\n")
+    ok(result)
+    assert value(result, "A") == vector(a)
+    assert value(result, "B") == vector(b)
+    assert value(result, "C") is None
+    assert result.spirel.machine.mem[result.spirel.accumulator] == 0
+    assert free_words(result) == free_words(before)
+
+
+def test_madd_dimensions_differ() -> None:
+    # LIB67 p.103: the subset of the larger, and an error message.
+    _, result = run(
+        "    DATA A,B",
+        "    C = A + B",
+        "    PRINT C",
+        define=("VECTORS A,B,C",),
+        data=vdata([1.0, 2.0, 3.0]) + vdata([0.5, 0.25]),
+    )
+    ok(result)
+    want = format_print_1967([("C", Shape.VECTOR, vector([1.5, 2.25]))])
+    assert_printout(
+        result.printer, ["DATA A", "DATA B", "ERROR IN MADD DIMENSIONS", *want]
+    )
+
+
+def test_array_elements() -> None:
+    # Planner's call 47: VSPACE of an ARRAY makes null elements; an
+    # element is stored as a non-scalar and read at two levels (p.26).
+    # ERASE frees the elements' blocks with the ARRAY's (its a-bit):
+    # run with N = 0 and N = 1, STEX's count of inactive words is the
+    # same.
+    v = [1.0, 2.0, 3.0]
+    body = (
+        "    INTEGER N",
+        "    DATA V,N",
+        "    FOR J = 1, 1, N",
+        "    EXECUTE VSPACE(Q,2)",
+        "    Q_1 = V",
+        "    Q_2 = 2.0 V",
+        "    A = (Q_2)_3",
+        "    PRINT A",
+        "    ERASE Q",
+        "    REPEAT",
+    )
+    define = ("ARRAY Q", "VECTOR V")
+    _, before = run(*body, define=define, data=vdata(v) + "0\n")
+    ok(before)
+    _, result = run(*body, define=define, data=vdata(v) + "1\n")
+    ok(result)
+    want = format_print_1967([("A", Shape.SCALAR, [[float_word(2.0 * v[2])]])])
+    assert_printout(result.printer, ["DATA V", "DATA N", *want])
+    assert value(result, "Q") is None
+    assert free_words(result) == free_words(before)
+
+
+def test_array_element_stores() -> None:
+    v = [1.0, 2.0, 3.0]
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE VSPACE(Q,2)",
+        "    Q_1 = V",
+        "    Q_2 = 2.0 V",
+        "    W = Q_2 - V",
+        "    PRINT W",
+        define=("ARRAY Q", "VECTORS V,W"),
+        data=vdata(v),
+    )
+    ok(result)
+    s = result.spirel
+    mem = s.machine.mem
+    q = s.lookup("Q")
+    assert q is not None
+    assert mem[q] & 1 << 26  # the a-bit: its elements are codewords
+    first, n = s.block(q)
+    assert n == 2
+    assert rows(s, first) == vector(v)
+    assert rows(s, first + 1) == vector([2.0 * x for x in v])
+    want = format_print_1967([("W", Shape.VECTOR, vector(v))])
+    assert_printout(result.printer, ["DATA V", *want])
+
+
+def test_print_and_data_of_matrices() -> None:
+    first = [[1.0, 2.0], [3.0, 4.0]]
+    second = [[5.0], [6.0], [7.0]]
+    _, result = run(
+        "    DATA M",
+        "    PRINT M",
+        "    DATA M",
+        "    PRINT M",
+        define=("MATRIX M",),
+        data=mdata(first) + mdata(second),
+    )
+    ok(result)
+    want = [
+        "DATA M",
+        "M",
+        "  1,1 +1.000000000000e+00 +2.000000000000e+00",
+        "  2,1 +3.000000000000e+00 +4.000000000000e+00",
+        "DATA M",
+        "M",
+        "  1,1 +5.000000000000e+00",
+        "  2,1 +6.000000000000e+00",
+        "  3,1 +7.000000000000e+00",
+    ]
+    assert result.printer == want
+    assert value(result, "M") == matrix(second)
+    m = result.spirel.lookup("M")
+    assert m is not None
+    assert result.spirel.machine.mem[m] & STAR
+
+
+def test_punch_read_vector_round_trip() -> None:
+    v = [1.5, -2.0, 0.125]
+    define = ("VECTOR V", "MATRIX M")
+    mat = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+    _, punched = run(
+        "    DATA V,M",
+        "    PUNCH V,M",
+        define=define,
+        data=vdata(v) + mdata(mat),
+    )
+    ok(punched)
+    _, result = run(
+        "    READ V,M",
+        "    PRINT V,M",
+        define=define,
+        data_frames=tuple(punched.punch),
+    )
+    ok(result)
+    assert value(result, "V") == vector(v)
+    assert value(result, "M") == matrix(mat)
+    want = format_print_1967(
+        [("V", Shape.VECTOR, vector(v)), ("M", Shape.MATRIX, matrix(mat))]
+    )
+    assert result.printer == want
+
+
+def test_dpunch_then_data_of_a_vector() -> None:
+    # Planner's call 51: DPUNCH punches what DATA reads back.
+    v = [1.5, -2.0]
+    define = ("VECTOR V", "INTEGER MATRIX K")
+    _, punched = run(
+        "    DATA V,K",
+        "    DPUNCH V,K",
+        define=define,
+        data=vdata(v) + "1\n2\n7\n-8\n",
+    )
+    ok(punched)
+    _, result = run(
+        "    DATA V,K",
+        define=define,
+        data_frames=tuple(punched.punch),
+    )
+    ok(result)
+    assert value(result, "V") == vector(v)
+    assert value(result, "K") == [[int_to_word(7), int_to_word(-8)]]
+
+
+def test_stand_ins_are_listed() -> None:
+    # Ruling F3: the names this task registers, LIB67's.
+    assert {
+        "VSPAC",
+        "MSPAC",
+        "MCOPY",
+        "MFLT",
+        "LENGT",
+        "ROW",
+        "COL",
+        "MADD",
+        "MSUB",
+        "SMMPY",
+        "SMDIV",
+        "MMPY",
+        "TRAN",
+    } <= set(STAND_INS_67)

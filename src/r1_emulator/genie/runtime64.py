@@ -52,13 +52,15 @@ from .runtime import (
     STAR,
     Operand,
     StandIn,
+    accumulator_or,
     call_stex,
-    cells,
     control,
     create,
+    data_array,
     decode_parameter,
     dimensions,
     fail,
+    fill,
     float_result,
     format_lines,
     format_number,
@@ -303,45 +305,17 @@ def _data_array(
     *,
     matrix: bool,
 ) -> None:
-    """Read a vector, ``n, e1..en``, or a MATRIX, ``m, n`` and then the
-    rows (1964 p.31-32), made anew through STEX; then THEN.
+    """Read a vector or a MATRIX by `runtime.data_array` (1964 p.31-32).
 
     The parameter word has no room for a shape (planner's call 8), so the
     compiler says which: ``(B1) = 5`` is DATA of matrices (our choice).
     """
-    at = operand.address
-    who = f"DATA {operand.name}"
-    dims = []
-    for _ in range(2 if matrix else 1):
-        word = _read_decimal(s, m)
-        if isinstance(word, str):
-            fail(m, word)
-            return
-        n = mant_to_int(word)
-        if word >> 48 != 0 or n <= 0:
-            fail(m, f"{who}: the length {number(word)} is not positive")
-            return
-        dims.append(n)
-
-    def filled(m: Machine) -> None:
-        for row in cells(s, at):
-            for cell in row:
-                value = _read_decimal(s, m)
-                if isinstance(value, str):
-                    fail(m, value)
-                    return
-                m.mem[cell] = value
-        then(m)
-
-    create(s, m, at, (dims[0], dims[1] if len(dims) == 2 else None), filled)
+    data_array(
+        s, m, operand, then, matrix=matrix, read=lambda: _read_decimal(s, m)
+    )
 
 
 # ---------------------------------------------------------- non-scalars
-
-
-def _operand(m: Machine, register: int) -> int:
-    """Return the codeword address in B1 or B2; null means U* (p.82)."""
-    return m.b[register] or GENIE_ACCUMULATOR
 
 
 def _length(s: GenieSpirel, m: Machine) -> None:
@@ -408,18 +382,11 @@ def _mspace(s: GenieSpirel, m: Machine) -> None:
         create(s, m, at, (n_rows, cols), lambda m: None)
 
 
-def _fill(s: GenieSpirel, at: int, values: list[list[int]]) -> None:
-    mem = s.machine.mem
-    for row, words in zip(cells(s, at), values, strict=True):
-        for cell, word in zip(row, words, strict=True):
-            mem[cell] = word
-
-
 def _copy(s: GenieSpirel, m: Machine) -> None:
     """*220: copy the non-scalar at (B2) to (B1); a null B1 is set to 240
     first (1964 p.55).
     """
-    dest = m.b[1] = _operand(m, 1)
+    dest = m.b[1] = accumulator_or(s, m, 1)
     src = m.b[2]
     if dest == src:
         return_via_pf(m)
@@ -429,7 +396,7 @@ def _copy(s: GenieSpirel, m: Machine) -> None:
         return
 
     def copied(m: Machine) -> None:
-        _fill(s, dest, rows(s, src) or [])
+        fill(s, dest, rows(s, src) or [])
 
     create(s, m, dest, dimensions(s, src), copied)
 
@@ -440,7 +407,7 @@ def _scale(s: GenieSpirel, m: Machine) -> None:
     consumed (planner's call 10).
     """
     x = number(m.a[1])
-    src = _operand(m, 1)
+    src = accumulator_or(s, m, 1)
     if m.mem[src] == 0:
         fail(m, "*226: a null vector or matrix")
         return
@@ -453,7 +420,7 @@ def _scale(s: GenieSpirel, m: Machine) -> None:
                 fail(m, "*226: the result is too large")
                 return
             out.append([float_word(p) for p in products])
-        _fill(s, GENIE_ACCUMULATOR, out)
+        fill(s, GENIE_ACCUMULATOR, out)
 
     if src == GENIE_ACCUMULATOR:
         scaled(m)
@@ -468,7 +435,7 @@ def _multiply(s: GenieSpirel, m: Machine) -> None:
     T7 (1964 p.55).  An operand in U* is freed (planner's call 10).
     Matrix products are milestone 2.
     """
-    ats = (_operand(m, 1), _operand(m, 2))
+    ats = (accumulator_or(s, m, 1), accumulator_or(s, m, 2))
     vectors = []
     for at in ats:
         if m.mem[at] == 0:

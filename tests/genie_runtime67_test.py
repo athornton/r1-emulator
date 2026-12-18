@@ -387,14 +387,17 @@ def test_accept_and_display_halt() -> None:
 
 
 def test_nonscalar_io_is_not_yet() -> None:
-    _, result = run("    PRINT V", define=("VECTOR V",))
+    # INPUT and OUTPUT take scalars in this milestone (planner's call 48).
+    _, result = run("    INPUT V", define=("VECTOR V",))
     assert result.halt is Halt.HANG
     assert (
         result.detail
-        == "GENIE: not implemented yet: PRINT of a vector or matrix"
+        == "GENIE: not implemented yet: INPUT of a vector or matrix"
     )
-    _, result = run("    DATA M", define=("MATRIX M",), data="1\n")
-    assert result.detail == "GENIE: not implemented yet: DATA of a matrix"
+    _, result = run(
+        "    DATA M", "    OUTPUT M", define=("MATRIX M",), data="1\n1\n2\n"
+    )
+    assert result.detail == "GENIE: not implemented yet: OUTPUT of a matrix"
 
 
 def test_stand_ins_are_listed() -> None:
@@ -404,6 +407,8 @@ def test_stand_ins_are_listed() -> None:
         *("ATANH", "GAMMA", "LGAMM"),
         *("FIX", "FLOAT", "EVEN", "ODD", "FXEXP", "FLEXP", "CONTR"),
         "←INOU",
+        *("VSPAC", "MSPAC", "MCOPY", "MFLT", "LENGT", "ROW", "COL"),
+        *("MADD", "MSUB", "SMMPY", "SMDIV", "MMPY", "TRAN"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

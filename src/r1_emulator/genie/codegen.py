@@ -471,9 +471,9 @@ class Generator(Emitter):
                 self.call(Call(n, ()))
             case Sub():
                 self.load(self.element(e, store=False), top=False)
-            case (
-                Num() | Address() | Not() | Rel() | ArrayRef()
-            ):  # pragma: no cover
+            case ArrayRef():
+                self.load(self.array_element(e), top=False)
+            case Num() | Address() | Not() | Rel():  # pragma: no cover
                 self.not_yet(type(e).__name__)
 
     def floated(self, e: Expr) -> None:
@@ -580,9 +580,13 @@ class Generator(Emitter):
         is loaded with 21740 in a formula and with CLA for a store
         (SUBR words 55 and 76).
         """
-        base = self.symbol(sub.base)
-        text = self.element_base(base)
-        n = len(sub.indices)
+        text = self.element_base(self.symbol(sub.base))
+        self.indices(sub.indices, store=store)
+        return text
+
+    def indices(self, indices: Sequence[Expr], *, store: bool) -> None:
+        """Load INDICES into B1 ... Bn, as `element` describes."""
+        n = len(indices)
         for k in range(1, n + 1):
             if f"B{k}" in self.reserved:
                 self.not_yet(f"a subscript in B{k}, the fast parameter")
@@ -590,12 +594,12 @@ class Generator(Emitter):
             self.operand(ix, Type.INTEGER)
             if isinstance(ix, Name | Num)
             else None
-            for ix in sub.indices
+            for ix in indices
         ]
         computed = [k for k, s in enumerate(simple) if s is None]
         last = computed[-1] if computed else None
         for k in computed:
-            self.gen(rearrange_in(self.info, sub.indices[k]), Type.INTEGER)
+            self.gen(rearrange_in(self.info, indices[k]), Type.INTEGER)
             if k == last:
                 self.to_register(f"B{k + 1}")
             else:
@@ -609,7 +613,12 @@ class Generator(Emitter):
                 self.emit("CLA", "U", f"U->{reg}")
             else:
                 self.emit("CLA" if store else "CLA+40", index, f"U->{reg}")
-        return text
+
+    def array_element(self, e: ArrayRef) -> str:
+        """Load an ARRAY element's element; return its operand (1967
+        p.26 rule 12).  1964 GENIE has no ARRAY.
+        """
+        return self.not_yet(f"({e.inner.base}_..)_..")
 
     def element_base(self, sym: Symbol) -> str:
         """Return the indirect address of a non-scalar's codeword (p.81)."""
@@ -693,6 +702,12 @@ class Generator(Emitter):
         moves to the target, and the block's back-reference is updated.
         """
         self.to_b(target, "B1")
+        self.store_accumulator_at_b1()
+
+    def store_accumulator_at_b1(self) -> None:
+        """Store U* at the codeword whose address is in B1: the template
+        of p.83 after its ``CLA A,U->B1``.
+        """
         self.tsr(self.routine("stex"), "U->B2", setu="Z")
         self.emit("LDR->", f"{self.accumulator:o}", "R->B2", setu="Z")
         self.emit("STO", "@B1", setu="R")

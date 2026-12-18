@@ -1,7 +1,7 @@
 """Python stand-ins for the 1967 GENIE library, registered by name.
 
 The 1967 library routines are documented in the library manual (LIB67)
-but no listing of them survives.  The ones scalar programs need are
+but no listing of them survives.  The ones the 1967 examples need are
 written here in Python from what LIB67 and the GENIE manual say of
 them, and registered in `STAND_INS_67` by their Symbol Table name (AP1
 spelling).  `install67` enters each in a `Spirel1968`'s ST and VT, as
@@ -42,21 +42,44 @@ from ..devices import flex_frames
 from ..word import float_value, float_word, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .library import Shape
+from .matrices import (
+    col,
+    length,
+    madd,
+    mcopy,
+    mflt,
+    mmpy,
+    mspace,
+    msub,
+    read_array,
+    smdiv,
+    smmpy,
+    tran,
+    vspace,
+)
 from .runtime import (
     INTEGER_RANGE,
     NAME_BITS,
     SL14,
     STAR,
     Operand,
+    array_control,
+    array_dimensions,
     control,
+    create,
+    data_array,
     decode_parameter,
+    dimensions,
     fail,
+    fill,
     format_lines,
     format_number,
     number,
     punch_scalar,
+    punch_words,
     read_decimal,
     read_scalar,
+    read_words,
     result,
 )
 
@@ -430,7 +453,14 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     (B1) is 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6
     OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14 DATA of matrices (our extension);
     the parameter words follow the TRA (P2), and it returns after the
-    null word.  Scalars only in this milestone.
+    null word.  INPUT and OUTPUT take scalars only in this milestone.
+
+    DATA, READ, PUNCH and DPUNCH of a vector or matrix (1967 p.38-41):
+    DATA reads ``n`` and the elements, or ``m, n`` and the rows, and READ
+    a block PUNCH wrote (SP68's tagged form, control word ``02yz`` or
+    ``04yz`` with y = 4, SP68 p.20-21), each making it anew through STEX;
+    DPUNCH punches what DATA reads (planner's call 51).  PUNCH or DPUNCH
+    of a null vector or matrix stops the run (the manual is silent).
     """
     op = m.b[1]
     if op == _DISPLAY:
@@ -446,16 +476,27 @@ def _inou(s: Spirel1968, m: Machine) -> None:
 
 
 def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
-    """Do operation OP on the parameter words from AT on, then return."""
+    """Do operation OP on the parameter words from AT on, then return.
+
+    DATA and READ of a vector or matrix make it anew through STEX, and go
+    on with the next word when STEX has returned.
+    """
     printed: list[tuple[str, Shape, Sequence[Sequence[int]] | None]] = []
     while (word := m.mem[at]) != 0:
         operand = decode_parameter(m, at)
         at += 1
-        if operand.kind == "array":
-            what = _array_kind(m, operand, op)
-            fail(m, f"not implemented yet: {_VERBS[op]} of {what}")
-            return
         name_bits = word & NAME_BITS
+        if operand.kind == "array":
+            if op == _PRINT:
+                printed.append(_print_item(s, operand))
+                continue
+            then = functools.partial(_resume_inou, s, op=op, at=at)
+            error = _array(s, m, op, operand, name_bits, then=then)
+            if error is None:
+                continue
+            if error:
+                fail(m, error)
+            return
         if op in (_INPUT, _OUTPUT):
             _call_user_program(s, m, op, at, name_bits | operand.address)
             return
@@ -469,6 +510,103 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
             )
     m.printer.lines.extend(format_print_1967(printed))
     m.b[0] = at + 1
+
+
+def _resume_inou(s: Spirel1968, m: Machine, *, op: int, at: int) -> None:
+    _inou_from(s, m, op, at)
+
+
+def _print_item(
+    s: Spirel1968, operand: Operand
+) -> tuple[str, Shape, Sequence[Sequence[int]] | None]:
+    """Return PRINT's item for a vector or matrix (planner's call 31).
+
+    Its codeword's ``*`` bit tells a matrix; a null one prints its name.
+    """
+    words = read_array(s, operand.address)
+    matrix = s.machine.mem[operand.address] & STAR
+    return operand.name, Shape.MATRIX if matrix else Shape.VECTOR, words
+
+
+def _array(
+    s: Spirel1968,
+    m: Machine,
+    op: int,
+    operand: Operand,
+    name_bits: int,
+    *,
+    then: Callable[[Machine], None],
+) -> str | None:
+    """Do DPUNCH, PUNCH, DATA or READ of one vector or matrix.
+
+    Return None when done, an error message, or "" when STEX was called
+    and THEN goes on.
+    """
+    verb = _VERBS[op]
+    if op in (_INPUT, _OUTPUT):
+        what = _array_kind(m, operand, op)
+        return f"not implemented yet: {verb} of {what}"
+    if op in (_DATA, _DATA_MATRICES):
+        if not m.light_on(SL, SL14):
+            m.printer.lines.append(f"DATA {operand.name}")
+        data_array(
+            s,
+            m,
+            operand,
+            then,
+            matrix=op == _DATA_MATRICES,
+            read=lambda: _read_data(s, m),
+        )
+        return ""
+    if op == _READ:
+        return _read_array(s, m, operand, name_bits, then)
+    words = read_array(s, operand.address)
+    if words is None:
+        return f"{verb} {operand.name}: a null vector or matrix"
+    dims = dimensions(s, operand.address)
+    if op == _PUNCH:
+        flat = [w for row in words for w in row]
+        punch_words(m, array_control(dims), name_bits, flat)
+    else:
+        lengths = [n for n in dims if n is not None]
+        for w in [*map(int_to_word, lengths), *(w for r in words for w in r)]:
+            _dpunch(m, w)
+    return None
+
+
+def _read_array(
+    s: Spirel1968,
+    m: Machine,
+    operand: Operand,
+    name_bits: int,
+    then: Callable[[Machine], None],
+) -> str:
+    """READ a vector or matrix as PUNCH writes it, made anew through
+    STEX (1967 p.39-40; SP68 p.20-21); then THEN.
+    """
+    got = read_words(m, operand.name, name_bits)
+    if isinstance(got, str):
+        return got
+    control, words = got
+    dims = array_dimensions(control)
+    if dims is None:
+        return f"READ {operand.name}: the tape holds a scalar"
+    cols = dims[1] or len(words)
+    values = [words[k : k + cols] for k in range(0, len(words), cols)]
+
+    def made(m: Machine) -> None:
+        fill(s, operand.address, values)
+        then(m)
+
+    create(s, m, operand.address, dims, made)
+    return ""
+
+
+def _read_data(s: Spirel1968, m: Machine) -> int | str:
+    """Read one DATA number as 1967 GENIE does (1967 p.38)."""
+    return read_decimal(
+        s, m, integer_limit=_INTEGER_LIMIT, exponents=_EXPONENTS
+    )
 
 
 def _array_kind(m: Machine, operand: Operand, op: int) -> str:
@@ -498,9 +636,7 @@ def _scalar(
             m.printer.lines.append(f"DATA {operand.name}")
         if op == _DATA_MATRICES:
             return f"DATA {operand.name}: a scalar in a list of matrices"
-        value = read_decimal(
-            s, m, integer_limit=_INTEGER_LIMIT, exponents=_EXPONENTS
-        )
+        value = _read_data(s, m)
         if isinstance(value, str):
             return value
         m.mem[operand.address] = value
@@ -623,6 +759,46 @@ def _registry() -> dict[str, NamedStandIn]:
             "LIB67 p.61; 1964 p.80",
             "B6-list N, WXYZ, R, NAME; hexad print 4010 only",
         ),
+        NamedStandIn(
+            "VSPAC",
+            vspace,
+            "LIB67 p.156; planner's call 47",
+            "B6-list A, N (dropped); A of N zeros",
+        ),
+        NamedStandIn(
+            "MSPAC",
+            mspace,
+            "LIB67 p.123; planner's call 47",
+            "B6-list A, R, C (dropped); A of R x C zeros",
+        ),
+        NamedStandIn(
+            "MCOPY",
+            mcopy,
+            "LIB67 p.108; 1967 p.95",
+            "B1 copy (null: U*), B2 original",
+        ),
+        NamedStandIn("MFLT", mflt, "LIB67 p.110", "B1 (null: U*) -> U*"),
+        NamedStandIn(
+            "LENGT",
+            length("LENGT"),
+            "LIB67 p.99; 1967 p.61",
+            "T7 -> U, T7 (integer); rows of a matrix, for ROW",
+        ),
+        NamedStandIn(
+            "ROW", length("ROW"), "LIB67 p.137", "T7 -> U, T7 (integer)"
+        ),
+        NamedStandIn("COL", col, "LIB67 p.59", "T7 -> U, T7 (integer)"),
+        NamedStandIn("MADD", madd, "LIB67 p.103", "B1 + B2 (null: U*) -> U*"),
+        NamedStandIn("MSUB", msub, "LIB67 p.124", "B1 - B2 (null: U*) -> U*"),
+        NamedStandIn("SMMPY", smmpy, "LIB67 p.147", "U x B1 (null: U*) -> U*"),
+        NamedStandIn("SMDIV", smdiv, "LIB67 p.146", "B1 (null: U*) / U -> U*"),
+        NamedStandIn(
+            "MMPY",
+            mmpy,
+            "LIB67 p.116",
+            "B1 x B2 (null: U*) -> U* (vectors: U, T7)",
+        ),
+        NamedStandIn("TRAN", tran, "LIB67 p.153", "T7 -> U*"),
         NamedStandIn(
             "←INOU",
             _inou,

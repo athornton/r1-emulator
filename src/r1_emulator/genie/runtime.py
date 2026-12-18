@@ -65,21 +65,28 @@ __all__ = [
     "Operand",
     "StandIn",
     "Tape",
+    "accumulator_or",
+    "array_control",
+    "array_dimensions",
     "call_stex",
     "cells",
     "control",
     "create",
+    "data_array",
     "decode_parameter",
     "dimensions",
     "fail",
+    "fill",
     "float_result",
     "format_lines",
     "format_number",
     "number",
     "print_lines",
     "punch_scalar",
+    "punch_words",
     "read_decimal",
     "read_scalar",
+    "read_words",
     "result",
     "return_via_pf",
     "rows",
@@ -93,6 +100,10 @@ SL14 = light(14)  # off: DATA monitors each item (1964 p.32; 1967 p.38)
 _HALF = (1 << 27) - 1
 _NO_TAG = 4  # the tag triad of a word with no tag (SP64 p.31)
 _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
+# Read forms (wxyz) of the control words PUNCH writes, mode y = 4
+# (SP68 p.20-21): a scalar's, a standard vector's, a standard matrix's.
+_SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM = 0o0040, 0o0240, 0o0440
+_READ_FORMS = (_SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM)
 
 
 @dataclass(frozen=True)
@@ -397,42 +408,130 @@ def _hexad_frames(value: int, count: int) -> list[int]:
     return [value >> 6 * (count - 1 - k) & 0o77 for k in range(count)]
 
 
-def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
-    """PUNCH one scalar in SPIREL's tagged hexad form (planner's call 14)."""
-    word = m.mem[operand.address]
-    frames = octal_word_frames(_PUNCH_CONTROL)
-    frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5)]
-    frames += [FLEX_CR, *_hexad_frames(word, 9), _NO_TAG]
-    frames += _hexad_frames(_checksum(word, _NO_TAG), 9)
+def punch_words(
+    m: Machine, control: int, name_bits: int, words: Sequence[int]
+) -> None:
+    """PUNCH a named block in SPIREL's tagged hexad form (y = 4).
+
+    A CR and CONTROL as 18 octal digits, a CR and the name as 5 hexads,
+    a CR and each word as 9 hexads and a tag triad (4, no tag), the words
+    adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
+    planner's call 14).
+    """
+    frames = octal_word_frames(control)
+    frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
+    total = 0
+    for word in words:
+        frames += [*_hexad_frames(word, 9), _NO_TAG]
+        total = oc_add(total, _checksum(word, _NO_TAG), 54)
+    frames += _hexad_frames(total, 9)
     for frame in frames:
         m.punch.punch(frame)
 
 
-def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
-    """READ one scalar as PUNCH writes it (1964 p.33); return an error."""
+def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
+    """PUNCH one scalar in SPIREL's tagged hexad form (planner's call 14)."""
+    punch_words(m, _PUNCH_CONTROL, name_bits, [m.mem[operand.address]])
+
+
+def read_words(
+    m: Machine, name: str, name_bits: int
+) -> tuple[int, list[int]] | str:
+    """READ a named block as `punch_words` writes it (1964 p.33).
+
+    Return the control word and the words, or an error.  The control
+    word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
+    ``nnnnn 0440 cccc``, with F null.
+    """
     tape = Tape(m)
+    control = _read_control(tape, name)
+    if isinstance(control, str):
+        return control
+    dims = array_dimensions(control)
+    count = (
+        1 if dims is None else dims[0] * (1 if dims[1] is None else dims[1])
+    )
+    if tape.frame() != FLEX_CR or tape.hexads(5) != name_bits >> 24:
+        return f"READ {name}: the tape holds another name"
+    if tape.frame() != FLEX_CR:
+        return f"READ {name}: no value"
+    words = []
+    total = 0
+    for _ in range(count):
+        word, tag = tape.hexads(9), tape.frame()
+        if word is None or tag is None:
+            return f"READ {name}: the tape ended"
+        if tag != _NO_TAG:
+            return f"READ {name}: tagged words not implemented"
+        words.append(word)
+        total = oc_add(total, _checksum(word, tag), 54)
+    checksum = tape.hexads(9)
+    if checksum is None:
+        return f"READ {name}: the tape ended"
+    if checksum != total:
+        return f"READ {name}: bad checksum"
+    return control, words
+
+
+def _read_control(tape: Tape, name: str) -> int | str:
+    """Read a control word PUNCH writes; return it, or an error."""
     if tape.frame(skip_case=True) != FLEX_CR:
-        return f"READ {operand.name}: no control word"
+        return f"READ {name}: no control word"
     control = 0
     for _ in range(18):
         digit = tape.frame()
         if digit is None or digit > 7:
-            return f"READ {operand.name}: bad control word"
+            return f"READ {name}: bad control word"
         control = control << 3 | digit
+    n = control >> 39 & SHORT_MASK
+    wxyz = control >> 27 & 0o7777
+    if (
+        control & SHORT_MASK
+        or wxyz not in _READ_FORMS
+        or not n
+        or (wxyz == _SCALAR_FORM and control != _PUNCH_CONTROL)
+        or (wxyz == _MATRIX_FORM and not control >> 15 & 0o7777)
+    ):
+        return f"READ {name}: control word {control:018o} not read"
+    return control
+
+
+def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
+    """READ one scalar as PUNCH writes it (1964 p.33); return an error."""
+    got = read_words(m, operand.name, name_bits)
+    if isinstance(got, str):
+        return got
+    control, words = got
     if control != _PUNCH_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
-    if tape.frame() != FLEX_CR or tape.hexads(5) != name_bits >> 24:
-        return f"READ {operand.name}: the tape holds another name"
-    if tape.frame() != FLEX_CR:
-        return f"READ {operand.name}: no value"
-    word, tag, checksum = tape.hexads(9), tape.frame(), tape.hexads(9)
-    if word is None or tag is None or checksum is None:
-        return f"READ {operand.name}: the tape ended"
-    if tag != _NO_TAG:
-        return f"READ {operand.name}: tagged words not implemented"
-    if checksum != _checksum(word, tag):
-        return f"READ {operand.name}: bad checksum"
-    m.mem[operand.address] = word
+    m.mem[operand.address] = words[0]
+    return None
+
+
+def array_control(dims: tuple[int, int | None]) -> int:
+    """Return the punch control word of a vector or matrix of DIMS.
+
+    ``nnnnn 0240 0000 00000`` for a standard vector of n words, and
+    ``nnnnn 0440 cccc 00000`` for a standard matrix of n rows and c
+    columns, read in mode 4 with F null, so the name follows (SP68
+    p.20-21, p.46-47).
+    """
+    n_rows, cols = dims
+    if cols is None:
+        return n_rows << 39 | _VECTOR_FORM << 27
+    return n_rows << 39 | _MATRIX_FORM << 27 | cols << 15
+
+
+def array_dimensions(control: int) -> tuple[int, int | None] | None:
+    """Return the dimensions `array_control` gave CONTROL, None if it is
+    a scalar's.
+    """
+    n = control >> 39 & SHORT_MASK
+    form = control >> 27 & 0o7777
+    if form == _VECTOR_FORM:
+        return n, None
+    if form == _MATRIX_FORM:
+        return n, control >> 15 & 0o7777
     return None
 
 
@@ -461,6 +560,8 @@ def create(
     at: int,
     dims: tuple[int, int | None],
     then: Callable[[Machine], None],
+    *,
+    array: bool = False,
 ) -> None:
     """Make the codeword at AT label a new vector or matrix of zeros.
 
@@ -471,6 +572,10 @@ def create(
     codeword has the a-bit as well as the ``*`` bit (SPIREL manual,
     "Codewords" p.3), so STEX frees an old matrix's rows with it and
     keeps the rows' back-references right when it reorganizes.
+
+    An ARRAY (1967 p.13) is made with ARRAY: its elements, zeros, are
+    null codewords, so the vector's codeword, or a matrix's row
+    codewords, have the a-bit too (planner's call 47).
     """
     n_rows, cols = dims
 
@@ -488,7 +593,7 @@ def create(
             index=1,
             modifiers=("B1",),
             indirect=cols is not None,
-            codewords=cols is not None,
+            codewords=cols is not None or array,
         )
         row(m, 1)
 
@@ -506,7 +611,7 @@ def create(
             return
         m.load_words(first, [0] * cols)
         m.mem[s.block(at)[0] + i - 1] = codeword(
-            cols, first - 1, index=1, modifiers=("B2",)
+            cols, first - 1, index=1, modifiers=("B2",), codewords=array
         )
         row(m, i + 1)
 
@@ -546,3 +651,61 @@ def dimensions(s: GenieSpirel, at: int) -> tuple[int, int | None]:
     if not s.machine.mem[at] & STAR:
         return len(by_row[0]), None
     return len(by_row), len(by_row[0]) if by_row else 0
+
+
+def fill(s: GenieSpirel, at: int, values: Sequence[Sequence[int]]) -> None:
+    """Store VALUES, by row, in the non-scalar at AT, which has their
+    dimensions.
+    """
+    mem = s.machine.mem
+    for row, words in zip(cells(s, at), values, strict=True):
+        for cell, word in zip(row, words, strict=True):
+            mem[cell] = word
+
+
+def accumulator_or(s: GenieSpirel, m: Machine, register: int) -> int:
+    """Return the codeword address in B1 or B2; null means U* (1964
+    p.82; LIB67 p.103).
+    """
+    return m.b[register] or s.accumulator
+
+
+def data_array(
+    s: GenieSpirel,
+    m: Machine,
+    operand: Operand,
+    then: Callable[[Machine], None],
+    *,
+    matrix: bool,
+    read: Callable[[], int | str],
+) -> None:
+    """Read a vector, ``n, e1..en``, or a MATRIX, ``m, n`` and then the
+    rows (1964 p.31-32; 1967 p.38), made anew through STEX; then THEN.
+
+    READ gives the next DATA number's word, or an error message.
+    """
+    at = operand.address
+    who = f"DATA {operand.name}"
+    dims = []
+    for _ in range(2 if matrix else 1):
+        word = read()
+        if isinstance(word, str):
+            fail(m, word)
+            return
+        n = mant_to_int(word)
+        if word >> 48 != 0 or n <= 0:
+            fail(m, f"{who}: the length {number(word)} is not positive")
+            return
+        dims.append(n)
+
+    def filled(m: Machine) -> None:
+        for row in cells(s, at):
+            for cell in row:
+                value = read()
+                if isinstance(value, str):
+                    fail(m, value)
+                    return
+                m.mem[cell] = value
+        then(m)
+
+    create(s, m, at, (dims[0], dims[1] if len(dims) == 2 else None), filled)
