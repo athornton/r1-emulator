@@ -63,6 +63,7 @@ from enum import Enum
 from typing import Any, cast
 
 from .. import asm, isa
+from ..spirel import GENIE_ACCUMULATOR
 from ..word import WORD_MASK, float_word, int_to_word
 from .dialect import NOT_YET_1967, Dialect, GenieError
 from .library import (
@@ -130,7 +131,6 @@ FALSE_WORD = 0o007777777777777776
 
 _CALL_TEMPORARIES = 9  # a call destroys T4-T7 (1964 p.80-81)
 _RESULT = "RESUL"  # ap2_name("RESULT")
-_NONSCALAR_RESULT = 0o240  # the non-scalar accumulator (1964 p.78)
 
 # Registers usable as GENIE names: T4-T7 and B3-B5 (1964 p.34), B1 and
 # B2 "only if the user understands Genie coding conventions" (p.34), SL
@@ -722,7 +722,7 @@ class _ProgramAnalyser:
         if shape is Shape.SCALAR:
             sym.register = "T7"
         else:
-            sym.fixed = _NONSCALAR_RESULT
+            sym.fixed = GENIE_ACCUMULATOR  # U* (1964 p.78)
         self.symbols[_RESULT] = sym
         return sym
 
