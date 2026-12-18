@@ -337,7 +337,8 @@ def test_unlike_shapes_relation_is_constant() -> None:
 
 
 def test_boolean_templates() -> None:
-    # 1967 p.98: A/B is CLA -A; SYD B, and not A is -I ORU -A.
+    # 1967 p.98: A/B is CLA -A; SYD B, and not A is -I ORU -A; with A
+    # computed into U, the SETU -U takes the place of the load of -A.
     cs = compile67(
         wrap(
             "F(A,B,C).=SEQ",
@@ -349,10 +350,42 @@ def test_boolean_templates() -> None:
         )
     )
     text = cs.ap1
-    assert " CLA -U" in text
-    assert " SYD *PF+d1" in text
-    assert " -I ORU -U" in text or " -I ORU -*PF" in text
+    assert " -U SYD *PF+d1" in text
+    assert " -I ORU -*PF" in text
     assert " AND *PF+d1" in text
+
+
+_TRUE = 0o007777777777777777  # 1967 p.98
+_FALSE = 0o007777777777777776
+
+
+@pytest.mark.parametrize("a", [True, False])
+@pytest.mark.parametrize("b", [True, False])
+def test_boolean_values_run(*, a: bool, b: bool) -> None:
+    # 1967 p.98: every Boolean result is the exact TRUE or FALSE word.
+    cs = compile67(
+        wrap(
+            "F(A,B,C1,C2,C3,C4,C5).=SEQ",
+            "    C1 = not (A+B)",
+            "    C2 = not (A*B)",
+            "    C3 = not (A/B)",
+            "    C4 = A/B",
+            "    C5 = not A",
+            "END",
+            define=("BOOLEANS A,B,C1,C2,C3,C4,C5",),
+        )
+    )
+    s = Spirel1968()
+    _load68(s, cs)
+    cells = s.take(7)
+    mem = s.machine.mem
+    mem[cells] = _TRUE if a else _FALSE
+    mem[cells + 1] = _TRUE if b else _FALSE
+    halt = s.execute("F", [cells + k for k in range(7)])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    want = [not (a or b), not (a and b), a != b, a == b, not a]
+    got = [mem[cells + 2 + k] for k in range(5)]
+    assert got == [_TRUE if w else _FALSE for w in want]
 
 
 @pytest.mark.parametrize(

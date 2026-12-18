@@ -158,20 +158,7 @@ class Generator1964(Generator):
     @override
     def frame(self) -> None:
         """Choose p.77's frame: fast, ←T7ST, or parameters through PF."""
-        k = len(self.params)
-        first = self.params[0] if k == 1 else None
-        self.fast = first is not None and first.name in self.fast_parameters
-        self.single_store = (
-            first is not None and not self.fast and first.shape is Shape.SCALAR
-        )
-        self.uses_pf = k > 1 or (
-            first is not None and not self.fast and not self.single_store
-        )
-        # A fast parameter's register holds it all through the program, so
-        # it is never a temporary or a preload (p.77, p.87).
-        self.reserved = (
-            {first.name} if first is not None and self.fast else set()
-        )
+        self.standard_frame()
 
     @override
     def parameter_operand(self, sym: Symbol) -> str:
@@ -329,34 +316,12 @@ class Generator1964(Generator):
     @override
     def prologue(self) -> None:
         """Emit the ←BGIN sequence (p.77; REMND words 1-3)."""
-        k = len(self.params)
-        self.pending = "←BGIN"
-        if self.fast:
-            self.emit("RPA,WTG", "END", setu="PF")
-            return
-        if self.uses_pf and k == 1:
-            self.emit("STO", "B6", "B6+1", setu="T7")
-        self.emit("TRA", self.routine("save"), "U->R", setu="-Z")
-        if self.single_store:
-            label = self.single_parameter_label(self.params[0])
-            self.emit("STO", self.keep(label, "OCT 0"), setu="T7")
-        if self.uses_pf:
-            self.emit("SPF", f"@B6-d{k + 10}")  # planner's call 2
-            self.emit("RPA,WTG", "END+1", setu="PF")
+        self.standard_prologue()
 
     @override
     def epilogue(self) -> None:
         """Emit the END sequence (p.77; REMND words 13-15)."""
-        if self.pending:
-            self.emit("NOP")
-        self.pending = "END"
-        if self.fast:
-            self.emit("TRA", "Z")  # its address is set by ←BGIN's WTG
-            return
-        self.emit("TRA", self.routine("unsave"))
-        if self.uses_pf:
-            self.emit("SB6", "@Z")
-        self.emit("TRA", "@PF", setu="T7")
+        self.standard_epilogue()
 
     @override
     def layout(self) -> tuple[list[str], list[str]]:

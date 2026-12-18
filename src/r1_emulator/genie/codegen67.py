@@ -116,70 +116,31 @@ class Generator1967(Generator):
 
     @override
     def frame(self) -> None:
-        """Choose p.83's frame: fast, a stored scalar, or parameters
-        through PF.
+        """Choose p.83's frame: fast, a scalar stored under its name, or
+        parameters through PF.  RSEQ (p.84-86) is not generated yet.
         """
         if self.info.kind == "RSEQ":
             self.not_yet("RSEQ")
-        k = len(self.params)
-        first = self.params[0] if k == 1 else None
-        self.fast = first is not None and first.name in self.fast_parameters
-        self.single_store = (
-            first is not None and not self.fast and first.shape is Shape.SCALAR
-        )
-        self.uses_pf = k > 1 or (
-            first is not None and not self.fast and not self.single_store
-        )
-        # A fast parameter's register holds it all through the program.
-        self.reserved = (
-            {first.name} if first is not None and self.fast else set()
-        )
+        self.standard_frame()
 
     @override
     def prologue(self) -> None:
         """Emit the ←BGIN sequence (1967 p.83; PFIT words 1-3, p.59).
 
-        p > 1: ``-Z TRA @*136,U->R``, ``SPF @B6-(p+10)``, ``PF RWT
-        END+1``.  A single non-scalar is first stored on the B6-list
-        (``T7 STO B6,B6+1``), and then takes p = 1; a single scalar is
-        stored under its own name (``T7 STO P``); a fast one gets ``PF
-        RWT END`` alone (p.70 word 1).  An ORG program has none (p.49).
+        As 1964's, but a single scalar is stored under its own name
+        (``T7 STO P``); a fast one gets ``PF RWT END`` alone (p.70 word
+        1).  An ORG program has none (p.49).
         """
-        if self.info.kind == "ORG":
-            return
-        k = len(self.params)
-        self.pending = "←BGIN"
-        if self.fast:
-            self.emit("RPA,WTG", "END", setu="PF")
-            return
-        if self.uses_pf and k == 1:
-            self.emit("STO", "B6", "B6+1", setu="T7")
-        self.emit("TRA", self.routine("save"), "U->R", setu="-Z")
-        if self.single_store:
-            label = self.single_parameter_label(self.params[0])
-            self.emit("STO", self.keep(label, "OCT 0"), setu="T7")
-        if self.uses_pf:
-            self.emit("SPF", f"@B6-d{k + 10}")
-            self.emit("RPA,WTG", "END+1", setu="PF")
+        if self.info.kind != "ORG":
+            self.standard_prologue()
 
     @override
     def epilogue(self) -> None:
         """Emit the END sequence (1967 p.83; PFIT words 306-310, p.59).
 
-        ``TRA @*137``, then ``SB6 @Z`` if parameters are on the B6-list,
-        then ``T7 TRA @PF``.  A fast program, and an ORG program (p.49),
-        end with ``TRA Z``, whose address a fast ←BGIN's WTG sets.
+        An ORG program ends with ``TRA Z`` (p.49), as a fast one does.
         """
-        if self.pending:
-            self.emit("NOP")
-        self.pending = "END"
-        if self.fast or self.info.kind == "ORG":
-            self.emit("TRA", "Z")
-            return
-        self.emit("TRA", self.routine("unsave"))
-        if self.uses_pf:
-            self.emit("SB6", "@Z")
-        self.emit("TRA", "@PF", setu="T7")
+        self.standard_epilogue(bare=self.info.kind == "ORG")
 
     @override
     def parameter_operand(self, sym: Symbol) -> str:
@@ -310,14 +271,19 @@ class Generator1967(Generator):
     def boolean(self, e: Expr) -> None:
         """``not A``, and unary minus on a Boolean (p.27 rule 16), are
         ``-I ORU -A`` (1967 p.98); the rest as `Generator.boolean`.
+
+        When A is computed into U, the SETU ``-U`` complements it and
+        ``ORU -@d1`` ors in -1: the same or of -1 and -A, with the
+        operands' places exchanged.  Both give the exact TRUE and FALSE
+        words of p.98 (-1 is ...7776, FALSE).
         """
         match e:
             case Not(e=x) | Neg(e=x):
-                text = self.operand(x, Type.BOOLEAN)
-                if text is None:
-                    self.boolean(x)
-                    text = "U"
-                self.emit("ORU", negated(text), setu="-I")
+                if (text := self.operand(x, Type.BOOLEAN)) is not None:
+                    self.emit("ORU", negated(text), setu="-I")
+                    return
+                self.boolean(x)
+                self.emit("ORU", "-@d1", setu="-U")
             case _:
                 super().boolean(e)
 
@@ -326,7 +292,9 @@ class Generator1967(Generator):
         """``+ * - /`` of Booleans with A in U (1967 p.98).
 
         ``*`` is ``AND``: p.98 prints ORU, a misprint (1964 p.84 has
-        AND).  ``/`` is p.98's ``CLA -A; SYD B``.
+        AND).  ``/`` is p.98's ``CLA -A; SYD B``, with A already in U:
+        the SETU ``-U`` gives -A (a ``-U`` address would not, as U is not
+        an operand address).
         """
         match op:
             case "+":
@@ -337,8 +305,7 @@ class Generator1967(Generator):
                 self.emit("SYD", right, aux)
                 self.emit("ORU", "@77776")
             case _:
-                self.emit("CLA", "-U")
-                self.emit("SYD", right, aux)
+                self.emit("SYD", right, aux, setu="-U")
 
     @override
     def test(self, p: Pred) -> str:

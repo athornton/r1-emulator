@@ -216,6 +216,74 @@ class Generator(Emitter):
         """
         raise NotImplementedError
 
+    # -------------------------------------------------------- the frame
+
+    def standard_frame(self) -> None:
+        """Set the frame flags as both dialects do (1964 p.77; 1967 p.83).
+
+        A single parameter that is a fast register is the fast case; a
+        single scalar is stored in the program (`single_parameter_label`);
+        otherwise the parameters are reached through PF.
+        """
+        k = len(self.params)
+        first = self.params[0] if k == 1 else None
+        self.fast = first is not None and first.name in self.fast_parameters
+        self.single_store = (
+            first is not None and not self.fast and first.shape is Shape.SCALAR
+        )
+        self.uses_pf = k > 1 or (
+            first is not None and not self.fast and not self.single_store
+        )
+        # A fast parameter's register holds it all through the program, so
+        # it is never a temporary or a preload (p.77, p.87).
+        self.reserved = (
+            {first.name} if first is not None and self.fast else set()
+        )
+
+    def standard_prologue(self) -> None:
+        """Emit the ←BGIN sequence both dialects share (1964 p.77, REMND
+        words 1-3; 1967 p.83, PFIT words 1-3).
+
+        Fast: ``PF RPA,WTG END``.  Otherwise ``T7 STO B6,B6+1`` for a
+        single parameter through PF, ``-Z TRA SAVE,U->R``, ``T7 STO`` at
+        `single_parameter_label` for a single scalar, and ``SPF
+        @B6-d(k+10)``, ``PF RPA,WTG END+1`` when PF holds the parameters
+        (planner's call 2).
+        """
+        k = len(self.params)
+        self.pending = "←BGIN"
+        if self.fast:
+            self.emit("RPA,WTG", "END", setu="PF")
+            return
+        if self.uses_pf and k == 1:
+            self.emit("STO", "B6", "B6+1", setu="T7")
+        self.emit("TRA", self.routine("save"), "U->R", setu="-Z")
+        if self.single_store:
+            label = self.single_parameter_label(self.params[0])
+            self.emit("STO", self.keep(label, "OCT 0"), setu="T7")
+        if self.uses_pf:
+            self.emit("SPF", f"@B6-d{k + 10}")
+            self.emit("RPA,WTG", "END+1", setu="PF")
+
+    def standard_epilogue(self, *, bare: bool = False) -> None:
+        """Emit the END sequence both dialects share (1964 p.77, REMND
+        words 13-15; 1967 p.83, PFIT words 306-310).
+
+        ``TRA UNSAVE``, ``SB6 @Z`` when PF holds the parameters, and ``T7
+        TRA @PF``.  A fast program, or a BARE one, ends with ``TRA Z``,
+        whose address a fast ←BGIN's WTG sets.
+        """
+        if self.pending:
+            self.emit("NOP")
+        self.pending = "END"
+        if self.fast or bare:
+            self.emit("TRA", "Z")
+            return
+        self.emit("TRA", self.routine("unsave"))
+        if self.uses_pf:
+            self.emit("SB6", "@Z")
+        self.emit("TRA", "@PF", setu="T7")
+
     # -------------------------------------------------------- errors
 
     def not_yet(self, what: str) -> NoReturn:
