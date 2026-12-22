@@ -455,6 +455,18 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         first, ``CLA A,U->B1; CLA B1; ORU a-bit; STO @B1``, for the
         routine cannot tell an ARRAY from its arguments (planner's call
         47; `matrices`); the rest as `Generator.call`.
+
+        RECONSTRUCTION array-a-bit: how an ARRAY is stored and how VSPACE
+        and MSPACE know one. Evidence: 1967 p.13 makes an ARRAY a vector
+        or matrix whose elements are vectors or matrices, and p.26 rule
+        12 subscripts it; SP68 p.7 gives the codeword's a-bit for a block
+        of codewords; LIB67's VSPACE and MSPACE pages take a codeword and
+        dimensions and do not say how they make an ARRAY. Ours: an
+        ARRAY's codeword has the a-bit and its elements are codewords
+        (a matrix ARRAY's row codewords have it too); the compiler ORs
+        `ARRAY_MARK` into the codeword before VSPACE or MSPACE of an
+        ARRAY, and the routines take a codeword as an ARRAY's by
+        `matrices._is_array`'s test.
         """
         key = ap2_name(c.name)
         if key in ("SCRIB", "PRESC"):

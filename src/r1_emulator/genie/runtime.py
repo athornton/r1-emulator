@@ -413,7 +413,19 @@ def read_decimal(
     are the letters that may start an exponent: ``"e*"`` in 1964 (SP64
     p.32), ``"*"`` in 1967 (p.38), where an ``e`` is planner's call 56's
     error.
+
+    RECONSTRUCTION data-reader: how DATA's reader takes the frames
+    around and between numbers. Evidence: 1964 p.31 names CR, tab and
+    comma as the ends of a number, and 1967 p.38 the same; SP64 p.32
+    has SPIREL's decimal tapes begin in lower case; no page says what
+    the reader does with spaces, with ends before a number, with a case
+    shift from one item to the next, or with ``-0``. Ours: spaces are
+    skipped; ends before a number's first character are skipped; the
+    reader starts each tape in lower case and a case shift holds from
+    one item to the next of the same tape; the integer ``-0`` is stored
+    as +0 (planner's call 17).
     """
+    used(s, "data-reader")
     tape = Tape(m)
     frames = m.reader.frames
     kept, upper = _DATA_UPPER.get(s, (frames, False))
@@ -488,7 +500,22 @@ def punch_words(
     a CR and each word as 9 hexads and a tag triad (4, no tag), the words
     adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
     planner's call 14).
+
+    RECONSTRUCTION punch-tape-form: the frames PUNCH punches, in 1964
+    for a scalar and in 1967 for a scalar, vector or matrix. Evidence:
+    1964 p.32 has PUNCH punch "in SPIREL's form" for READ to read back,
+    and SP64 p.31-32 gives the tagged hexad form, its tag triads and
+    checksum; SP68 p.20-21 gives the read control words, mode y = 4,
+    without explaining R's first triad, and SP68 p.61 has a spill of 25
+    before the data; no page gives the control word GENIE's PUNCH
+    writes. Ours: the control word ``00001 0040 0000 00000`` for a
+    scalar, ``nnnnn 0240 0000 00000`` for a standard vector and
+    ``nnnnn 0440 cccc 00000`` for a standard matrix, the columns in the
+    12-bit R field, each after a CR; a CR and the name as 5 hexads; one
+    CR as the spill before the words; the words with tag triad 4 (no
+    tag); the checksum. READ takes only this form (`read_words`).
     """
+    used_by(m, "punch-tape-form")
     frames = octal_word_frames(control)
     frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
     total = 0
@@ -512,8 +539,9 @@ def read_words(
 
     Return the control word and the words, or an error.  The control
     word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
-    ``nnnnn 0440 cccc``, with F null.
+    ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form).
     """
+    used_by(m, "punch-tape-form")
     tape = Tape(m)
     control = _read_control(tape, name)
     if isinstance(control, str):

@@ -122,7 +122,13 @@ def test_genie_1967_runs(
         assert main(argv) == 0
         out = capsys.readouterr()
         # The run's note on reconstructions is all (planner's call 114).
-        used = ["fix-1967-range", "print-layout-1967", "run-tape-reader"]
+        used = [
+            "data-reader",
+            "fix-1967-range",
+            "print-layout-1967",
+            "run-tape-reader",
+            "stex-1968",
+        ]
         assert out.err.splitlines() == [note(used)]
         assert_printout(out.out.splitlines(), SCALARS_LINES)
 
@@ -289,9 +295,12 @@ def test_genie_unread_data(
     assert main([*argv, "--entry", "POLY", "--data", str(data)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err.strip() == (
-        f"{data}: the run ended before reading all of the data"
-    )
+    # The run ends with the note on reconstructions (planner's call 114),
+    # edited by the user's standing ruling on milestone-1 tests.
+    assert captured.err.splitlines() == [
+        f"{data}: the run ended before reading all of the data",
+        note(["run-tape-stop"]),
+    ]
 
 
 def test_genie_1967_pfit(
@@ -368,12 +377,14 @@ def test_genie_run_keeps_output_on_abnormal_halt(
         "halted: hang up (unassigned order) GENIE: DATA: the data tape ended",
         note(
             [
+                "data-reader",
                 "error-halts",
                 "fix-1967-range",
                 "format-rules",
                 "format-storage",
                 "run-tape-reader",
                 "save-frame-1968",
+                "stex-1968",
             ]
         ),
     ]
@@ -397,10 +408,12 @@ def test_genie_1964_file_without_era(
         f"{subr}: line 29: {comment} is integer",
         note(
             [
+                "data-reader",
                 "fix-1967-range",
                 "print-layout-1967",
                 "run-tape-reader",
                 "save-frame-1968",
+                "stex-1968",
             ]
         ),
     ]

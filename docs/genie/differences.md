@@ -32,6 +32,9 @@
   EXAMPLE3 and F compile to their listings' lengths and reference words (END 103 and 25, p.70-71).
   ADAMS's code is not compared word by word.
 - **The STEX version** (call 21): the transcribed April 1966 STEX runs under the 1968 layout, not SP68's own, which is longer and messages under another light.
+- **SPIREL's monitoring with SL14 off is not done.**
+  LIB67 p.103 and other pages have SPIREL monitor results while SL14 is off; no run here does, and VSPACE and MSPACE's "fast space" with SL14 on is the same space as without.
+  1964 and 1967 DATA still print `DATA NAME` with SL14 off (1964 p.32; 1967 p.38).
 - **The store template is inline** (call 57), as the 1966 listings have it, not the ←RSWP helpers of LIB67's July 1968 pages.
 - **TITLE and PAGE are not ←INOU operations.**
   The design lists them with ←INOU's (DATA, PRINT, PUNCH, DPUNCH, READ, TITLE, PAGE); LIB67 p.164 numbers ←INOU's operations and has neither.

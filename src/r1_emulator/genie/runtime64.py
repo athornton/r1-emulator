@@ -39,6 +39,7 @@ from ..cpu import SL, Halt, Machine
 from ..spirel import GENIE_ACCUMULATOR
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
     NAME_BITS,
@@ -185,7 +186,16 @@ def _float_power(s: GenieSpirel, m: Machine) -> None:
 
 
 def _fix(s: GenieSpirel, m: Machine) -> None:
-    """*217 FIX: the nearest integer, halves away from zero (our choice)."""
+    """*217 FIX: the nearest integer, halves away from zero.
+
+    RECONSTRUCTION fix-1964-rounding: how 1964's FIX rounds. Evidence:
+    1964 p.14 and p.54 give FIX of a scalar as an integer, and say no
+    more; LIB67 p.88 has 1967's FIX give the "integer closest to A,
+    rounded up in absolute value". Ours: the nearest integer, halves
+    away from zero, as 1967's (reconstruction fix-1967-range); a result
+    of 2^47 or more in size stops the run.
+    """
+    used(s, "fix-1964-rounding")
     x = _argument(m)
     n = math.floor(abs(x) + 0.5)
     if n >= INTEGER_RANGE:

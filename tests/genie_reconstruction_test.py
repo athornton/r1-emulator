@@ -19,7 +19,7 @@ from .support.genie import compile64, compile67
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "r1_emulator"
 PAGE = ROOT / "docs" / "genie" / "reconstructions.md"
-COUNT = 18  # milestones 1 and 2 (plan Task 3); Task 20 unpins it
+COUNT = 24  # Task 3's 18 and the 6 ruled after it; Task 20 unpins it
 
 # 1967: make a vector and PRINT it (planner's call 31's layout).
 PRINTS_A_VECTOR = """\

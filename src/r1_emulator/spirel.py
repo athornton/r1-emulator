@@ -899,11 +899,23 @@ class GenieSpirel(Spirel):
         returns here.  A null word, an empty reader, or the first frame
         that does not start a control word stops at `stop` with HTR, where
         CONTINUE resumes at `reader` (planner's calls 13 and 18).
+
+        RECONSTRUCTION run-tape-stop: where the run-tape reader stops
+        when the tape goes on after the entry program returns. Evidence:
+        1964 p.57 has the reader at 20 read control words and execute
+        programs by name, and SP64 p.23 gives the control words; no page
+        says what the reader does with a frame that does not start one,
+        such as DATA's numbers left on the tape. Ours: it stops with HTR
+        at the first frame that is not a feed, a case shift or a CR, and
+        the rest of the tape is not read (planner's call 18); the 1968
+        reader does the same (reconstruction run-tape-reader).
         """
         while True:
             self.run_tape_stop = m.reader.pos
             frame = self._next_frame()
             if frame != FLEX_CR:
+                if frame is not None:
+                    self.reconstructions_used.add("run-tape-stop")
                 m.b[0] = self.stop  # empty, or not a control word
                 return
             control = 0
@@ -1088,6 +1100,24 @@ class Spirel1968(GenieSpirel):
             }
         )
         self.make_trampoline()
+
+    @override
+    def activate_stex(self) -> None:
+        """Activate the transcribed April 1966 STEX (planner's call 21).
+
+        RECONSTRUCTION stex-1968: which STEX the 1968 layout runs, and how
+        the run tape activates it. Evidence: SP68 describes the 1968
+        STEX (p.76-78), which messages REORGANIZATION under SL14 (p.78)
+        and is 364 or 332 octal words (p.101), but its code is lost; p.24
+        and p.59 disagree on whether the first execute activates it; the
+        April 1966 STEX survives (AL p.56-61). Ours: the April 1966 STEX,
+        loaded at *154 and made *135, which messages REORGANIZATION under
+        SL2; the run tape activates it with ``ACTIVATE_STEX`` before the
+        execute, and XCWD with that control word does the same (SP68
+        p.25).
+        """
+        self.reconstructions_used.add("stex-1968")
+        super().activate_stex()
 
     @override
     def _table_codeword(self, length: int, first: int) -> int:
