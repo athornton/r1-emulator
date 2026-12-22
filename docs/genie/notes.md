@@ -236,6 +236,31 @@ The statistics routines (`genie.statistics`; LIB67 p.109, p.150, p.104, p.112, p
 - MODUL's remainder takes A's sign ([`modul-sign`](reconstructions.md)); B = 0 stops the run (`GENIE: MODUL: division by zero`), as LIB67 lists no errors.
 - RANDM's numbers are ours ([`randm-generator`](reconstructions.md)): any argument other than 0 restarts from the seed, and 0 (`RANDM(Z)`) continues, starting the sequence on first use.
 
+CONVL, CRCOR, ORTHOG, VREV, DIAG, TTAKE and PLOT (`genie.matrices`, `genie.forms`, `genie.plot`; LIB67 p.62, p.66, p.127, p.155, p.81, p.154, p.129-130):
+
+- CONVL and CRCOR take A's and B's codeword addresses (and C's address) on the B6-list, ORTHOG and VREV the codeword address in T7; DIAG, TTAKE and PLOT take their arguments' addresses on the B6-list.
+  Each drops them.
+  CONVL, CRCOR and ORTHOG float an integer operand (call 89), and their result is floating; VREV moves the words as they are.
+- CONVL is a true convolution ([`convl-direction`](reconstructions.md)); a null operand prints the OPERAND line, and A longer than B the DIMENSIONS line, and each does nothing.
+  "Performs no operation" leaves U\* null, so the store of `W = CONVL(A,B)` (1967 p.95) leaves W null: W does not keep its old value (so too ORTHOG and TRAN).
+- CRCOR's lags are [`crcor-lags`](reconstructions.md); B is "≡ A" when its codeword address is A's.
+  A null vector prints the OPERAND line and unequal lengths the DIMENSIONS line, and do nothing; C too large prints the DIMENSIONS line and gives the longest; C = Z (0) gives the longest; a floating or negative C stops the run.
+- ORTHOG's dependence test is [`orthog-threshold`](reconstructions.md); its lines are `ERROR IN ORTHO OPERAND` and `ERROR IN ORTHO DEPENDENT`, in the AP1 spelling.
+- VREV of a vector that does not exist prints the OPERAND line and "gives no result".
+- DIAG ([`diag-order`](reconstructions.md)) reads the upper triangle of A, which is symmetric; A keeps its form, standard or TTAKE's, and B, unless Z, is freed and made n × n, row i the unit eigenvector of A<sub>i,i</sub>.
+  C of 0 or less is the null bound, 2<sup>−48</sup> × the smallest diagonal element's magnitude.
+  The off-diagonal elements are stored as the rotations leave them (a rotated one is 0.0), and one too small for an R1 word as 0.0.
+  "Errors: none": a null A, one not a matrix, not square or in neither form, a nonzero integer element ("of floating point type"; TTAKE's zeros are integer words), or B the same matrix as A stop the run.
+- TTAKE makes row i of elements i … N, its codeword's initial index i; N of 0 or less frees and clears A, as VSPACE does; a floating N stops the run.
+- Only DIAG takes TTAKE's form: every other stand-in, PRINT, PUNCH and DPUNCH stop the run on a vector or matrix whose codeword's, or a row codeword's, initial index is not 1, `GENIE: NAME: not a standard vector or matrix` ([`standard-forms-only`](reconstructions.md), call 93).
+  LENGTH, ROW and COL refuse it too; VSPACE, MSPACE and TTAKE, which only free their A, and SCRIBE's and PRESCRIBE's scalars do not look.
+- PLOT prints `*`s only ([`plot-layout`](reconstructions.md), on [`printer-page`](reconstructions.md)'s 60 lines).
+  LIB67 p.129-130, rendered at 3×, draw each form beside a sketch: two ruled lines crossing, with arrowheads and the typed labels "increasing A<sub>i</sub>", "increasing B<sub>i</sub>" and "increasing i", and dots for points.
+  A chain printer cannot draw those lines or arrows, and in the PLOT(Z,B) sketch points stand left of the vertical line though every x there is an index k ≥ 1: the sketches show the axes' directions, and PLOT prints no axes.
+  A null operand or a matrix, and two Z's (p.130: "If both arguments are Z, an error message is printed"), print `ERROR IN PLOT OPERAND` and do nothing.
+  An integer vector is plotted by its values.
+- Z for a vector or matrix argument is allowed only where LIB67 gives it: PLOT's A or B, and DIAG's B (`library.Z_ARGUMENTS_1967`).
+
 The non-scalar routines (`genie.matrices`):
 
 - Error lines are ours, in call 32's form: `ERROR IN NAME OPERAND` for a null operand, `ERROR IN NAME DIMENSIONS`, `ERROR IN SMDIV ARGUMENT +0` for a zero divisor, and `ERROR IN INV SINGULAR` (and MPOWE, SOLN).

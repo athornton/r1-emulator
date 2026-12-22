@@ -36,7 +36,14 @@ from typing import TYPE_CHECKING
 
 from ..word import WORD_MASK
 from .dialect import GenieError, not_yet, refused_1964
-from .library import LibraryFunction, Shape, Storage, Type
+from .library import (
+    FLOATING_RESULT_1967,
+    Z_ARGUMENTS_1967,
+    LibraryFunction,
+    Shape,
+    Storage,
+    Type,
+)
 from .nodes import (
     Abs,
     Address,
@@ -523,6 +530,7 @@ class ExpressionAnalyser:
             else self.expr(a, line)
             for k, a in enumerate(call.args)
         ]
+        got = self.z_arguments(lib, call, got)
         if lib.name != "CONTR":
             self.library_shapes(lib.name, call.name, got, line)
         if lib.name == "MODUL":
@@ -531,7 +539,31 @@ class ExpressionAnalyser:
             return lib.result, Shape.SCALAR
         if lib.name == "INV" and not self.is_1967:
             return Type.FLOAT, lib.result
+        if lib.name in FLOATING_RESULT_1967 and self.is_1967:
+            return Type.FLOAT, lib.result
         return got[0][0], lib.result
+
+    def z_arguments(
+        self,
+        lib: LibraryFunction,
+        call: Call,
+        got: list[tuple[Type, Shape]],
+    ) -> list[tuple[Type, Shape]]:
+        """Return GOT with the shape LIB wants for each ``Z`` where a 1967
+        routine takes Z for a vector or matrix, "actually zero on the
+        B6-list" (LIB67 p.129-130, p.81; planner's call 92).
+        """
+        zeros = Z_ARGUMENTS_1967.get(lib.name, frozenset())
+        if not self.is_1967 or not zeros:
+            return got
+        return [
+            (t, lib.args[k - 1])
+            if k in zeros and isinstance(a, Name) and a.name == "Z"
+            else (t, s)
+            for k, (a, (t, s)) in enumerate(
+                zip(call.args, got, strict=True), 1
+            )
+        ]
 
     def integer_arguments(
         self, call: Call, got: Sequence[tuple[Type, Shape]], line: int

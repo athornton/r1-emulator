@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 from ..cpu import Halt
 from ..word import SHORT_MASK, int_to_word, mant_to_int
+from .forms import standard
 from .matrices import error_line
 from .runtime import (
     STAR,
@@ -63,6 +64,8 @@ def _vector(
     """Return the vector whose codeword is at AT, floated, or None if it
     does not exist.  A matrix stops the run, and None is returned.
     """
+    if not standard(s, m, name, at):
+        return None
     words = rows(s, at)
     if words is None or not words[0]:
         return None

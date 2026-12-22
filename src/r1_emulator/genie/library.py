@@ -17,6 +17,7 @@ __all__ = [
     "ARRAY_MARK",
     "FAST_PARAMETERS_1964",
     "FAST_PARAMETERS_1967",
+    "FLOATING_RESULT_1967",
     "LIBRARY_1964",
     "LIBRARY_1967",
     "PRIVATE_REFUSED",
@@ -24,6 +25,7 @@ __all__ = [
     "SPECIAL_1967",
     "VOCABULARY_1964",
     "VOCABULARY_1967",
+    "Z_ARGUMENTS_1967",
     "LibraryFunction",
     "LibraryFunction1964",
     "Shape",
@@ -272,6 +274,17 @@ def _entries_1967() -> dict[str, LibraryFunction]:
         LibraryFunction("QCONF", None, (v, v), Type.FLOAT),
         LibraryFunction("MODUL", None, (s, s), Type.INTEGER),
         LibraryFunction("RANDM", None, (s,), Type.FLOAT),
+        # The vector and matrix routines of Task 9 (`matrices`, `forms`,
+        # `plot`; LIB67 p.62, p.66, p.127, p.155, p.81, p.154, p.129).
+        # ORTHOG's AP1 spelling is ORTHO.  The result of CONVL, CRCOR and
+        # ORTHOG is floating (planner's call 89).
+        LibraryFunction("CONVL", None, (v, v), v),
+        LibraryFunction("CRCOR", None, (v, v, s), v),
+        LibraryFunction("ORTHO", None, (m,), m),
+        LibraryFunction("VREV", None, (v,), v, explicit_only=True),
+        LibraryFunction("DIAG", None, (m, m, s), m, explicit_only=True),
+        LibraryFunction("TTAKE", None, (m, s), m, explicit_only=True),
+        LibraryFunction("PLOT", None, (v, v), s, explicit_only=True),
     ]
     return {e.name: e for e in entries}
 
@@ -351,6 +364,20 @@ _NOT_ROUTINES_1967 = frozenset(
         *("T4", "T5", "T6", "T7", "TITLE", "TRUE", "VECTO", "Z"),
     ]
 )
+
+Z_ARGUMENTS_1967: dict[str, frozenset[int]] = {
+    "PLOT": frozenset({1, 2}),
+    "DIAG": frozenset({2}),
+}
+"""The vector or matrix arguments, counted from 1, that may be ``Z``,
+"actually zero on the B6-list" (LIB67 p.129-130; planner's call 92):
+PLOT's x or y values, and DIAG's B, "null if no eigenvectors desired"
+(p.81).  A scalar argument may be ``Z`` anywhere."""
+
+FLOATING_RESULT_1967 = frozenset({"CONVL", "CRCOR", "ORTHO"})
+"""The 1967 routines whose vector or matrix result is floating whatever
+their arguments' type: they float an integer operand first (LIB67 p.62,
+p.66, p.127; planner's call 89)."""
 
 SPECIAL_1967 = frozenset(
     {"MADD", "MSUB", "MMPY", "MCOPY", "MFLT", "SMMPY", "SMDIV", "MPOWE"}

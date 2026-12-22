@@ -43,10 +43,14 @@ from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
 from .dialect import not_yet
+from .forms import standard, ttake
 from .library import Shape
 from .matrices import (
     col,
+    convl,
+    crcor,
     det,
+    diag,
     error_line,
     inv,
     length,
@@ -57,12 +61,15 @@ from .matrices import (
     mpowe,
     mspace,
     msub,
+    ortho,
     smdiv,
     smmpy,
     soln,
     tran,
+    vrev,
     vspace,
 )
+from .plot import plot
 from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
@@ -557,11 +564,10 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
             _call_user_program(s, m, op, at, t7)
             return
         if operand.kind == "array":
-            if op == _PRINT:
-                printed.append(_print_item(s, operand))
-                continue
             then = functools.partial(_resume_inou, s, op=op, at=at)
-            error = _array(s, m, op, operand, name_bits, then=then)
+            error = _array(
+                s, m, op, operand, name_bits, then=then, printed=printed
+            )
             if error is None:
                 continue
             if error:
@@ -621,13 +627,22 @@ def _array(
     name_bits: int,
     *,
     then: Callable[[Machine], None],
+    printed: list[tuple[str, Shape, Sequence[Sequence[int]] | None]],
 ) -> str | None:
-    """Do DPUNCH, PUNCH, DATA or READ of one vector or matrix.
+    """Do DPUNCH, PUNCH, PRINT, DATA or READ of one vector or matrix;
+    PRINT's item goes on PRINTED.
 
     Return None when done, an error message, or "" when STEX was called
-    and THEN goes on.
+    and THEN goes on, or the run has stopped.
     """
     verb = _VERBS[op]
+    if op in (_PRINT, _PUNCH, _DPUNCH) and not standard(
+        s, m, verb, operand.address
+    ):
+        return ""  # stopped: planner's call 93
+    if op == _PRINT:
+        printed.append(_print_item(s, operand))
+        return None
     if op in (_DATA, _DATA_MATRICES):
         if not m.light_on(SL, SL14):
             m.printer.lines.append(f"DATA {operand.name}")
@@ -966,6 +981,48 @@ def _registry() -> dict[str, NamedStandIn]:
             "LIB67 p.135; planner's call 83",
             "T7 -> U, T7 (float); not 1967's numbers",
             reconstruction="randm-generator",
+        ),
+        NamedStandIn(
+            "CONVL",
+            convl,
+            "LIB67 p.62; planner's call 86",
+            "B6-list A, B (dropped) -> U*",
+            reconstruction="convl-direction",
+        ),
+        NamedStandIn(
+            "CRCOR",
+            crcor,
+            "LIB67 p.66; planner's call 85",
+            "B6-list A, B, C (dropped) -> U*",
+            reconstruction="crcor-lags",
+        ),
+        NamedStandIn(
+            "ORTHO",
+            ortho,
+            "LIB67 p.127; planner's call 88",
+            "T7 -> U*",
+            reconstruction="orthog-threshold",
+        ),
+        NamedStandIn("VREV", vrev, "LIB67 p.155", "T7; A reversed in place"),
+        NamedStandIn(
+            "DIAG",
+            diag,
+            "LIB67 p.81; planner's call 87",
+            "B6-list A, B (Z: none), C (dropped); A in place, B made",
+            reconstruction="diag-order",
+        ),
+        NamedStandIn(
+            "TTAKE",
+            ttake,
+            "LIB67 p.154; planner's call 93",
+            "B6-list A, N (dropped); A made upper triangular",
+        ),
+        NamedStandIn(
+            "PLOT",
+            plot,
+            "LIB67 p.129-130; planner's call 90",
+            "B6-list A, B (Z: indices) (dropped); printer lines",
+            reconstruction="plot-layout",
         ),
         NamedStandIn(
             "←INOU",

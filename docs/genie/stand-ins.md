@@ -98,6 +98,13 @@ Every routine called by TSR returns through PF.
 | CHISQ, QCONF | LIB67 p.47, p.134; call 82 | A, B on the B6-list, dropped → U, T7 (floating point) |
 | MODUL | LIB67 p.118; call 84 | the addresses of A, B on the B6-list, dropped → U, T7 (integer) |
 | RANDM | LIB67 p.135; call 83 | T7 → U, T7 (floating point); our generator, not 1967's numbers |
+| CONVL | LIB67 p.62; call 86 | A, B on the B6-list, dropped → U\* |
+| CRCOR | LIB67 p.66; call 85 | A, B, C on the B6-list, dropped → U\* |
+| ORTHO | LIB67 p.127; call 88 | `*` codeword address in T7 → U\* |
+| VREV | LIB67 p.155 | `*` codeword address in T7; A reversed in place |
+| DIAG | LIB67 p.81; call 87 | A, B (Z: no eigenvectors), C on the B6-list, dropped; A diagonalized in place, B made |
+| TTAKE | LIB67 p.154; call 93 | A, N on the B6-list, dropped; A made N × N upper triangular (`genie.forms`) |
+| PLOT | LIB67 p.129-130; call 90 | A, B (Z: the indices) on the B6-list, dropped; printer lines (`genie.plot`) |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |

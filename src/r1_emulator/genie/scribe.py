@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Literal
 
 from ..devices import PRINTER_CHARS
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
+from .forms import standard
 from .reconstruction import used
 from .runtime import STAR, return_via_pf, rows
 
@@ -479,8 +480,17 @@ def scribe(s: GenieSpirel, m: Machine) -> None:
     dropped, and it returns through PF.
     """
     words = _arguments(m)
+    if not _standard(s, m, "SCRIB", words[:-1]):
+        return
     _print(s, m, words[-1] & SHORT_MASK, words[:-1])
     return_via_pf(m)
+
+
+def _standard(s: GenieSpirel, m: Machine, name: str, words: list[int]) -> bool:
+    """Say whether every vector or matrix among the argument WORDS is in
+    a standard form; if not, the run has stopped (`forms.standard`).
+    """
+    return all(standard(s, m, name, w & SHORT_MASK) for w in words if w & STAR)
 
 
 def _title(s: GenieSpirel, m: Machine, word: int) -> list[str]:
@@ -518,6 +528,8 @@ def prescribe(s: GenieSpirel, m: Machine) -> None:
     the page break itself is not recorded.
     """
     words = _arguments(m)
+    if not _standard(s, m, "PRESC", [*words[:-4], words[-2]]):
+        return
     mem = m.mem
     n = mant_to_int(mem[words[-3] & SHORT_MASK])
     limit = mant_to_int(mem[words[-1] & SHORT_MASK])

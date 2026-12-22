@@ -157,6 +157,8 @@ def test_library_1967() -> None:
         # milestone 3, Task 8 (planner's calls 79-84)
         *("MEAN", "STNDV", "MAX", "MIN", "CHISQ", "QCONF", "MODUL"),
         "RANDM",
+        # milestone 3, Task 9 (planner's calls 85-90, 93)
+        *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
     assert LIBRARY_1967["SOLN"].args == (Shape.MATRIX, Shape.VECTOR)
@@ -164,10 +166,13 @@ def test_library_1967() -> None:
     assert LIBRARY_1967["DET"].result is Type.FLOAT
     assert LIBRARY_1967["ODD"].result is Type.BOOLEAN
     explicit = {k for k, f in LIBRARY_1967.items() if f.explicit_only}
-    assert explicit == {"VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"}
+    assert explicit == {
+        *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
+        *("VREV", "DIAG", "TTAKE", "PLOT"),  # milestone 3's Task 9
+    }
     # Every 1967 refusal names a milestone (final review ruling).
     assert RECOGNISED_1967["FFT"] == 3
-    assert RECOGNISED_1967["PLOT"] == 3  # MEAN until milestone 3's Task 8
+    assert RECOGNISED_1967["MINDE"] == 3  # PLOT until milestone 3's Task 9
     assert RECOGNISED_1967["CSQR"] == 3
     assert RECOGNISED_1967["MOD"] == 3
     assert not set(RECOGNISED_1967) & set(LIBRARY_1967)

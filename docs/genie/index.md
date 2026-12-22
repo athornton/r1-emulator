@@ -50,7 +50,7 @@ There were two GENIE dialects.
 
 1967 GENIE is the default.
 It is implemented except for complex numbers (COMPLEX, `+/` and `-/`, the complex library, ←Qn and INVERT), which are refused with `not implemented yet: COMPLEX (milestone 3)` and the like, and for ACCEPT and DISPLAY, which compile but stop the run if reached, deferred until the emulator models the console typewriter and the storage scope (planner's call 52).
-Library names of the 1967 vocabulary that are not implemented (FFT, PLOT, ...) are refused with `not implemented yet: NAME` (planner's call 59).
+Library names of the 1967 vocabulary that are not implemented (FFT, MINDEX, ...) are refused with `not implemented yet: NAME` (planner's call 59).
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
 **A 1964 program needs `--era 1963`.**
