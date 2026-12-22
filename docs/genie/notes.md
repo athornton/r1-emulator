@@ -80,6 +80,8 @@ Both dialects:
 - **Externals before any `.=`:** a set-level declaration after the first program header is an error citing p.14.
 - **Recursion:** a program calls itself only if it is `.=RSEQ`; otherwise the call is an error citing p.16.
 - **Function parameters:** a parameter declared FUNCTION is a function; a library name passed alone is accepted.
+- **Special routines (call 79).** MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP and FLEX, called or passed by name, are `NAME is a library routine for special execution, not a function (LIB67 p.18)`; CALL is `CALL is the Magnetic Tape System's resident program (MT p.8), not a library function (LIB67 p.18)`.
+- **MODUL's arguments** must be integers (LIB67 p.118: "where A and B are integers"), or Z; a floating one is an error citing the page.
 - **Registers.** Z may not be stored into (p.8, call 42); B6 and PF are private names.
 - **I/O lists (p.38).** A label, a fast register (a fast parameter too: `PRINT T4: fast registers may not be listed (1967 p.38)`, 1964 p.76 in 1964) or an ARRAY in a list is an error.
   A function, which p.38 allows, is PUNCHed and READ as its program block ([`function-punch`](reconstructions.md)); in PRINT, DATA, DPUNCH, INPUT and OUTPUT it is an error citing the page that gives what the verb takes (1967 p.39, p.38, p.41; LIB67 p.95; call 78).
@@ -148,6 +150,7 @@ Both dialects:
   A private word in an I/O list is copied to a word `←IOn` after END around the ←INOU calls, and back after DATA, READ and INPUT ([`rseq-io-copy`](reconstructions.md), call 78); a user's INPUT or OUTPUT program that runs the same RSEQ again while ←INOU waits shares the word.
 - **Calls** go through the program's reference word, `TSR *REF`, for the library and for programs alike; only STEX, SAVE and UNSAVE keep their numbers.
   An external scalar is pushed `Z BAU+2 @*X,B6+1` (p.62-64).
+  `Z` as one of several arguments is pushed `CLA+2 @Z,B6+1`, the Z register's address, 0: LIB67 p.129's "actually zero on the B6-list", which a routine can test for null (call 92); a program reading that parameter reads Z, 0.
   A single function argument is passed `CLA word,U->T7`.
 - **ERASE** of each name is `CLA A,U->B1 / Z TSR @*135,U->B2 / SPF` (STEX with B2 = 0, p.95).
 - **INFER inside a program** compiles no code.
@@ -218,6 +221,20 @@ Both dialects:
 - PUNCH and READ of a function (`genie.blocks`; ←INOU operations 17 and 20 octal, call 78): the tape bears the program's Symbol Table name, also when the list names a function parameter, so a parameter punches and reads the function passed to it.
   PUNCH of a function with no block loaded, or whose codeword is not a program's, stops the run; so does a READ whose tape holds no program block or another name.
   READ abandons an old block that was loaded before STEX's domain began (TAKE's storage cannot be given back), and frees one an earlier READ made through STEX.
+
+The statistics routines (`genie.statistics`; LIB67 p.109, p.150, p.104, p.112, p.47, p.134, p.118, p.135):
+
+- MEAN, STNDV, MAX and MIN take the codeword address in T7; CHISQ and QCONF take A's and B's on the B6-list, and MODUL the addresses of A and B, dropping them; RANDM takes its argument's value in T7.
+  An integer vector is floated first (call 89).
+- MEAN of a vector that does not exist gives 0.0 and `ERROR IN MEAN OPERAND`; STNDV prints `ERROR IN STNDV OPERAND` and "performs no operation", leaving U and T7 as DET does; MAX and MIN give 0 and the OPERAND line.
+- STNDV divides by n ([`stndv-divisor`](reconstructions.md); LIB67 p.150, read at 3×, gives no formula).
+- MAX and MIN compare signed values, and a tie gives the first index (call 80).
+- CHISQ is the sum of (B<sub>i</sub> − A<sub>i</sub>)<sup>2</sup> / A<sub>i</sub>.
+  A missing vector prints the OPERAND line and unequal lengths the DIMENSIONS line, each with the result p.47 or p.134 gives (0 for CHISQ, 1.0 for QCONF); QCONF tests that before length < 2, whose line is DIMENSIONS too and whose result is 0.
+  A theoretical value A<sub>i</sub> of 0, which LIB67 does not cover, stops the run (`GENIE: CHISQ: a theoretical value of 0`).
+- QCONF is the normalised Q(χ²|ν), ν = length − 1 ([`qconf-normalised`](reconstructions.md)), by Abramowitz and Stegun's closed forms 26.4.4-5.
+- MODUL's remainder takes A's sign ([`modul-sign`](reconstructions.md)); B = 0 stops the run (`GENIE: MODUL: division by zero`), as LIB67 lists no errors.
+- RANDM's numbers are ours ([`randm-generator`](reconstructions.md)): any argument other than 0 restarts from the seed, and 0 (`RANDM(Z)`) continues, starting the sequence on first use.
 
 The non-scalar routines (`genie.matrices`):
 

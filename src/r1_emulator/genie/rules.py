@@ -18,6 +18,7 @@ from .library import (
     LIBRARY_1964,
     LIBRARY_1967,
     RECOGNISED_1967,
+    SPECIAL_1967,
     VOCABULARY_1964,
     VOCABULARY_1967,
     LibraryFunction,
@@ -49,7 +50,11 @@ class Rules:
         The library functions implemented, keyed by AP1 spelling.
     recognised
         Library names known to the dialect but not implemented yet
-        (planner's call 59).
+        (planner's call 59), each mapped to the milestone that
+        implements it.
+    special
+        Library names a program may not use: LIB67's routines for
+        special execution, and CALL (planner's call 79).
     type_words
         Declaration words that give a type (1964 p.10-11; 1967 p.13).
     shape_words
@@ -82,7 +87,8 @@ class Rules:
     registers: frozenset[str]
     fast_parameters: frozenset[str]
     library: Mapping[str, LibraryFunction]
-    recognised: frozenset[str]
+    recognised: Mapping[str, int]
+    special: frozenset[str]
     type_words: Mapping[str, Type]
     shape_words: Mapping[str, Shape]
     accumulator: int
@@ -116,7 +122,8 @@ RULES_1964 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1964,
     library=LIBRARY_1964,
-    recognised=frozenset(),
+    recognised={},
+    special=frozenset(),
     type_words=_TYPES_1964,
     shape_words=_SHAPES_1964,
     accumulator=GENIE_ACCUMULATOR,
@@ -138,7 +145,8 @@ RULES_1967 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1967,
     library=LIBRARY_1967,
-    recognised=frozenset(RECOGNISED_1967),
+    recognised=RECOGNISED_1967,
+    special=SPECIAL_1967 | {"CALL"},
     # "either singular or plural" (1967 p.13); COMPLEX is milestone 3.
     type_words={
         **_TYPES_1964,

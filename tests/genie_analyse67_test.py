@@ -280,9 +280,9 @@ def test_unary_minus_power_comment_in_1967() -> None:
 
 
 def test_not_yet_library() -> None:
-    with pytest.raises(GenieError) as err:
-        infos(wrap("A = MEAN(V)", define=("VECTOR V",)))
-    assert err.value.message == "not implemented yet: MEAN (milestone 3)"
+    # MEAN compiles from milestone 3's Task 8 (planner's call 79's tests).
+    p = info(wrap("A = MEAN(V)", define=("VECTOR V",)))
+    assert p.symbols["A"].type is Type.FLOAT
     with pytest.raises(GenieError) as err:
         infos(wrap("A = CSQR(V)", define=("VECTOR V",)))
     assert err.value.message == "not implemented yet: CSQR (milestone 3)"

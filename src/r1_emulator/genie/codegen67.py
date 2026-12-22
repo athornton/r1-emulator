@@ -412,11 +412,18 @@ class Generator1967(NonScalar1967, Text1967, Generator):
     @override
     def push(self, arg: Expr) -> None:
         """Push a function argument's word by ``CLA+2`` (planner's call
-        46), and an external scalar's address by ``Z BAU+2 @*X,B6+1``
-        (1967 p.88-89, p.91); the rest as `Generator.push`.
+        46), ``Z`` as 0 by ``CLA+2 @Z,B6+1`` (call 92), and an external
+        scalar's address by ``Z BAU+2 @*X,B6+1`` (1967 p.88-89, p.91);
+        the rest as `Generator.push`.
         """
         if (word := self.passed_function(arg)) is not None:
             self.emit("CLA+2", word, "B6+1")
+            return
+        if isinstance(arg, Name) and arg.name == "Z":
+            # The Z register's address, 0: "actually zero on the B6-list"
+            # (LIB67 p.129), which a routine can test for null (planner's
+            # call 92).
+            self.emit("CLA+2", "@Z", "B6+1")
             return
         if isinstance(arg, Name):
             sym = self.symbol(arg.name)

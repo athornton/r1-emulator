@@ -88,6 +88,7 @@ from .runtime import (
     rows,
 )
 from .scribe import prescribe, scribe
+from .statistics import chisq, max_, mean, min_, modul, qconf, randm, stndv
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -924,6 +925,47 @@ def _registry() -> dict[str, NamedStandIn]:
             "LIB67 p.132-133; planner's call 49",
             "B6-list A1..AK, F, N, TITLE, LIMIT, -(K+4) (dropped); "
             "LINCT, PAGCT",
+        ),
+        NamedStandIn("MEAN", mean, "LIB67 p.109", "T7 -> U, T7 (float)"),
+        NamedStandIn(
+            "STNDV",
+            stndv,
+            "LIB67 p.150; planner's call 81",
+            "T7 -> U, T7 (float)",
+            reconstruction="stndv-divisor",
+        ),
+        NamedStandIn(
+            "MAX", max_, "LIB67 p.104; planner's call 80", t7 + " (integer)"
+        ),
+        NamedStandIn(
+            "MIN", min_, "LIB67 p.112; planner's call 80", t7 + " (integer)"
+        ),
+        NamedStandIn(
+            "CHISQ",
+            chisq,
+            "LIB67 p.47",
+            "B6-list A, B (dropped) -> U, T7 (float)",
+        ),
+        NamedStandIn(
+            "QCONF",
+            qconf,
+            "LIB67 p.134; planner's call 82",
+            "B6-list A, B (dropped) -> U, T7 (float)",
+            reconstruction="qconf-normalised",
+        ),
+        NamedStandIn(
+            "MODUL",
+            modul,
+            "LIB67 p.118; planner's call 84",
+            "B6-list A, B (dropped) -> U, T7 (integer)",
+            reconstruction="modul-sign",
+        ),
+        NamedStandIn(
+            "RANDM",
+            randm,
+            "LIB67 p.135; planner's call 83",
+            "T7 -> U, T7 (float); not 1967's numbers",
+            reconstruction="randm-generator",
         ),
         NamedStandIn(
             "←INOU",

@@ -21,6 +21,7 @@ __all__ = [
     "LIBRARY_1967",
     "PRIVATE_REFUSED",
     "RECOGNISED_1967",
+    "SPECIAL_1967",
     "VOCABULARY_1964",
     "VOCABULARY_1967",
     "LibraryFunction",
@@ -261,6 +262,16 @@ def _entries_1967() -> dict[str, LibraryFunction]:
         # CONTROL is in the 1967 vocabulary (p.8) but not described;
         # 1964's arguments (1964 p.14) are kept.
         LibraryFunction("CONTR", None, (s, s, s, s), s, explicit_only=True),
+        # The statistics routines (`statistics`; LIB67 p.109, p.150,
+        # p.104, p.112, p.47, p.134, p.118, p.135).
+        LibraryFunction("MEAN", None, (v,), Type.FLOAT),
+        LibraryFunction("STNDV", None, (v,), Type.FLOAT),
+        LibraryFunction("MAX", None, (v,), Type.INTEGER),
+        LibraryFunction("MIN", None, (v,), Type.INTEGER),
+        LibraryFunction("CHISQ", None, (v, v), Type.FLOAT),
+        LibraryFunction("QCONF", None, (v, v), Type.FLOAT),
+        LibraryFunction("MODUL", None, (s, s), Type.INTEGER),
+        LibraryFunction("RANDM", None, (s,), Type.FLOAT),
     ]
     return {e.name: e for e in entries}
 
@@ -341,8 +352,24 @@ _NOT_ROUTINES_1967 = frozenset(
     ]
 )
 
+SPECIAL_1967 = frozenset(
+    {"MADD", "MSUB", "MMPY", "MCOPY", "MFLT", "SMMPY", "SMDIV", "MPOWE"}
+    | {"FXEXP", "FLEX"}
+)
+"""LIB67's routines for special execution, which the compiler calls and a
+user may not name: "In the Genie language only function execution may be
+specified" (LIB67 p.18; planner's call 79).  FLEX is p.8's spelling of
+LIB67's FLEXP."""
+
 RECOGNISED_1967: dict[str, int] = dict.fromkeys(
-    sorted(VOCABULARY_1967 - _NOT_ROUTINES_1967 - set(LIBRARY_1967)), 3
+    sorted(
+        VOCABULARY_1967
+        - _NOT_ROUTINES_1967
+        - set(LIBRARY_1967)
+        - SPECIAL_1967
+        - {"CALL"}  # the Magnetic Tape System's (planner's call 79)
+    ),
+    3,
 )
 """The other library routines of 1967 p.8, which analysis refuses with
 ``not implemented yet: NAME (milestone 3)`` (planner's call 59): each

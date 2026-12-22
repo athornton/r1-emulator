@@ -93,6 +93,11 @@ Every routine called by TSR returns through PF.
 | MPOWE | LIB67 p.121; 1967 p.64; call 60 | codeword address in U (null: U\*), integer power in R → U\* |
 | SCRIB | LIB67 p.139-143; 1967 p.41, p.81 | A1 … AK, F, −(K+1) on the B6-list, dropped; counts lines in LINCT |
 | PRESC | LIB67 p.132-133; call 49 | A1 … AK, F, N, TITLE, LIMIT, −(K+4) on the B6-list, dropped; LINCT, PAGCT |
+| MEAN, STNDV | LIB67 p.109, p.150; call 81 | `*` codeword address in T7 → U, T7 (floating point) |
+| MAX, MIN | LIB67 p.104, p.112; call 80 | `*` codeword address in T7 → U, T7, the index (integer) |
+| CHISQ, QCONF | LIB67 p.47, p.134; call 82 | A, B on the B6-list, dropped → U, T7 (floating point) |
+| MODUL | LIB67 p.118; call 84 | the addresses of A, B on the B6-list, dropped → U, T7 (integer) |
+| RANDM | LIB67 p.135; call 83 | T7 → U, T7 (floating point); our generator, not 1967's numbers |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |

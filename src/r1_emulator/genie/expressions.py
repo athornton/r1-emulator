@@ -346,6 +346,7 @@ class ExpressionParser:
             key in self.functions
             or key in self.rules.library
             or key in self.rules.recognised
+            or key in self.rules.special
         )
 
     def primary(self, *, pred: bool) -> Pred:

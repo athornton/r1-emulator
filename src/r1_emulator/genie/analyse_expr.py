@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 
 from ..word import WORD_MASK
 from .dialect import GenieError, not_yet, refused_1964
-from .library import RECOGNISED_1967, LibraryFunction, Shape, Storage, Type
+from .library import LibraryFunction, Shape, Storage, Type
 from .nodes import (
     Abs,
     Address,
@@ -425,8 +425,7 @@ class ExpressionAnalyser:
         key = _key(call.name)
         if key == self.own:
             self.own_call(call, line)
-        if key in self.rules.recognised:
-            raise not_yet(line, call.name, milestone=RECOGNISED_1967[key])
+        self.not_a_function(key, call.name, line)
         if lib := self.rules.library.get(key):
             return self.library_call(lib, call, line, explicit=explicit)
         sym = self.symbols.get(self.resolve(key))
@@ -440,6 +439,29 @@ class ExpressionAnalyser:
         for a in call.args:
             self.argument(a, line)
         return sym.type, sym.shape
+
+    def not_a_function(self, key: str, name: str, line: int) -> None:
+        """Refuse a library name a program may not use (planner's call 79)
+        or not implemented yet (call 59).
+
+        "In the Genie language only function execution may be specified"
+        (LIB67 p.18): the routines for special execution are the
+        compiler's, and CALL is the Magnetic Tape System's (MT p.8).
+        """
+        if key == "CALL" and key in self.rules.special:
+            raise self.error(
+                line,
+                "CALL is the Magnetic Tape System's resident program (MT "
+                "p.8), not a library function (LIB67 p.18)",
+            )
+        if key in self.rules.special:
+            raise self.error(
+                line,
+                f"{name} is a library routine for special execution, not a "
+                "function (LIB67 p.18)",
+            )
+        if key in self.rules.recognised:
+            raise not_yet(line, name, milestone=self.rules.recognised[key])
 
     def fast_argument(
         self, name: str, args: Sequence[Expr], line: int
@@ -503,11 +525,28 @@ class ExpressionAnalyser:
         ]
         if lib.name != "CONTR":
             self.library_shapes(lib.name, call.name, got, line)
+        if lib.name == "MODUL":
+            self.integer_arguments(call, got, line)
         if isinstance(lib.result, Type):
             return lib.result, Shape.SCALAR
         if lib.name == "INV" and not self.is_1967:
             return Type.FLOAT, lib.result
         return got[0][0], lib.result
+
+    def integer_arguments(
+        self, call: Call, got: Sequence[tuple[Type, Shape]], line: int
+    ) -> None:
+        """Check that MODUL's arguments are integers, or Z: "where A and
+        B are integers" (LIB67 p.118).
+        """
+        for k, (a, (t, _)) in enumerate(zip(call.args, got, strict=True), 1):
+            zero = isinstance(a, Name) and a.name == "Z"
+            if t is not Type.INTEGER and not zero:
+                raise self.error(
+                    line,
+                    f"argument {k} of {call.name} must be an integer "
+                    "(LIB67 p.118)",
+                )
 
     def own_call(self, call: Call, line: int) -> None:
         """Refuse a call to itself, except from an RSEQ (1967 p.16)."""
@@ -535,8 +574,7 @@ class ExpressionAnalyser:
         """
         if self.is_1967 and isinstance(a, Name):
             key = self.name_key(a.name)
-            if key in self.rules.recognised:
-                raise not_yet(line, a.name, milestone=RECOGNISED_1967[key])
+            self.not_a_function(key, a.name, line)
             if key in self.rules.library:
                 return
             sym = self.symbols.get(self.resolve(key))

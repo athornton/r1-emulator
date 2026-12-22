@@ -527,6 +527,8 @@ def test_stand_ins_are_listed() -> None:
         *("MADD", "MSUB", "SMMPY", "SMDIV", "MMPY", "TRAN"),
         *("INV", "DET", "SOLN", "MPOWE"),
         *("SCRIB", "PRESC"),
+        *("MEAN", "STNDV", "MAX", "MIN", "CHISQ", "QCONF", "MODUL"),
+        "RANDM",
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

@@ -13,6 +13,7 @@ from r1_emulator.genie.dialect import not_yet, refused_1964
 from r1_emulator.genie.library import (
     LIBRARY_1967,
     RECOGNISED_1967,
+    SPECIAL_1967,
     VOCABULARY_1967,
     Shape,
     Type,
@@ -153,6 +154,9 @@ def test_library_1967() -> None:
         *("ATANH", "GAMMA", "LGAMM", "FIX", "FLOAT", "EVEN", "ODD"),
         *("LENGT", "ROW", "COL", "TRAN", "INV", "DET", "SOLN"),
         *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
+        # milestone 3, Task 8 (planner's calls 79-84)
+        *("MEAN", "STNDV", "MAX", "MIN", "CHISQ", "QCONF", "MODUL"),
+        "RANDM",
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
     assert LIBRARY_1967["SOLN"].args == (Shape.MATRIX, Shape.VECTOR)
@@ -163,12 +167,14 @@ def test_library_1967() -> None:
     assert explicit == {"VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"}
     # Every 1967 refusal names a milestone (final review ruling).
     assert RECOGNISED_1967["FFT"] == 3
-    assert RECOGNISED_1967["MEAN"] == 3
+    assert RECOGNISED_1967["PLOT"] == 3  # MEAN until milestone 3's Task 8
     assert RECOGNISED_1967["CSQR"] == 3
     assert RECOGNISED_1967["MOD"] == 3
     assert not set(RECOGNISED_1967) & set(LIBRARY_1967)
     assert "PRINT" not in RECOGNISED_1967
     assert "LINCT" not in RECOGNISED_1967
+    # The special routines and CALL are errors, not refusals (call 79).
+    assert not set(RECOGNISED_1967) & (SPECIAL_1967 | {"CALL"})
 
 
 # ------------------------------------------------------------ programs
