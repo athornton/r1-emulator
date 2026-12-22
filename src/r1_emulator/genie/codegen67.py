@@ -450,10 +450,10 @@ class Generator1967(NonScalar1967, Text1967, Generator):
 
     @override
     def call(self, c: Call) -> None:
-        """VSPACE and MSPACE of an ARRAY mark its codeword with the a-bit
-        first, ``CLA A,U->B1; CLA B1; ORU a-bit; STO @B1``, for the
-        routine cannot tell an ARRAY from its arguments (planner's call
-        47; `matrices`); the rest as `Generator.call`.
+        """VSPACE, MSPACE and MTAKE of an ARRAY mark its codeword with the
+        a-bit first, ``CLA A,U->B1; CLA B1; ORU a-bit; STO @B1``, for the
+        routine cannot tell an ARRAY from its arguments (planner's calls
+        47 and 94; `matrices`, `forms`); the rest as `Generator.call`.
 
         RECONSTRUCTION array-a-bit: how an ARRAY is stored and how VSPACE
         and MSPACE know one. Evidence: 1967 p.13 makes an ARRAY a vector
@@ -465,13 +465,16 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         (a matrix ARRAY's row codewords have it too); the compiler ORs
         `ARRAY_MARK` into the codeword before VSPACE or MSPACE of an
         ARRAY, and the routines take a codeword as an ARRAY's by
-        `matrices._is_array`'s test.
+        `forms.is_array`'s test.  MTAKE of an ARRAY is marked too: its
+        lowest level holds null codewords, the ARRAY's elements, as
+        MSPACE's does (LIB67 p.125 "an n-dimensional array of zeroes";
+        planner's call 94).
         """
         key = ap2_name(c.name)
         if key in ("SCRIB", "PRESC"):
             self.scribe(c)
             return
-        if key in ("VSPAC", "MSPAC") and c.args:
+        if key in ("VSPAC", "MSPAC", "MTAKE") and c.args:
             first = c.args[0]
             if isinstance(first, Name) and self.is_array(first.name):
                 self.to_b(self.symbol(first.name), "B1")

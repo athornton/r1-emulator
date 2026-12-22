@@ -90,7 +90,7 @@ def used_by(m: Machine, rid: str) -> None:
     """Record RID for the GENIE layout that M belongs to, if any.
 
     For the helpers that are handed only the machine (`runtime.fail`,
-    `matrices.error_line`).
+    `runtime.error_line`).
     """
     s = genie_spirel(m)
     if s is not None:

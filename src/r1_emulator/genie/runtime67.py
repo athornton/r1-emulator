@@ -43,7 +43,7 @@ from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
 from .dialect import not_yet
-from .forms import standard, ttake
+from .forms import atake, mindex, minsert, mpatch, mtake, standard, ttake
 from .library import Shape
 from .matrices import (
     col,
@@ -1016,6 +1016,39 @@ def _registry() -> dict[str, NamedStandIn]:
             ttake,
             "LIB67 p.154; planner's call 93",
             "B6-list A, N (dropped); A made upper triangular",
+        ),
+        NamedStandIn(
+            "MINDE",
+            mindex,
+            "LIB67 p.113",
+            "B6-list i, b, V or ir, br, ic, bc, M (dropped); codewords "
+            "changed in place",
+        ),
+        NamedStandIn(
+            "MINSE",
+            minsert,
+            "LIB67 p.114",
+            "B6-list n, r (Z: after the last), V or n, r, k, M (dropped); "
+            "V or M made anew",
+        ),
+        NamedStandIn(
+            "MPATC",
+            mpatch,
+            "LIB67 p.119",
+            "B6-list [what], [from], [to] (dropped); words copied into TV "
+            "or TM",
+        ),
+        NamedStandIn(
+            "MTAKE",
+            mtake,
+            "LIB67 p.125; planner's call 94",
+            "B6-list A, D1 ... DN, N (dropped); A made",
+        ),
+        NamedStandIn(
+            "ATAKE",
+            atake,
+            "LIB67 p.26; planner's call 94",
+            "B6-list A, D1 ... Dm, Z, D1 ... Dn, N (dropped); A made",
         ),
         NamedStandIn(
             "PLOT",

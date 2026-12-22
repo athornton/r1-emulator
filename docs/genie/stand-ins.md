@@ -104,6 +104,11 @@ Every routine called by TSR returns through PF.
 | VREV | LIB67 p.155 | `*` codeword address in T7; A reversed in place |
 | DIAG | LIB67 p.81; call 87 | A, B (Z: no eigenvectors), C on the B6-list, dropped; A diagonalized in place, B made |
 | TTAKE | LIB67 p.154; call 93 | A, N on the B6-list, dropped; A made N × N upper triangular (`genie.forms`) |
+| MINDE | LIB67 p.113 | i, b, V or ir, br, ic, bc, M on the B6-list, dropped; the codewords' initial indices and B-mods changed in place (`genie.forms`) |
+| MINSE | LIB67 p.114 | n, r (Z: after the last), V or n, r, k, M on the B6-list, dropped; V or M made anew |
+| MPATC | LIB67 p.119 | [what], [from], [to] on the B6-list, dropped; words copied into TV or TM |
+| MTAKE | LIB67 p.125; call 94 | A, D1 … DN, N on the B6-list, dropped; A made an N-dimensional array of zeros |
+| ATAKE | LIB67 p.26; call 94 | A, D1 … Dm, Z, D1 … Dn, N on the B6-list, dropped; A made an ARRAY of n-dimensional arrays |
 | PLOT | LIB67 p.129-130; call 90 | A, B (Z: the indices) on the B6-list, dropped; printer lines (`genie.plot`) |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |

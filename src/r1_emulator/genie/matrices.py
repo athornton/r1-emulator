@@ -60,9 +60,9 @@ from typing import TYPE_CHECKING
 
 from ..cpu import Halt, Machine
 from ..word import SHORT_MASK, float_word, int_to_word, mant_to_int
-from .forms import initial_index, standard
+from .forms import initial_index, is_array, standard
 from .library import ARRAY_MARK, Shape
-from .reconstruction import used, used_by
+from .reconstruction import used
 from .runtime import (
     STAR,
     accumulator_or,
@@ -70,6 +70,7 @@ from .runtime import (
     cells,
     create,
     dimensions,
+    error_line,
     fail,
     fill,
     format_number,
@@ -153,23 +154,6 @@ def write_new_accumulator(
     create(s, m, s.accumulator, dims, made)
 
 
-def error_line(m: Machine, name: str, what: str) -> None:
-    """Print the library's error line ``ERROR IN NAME WHAT`` and go on
-    (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
-    ``DIMENSIONS``, ``SINGULAR`` or ``ARGUMENT x``.
-
-    RECONSTRUCTION library-error-line: what the 1967 library prints for
-    an error. Evidence: LIB67 p.4-5 and the routines' pages (p.88 FIX,
-    p.96 INV, p.103 MADD and others) say that a routine "prints error
-    message" and give the result; the message's text, ←ERPR's, is lost
-    (planner's call 32). Ours: the printer line ``ERROR IN NAME WHAT``,
-    WHAT being ``ARGUMENT x`` with x as PRINT prints it, ``OPERAND``,
-    ``DIMENSIONS`` or ``SINGULAR``, and the run goes on.
-    """
-    used_by(m, "library-error-line")
-    m.printer.lines.append(f"ERROR IN {name} {what}")
-
-
 def _value(s: GenieSpirel, at: int, name: str | None = None) -> _Value | None:
     """Return the shape and values of the non-scalar at AT, or None.
 
@@ -239,18 +223,6 @@ def _divide(x: _Number, y: _Number) -> _Number:
     return x / y
 
 
-def _is_array(s: GenieSpirel, at: int) -> bool:
-    """Say whether the codeword at AT is an ARRAY's, or its mark."""
-    mem = s.machine.mem
-    cw = mem[at]
-    if not cw & ARRAY_MARK:
-        return False
-    if cw == ARRAY_MARK or not cw & STAR:
-        return True
-    first, n = s.block(at)
-    return n > 0 and bool(mem[first] & ARRAY_MARK)
-
-
 # ------------------------------------------------------ VSPACE, MSPACE
 
 
@@ -281,7 +253,7 @@ def _space(name: str, count: int) -> _StandIn:
                 return
             dims.append(n)
         m.b[6] = b6 - count
-        array = _is_array(s, at)
+        array = is_array(s, at)
         if m.mem[at] == ARRAY_MARK:
             m.mem[at] = 0
         shape = (dims[0], dims[1] if count == 3 else None)
@@ -319,7 +291,7 @@ def mcopy(s: GenieSpirel, m: Machine) -> None:
     if values is None:
         _no_operation(m, "MCOPY")
         return
-    if _is_array(s, src):
+    if is_array(s, src):
         fail(m, "MCOPY of an ARRAY")
         return
 
@@ -353,11 +325,15 @@ def length(name: str) -> _StandIn:
     (LIB67 p.99, p.137).  It is the codeword's n: ROW is LENGT's routine
     (p.137 "Support: program LENGTH"; 1967 p.61 words 14-15).  A null
     codeword gives 0 and the error line.
+
+    Any form is read: p.99 and p.137 take "a vector" and "a matrix", not
+    a standard one, and the length is the codeword's whatever its
+    initial index and B-mods (MINDEX's and TTAKE's forms; planner's
+    call 93 is about the routines that operate on the elements).
     """
 
     def routine(s: GenieSpirel, m: Machine) -> None:
-        if not standard(s, m, name, m.a[7] & SHORT_MASK):
-            return
+        del s
         cw = m.mem[m.a[7] & SHORT_MASK]
         if cw == 0:
             error_line(m, name, "OPERAND")
@@ -370,16 +346,23 @@ def col(s: GenieSpirel, m: Machine) -> None:
     """COL: the number of columns of the matrix whose codeword address is
     in T7, an integer in U and T7 (LIB67 p.59).  A null codeword gives 0
     and the error line; a vector stops the run (p.59: "A is a matrix").
+
+    As for ROW, any initial indices and B-mods are read (p.59 takes "a
+    matrix"), but a matrix whose rows differ in length has no one number
+    of columns: it stops the run, TTAKE's as not standard (planner's call
+    93).
     """
     at = m.a[7] & SHORT_MASK
-    if not standard(s, m, "COL", at):
-        return
     if m.mem[at] == 0:
         error_line(m, "COL", "OPERAND")
         result(m, int_to_word(0))
         return
     if not m.mem[at] & STAR:
         fail(m, "COL of a vector (LIB67 p.59: A is a matrix)")
+        return
+    if len({len(r) for r in cells(s, at)}) > 1:
+        if standard(s, m, "COL", at):
+            fail(m, f"the matrix at {at:o} has rows of different lengths")
         return
     result(m, int_to_word(dimensions(s, at)[1] or 0))
 

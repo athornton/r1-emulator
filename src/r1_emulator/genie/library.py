@@ -12,6 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 __all__ = [
     "ARRAY_MARK",
@@ -23,6 +27,7 @@ __all__ = [
     "PRIVATE_REFUSED",
     "RECOGNISED_1967",
     "SPECIAL_1967",
+    "VARIABLE_ARGS_1967",
     "VOCABULARY_1964",
     "VOCABULARY_1967",
     "Z_ARGUMENTS_1967",
@@ -285,6 +290,13 @@ def _entries_1967() -> dict[str, LibraryFunction]:
         LibraryFunction("DIAG", None, (m, m, s), m, explicit_only=True),
         LibraryFunction("TTAKE", None, (m, s), m, explicit_only=True),
         LibraryFunction("PLOT", None, (v, v), s, explicit_only=True),
+        # The routines of Task 10 (`forms`; LIB67 p.113, p.114, p.119,
+        # p.125, p.26) take a variable number of arguments, checked by
+        # `VARIABLE_ARGS_1967`; their args are left empty here.
+        *(
+            LibraryFunction(name, None, (), s, explicit_only=True)
+            for name in ("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE")
+        ),
     ]
     return {e.name: e for e in entries}
 
@@ -378,6 +390,103 @@ FLOATING_RESULT_1967 = frozenset({"CONVL", "CRCOR", "ORTHO"})
 """The 1967 routines whose vector or matrix result is floating whatever
 their arguments' type: they float an integer operand first (LIB67 p.62,
 p.66, p.127; planner's call 89)."""
+
+
+def _one_of(
+    name: str, text: str, *forms: tuple[Shape, ...]
+) -> Callable[[Sequence[Shape]], str | None]:
+    """Return a checker that takes the argument shapes FORMS and refuses
+    any other with ``NAME takes TEXT``.
+    """
+
+    def check(shapes: Sequence[Shape]) -> str | None:
+        return None if tuple(shapes) in forms else f"{name} takes {text}"
+
+    return check
+
+
+def _take(
+    name: str, page: str, most: int
+) -> Callable[[Sequence[Shape]], str | None]:
+    """Return MTAKE's or ATAKE's checker: A, then at most MOST scalars
+    before the scalar N (LIB67 p.125, p.26).  MTAKE's A is a VECTOR with
+    one dimension, a MATRIX with two or more, or an ARRAY; ATAKE's is an
+    ARRAY, with at least three arguments between A and N (D1, Z, D1).
+    """
+    scalar = Shape.SCALAR
+    fewest = 3 if name == "ATAKE" else 1
+
+    def check(shapes: Sequence[Shape]) -> str | None:
+        between = len(shapes) - 2
+        allowed = (
+            {Shape.ARRAY}
+            if name == "ATAKE"
+            else {Shape.VECTOR, Shape.MATRIX, Shape.ARRAY}
+        )
+        if (
+            len(shapes) < 2
+            or shapes[0] not in allowed
+            or any(x is not scalar for x in shapes[1:])
+            or not fewest <= between <= most
+        ):
+            what = (
+                "an ARRAY" if name == "ATAKE" else "a vector, matrix or ARRAY"
+            )
+            return (
+                f"{name} takes A, {what}, then {fewest} to {most} scalars "
+                f"and N ({page})"
+            )
+        if shapes[0] is Shape.VECTOR and between != 1:
+            return f"{name}: a vector has one dimension ({page})"
+        if shapes[0] is Shape.MATRIX and between < 2:
+            return f"{name}: a matrix has two or more dimensions ({page})"
+        return None
+
+    return check
+
+
+def _variable_args() -> dict[str, Callable[[Sequence[Shape]], str | None]]:
+    s, v, m = Shape.SCALAR, Shape.VECTOR, Shape.MATRIX
+    return {
+        "MINDE": _one_of(
+            "MINDEX",
+            "(i,b,V) for a vector or (ir,br,ic,bc,M) for a matrix "
+            "(LIB67 p.113)",
+            (s, s, v),
+            (s, s, s, s, m),
+        ),
+        "MINSE": _one_of(
+            "MINSERT",
+            "(n,r,V) for a vector or (n,r,k,M) for a matrix (LIB67 p.114)",
+            (s, s, v),
+            (s, s, s, m),
+        ),
+        # [what], [from], [to]: m, i, FV, k, TV; 1,m or n,1, i, FV, k, l,
+        # TM; 1,m or n,1, i, j, FM, k, TV; n,m, i, j, FM, k, l, TM.
+        "MPATC": _one_of(
+            "MPATCH",
+            "([what],[from],[to]): from i,FV or i,j,FM, to k,TV or "
+            "k,l,TM, and [what] m for a vector to a vector, else two "
+            "numbers (LIB67 p.119)",
+            (s, s, v, s, v),
+            (s, s, s, v, s, s, m),
+            (s, s, s, s, m, s, v),
+            (s, s, s, s, m, s, s, m),
+        ),
+        "MTAKE": _take("MTAKE", "LIB67 p.125", 5),
+        "ATAKE": _take("ATAKE", "LIB67 p.26", 6),
+    }
+
+
+VARIABLE_ARGS_1967: dict[str, Callable[[Sequence[Shape]], str | None]] = (
+    _variable_args()
+)
+"""The 1967 routines whose number of arguments varies, each with the
+checker of its arguments' shapes, which returns an error text or None
+(LIB67 p.113, p.114, p.119, p.125, p.26; planner's call 94).  The
+stand-ins read the B6-list backward from the last argument (`forms`),
+so no count word is pushed, as LIB67 p.17 has none."""
+
 
 SPECIAL_1967 = frozenset(
     {"MADD", "MSUB", "MMPY", "MCOPY", "MFLT", "SMMPY", "SMDIV", "MPOWE"}

@@ -1,6 +1,7 @@
 """Tests for the 1967 library's naming rules, Z arguments, the
-statistics routines, and CONVL, CRCOR, ORTHOG, VREV, DIAG, TTAKE and
-PLOT (LIB67; planner's calls 79-90, 92, 93).
+statistics routines, CONVL, CRCOR, ORTHOG, VREV, DIAG, TTAKE and PLOT,
+and MINDEX, MINSERT, MPATCH, MTAKE and ATAKE (LIB67; planner's calls
+79-90, 92-94).
 
 Expected values are worked by hand from LIB67's descriptions, in the
 comments beside each.
@@ -17,7 +18,7 @@ from r1_emulator.cpu import Halt
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.dialect import GenieError
 from r1_emulator.genie.forms import initial_index
-from r1_emulator.genie.library import Shape
+from r1_emulator.genie.library import _COMPLEX_1967, RECOGNISED_1967, Shape
 from r1_emulator.genie.plot import PAGE_LINES, PAGE_WIDTH, plot_lines
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.genie.runtime import cells, number, rows
@@ -1119,3 +1120,711 @@ def test_task9_routines_of_parameters_in_an_rseq() -> None:
             *vector_lines("U2", [2.0, 1.0]),
         ],
     )
+
+
+# ------------------------------------------- MINDEX, MINSERT, MPATCH
+#
+# LIB67 p.113 (MINDEX), p.114 (MINSERT) and p.119 (MPATCH); planner's
+# calls 93 and 94.  The inserted zeros are integer words, as STEX's are,
+# so they read back as 0 (`values_of` gives numbers).
+
+
+def codeword_of(result: RunResult[Spirel1968], name: str) -> int:
+    s = result.spirel
+    vt = s.lookup(name)
+    assert vt is not None, name
+    return s.machine.mem[vt]
+
+
+def test_minsert_vector() -> None:
+    # n = 2 zeros become elements 2 and 3; then n = 0 deletes element 2
+    # "and all following".
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINSERT(2,2,V)",
+        "    W = V",
+        "    EXECUTE MINSERT(0,2,V)",
+        define=("VECTORS V,W",),
+        data=vdata([1.0, 2.0, 3.0]),
+    )
+    ok(result)
+    assert values_of(result, "W") == [[1.0, 0, 0, 2.0, 3.0]]
+    assert values_of(result, "V") == [[1.0]]
+
+
+def test_minsert_deletes() -> None:
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINSERT(-1,2,V)",
+        define=("VECTOR V",),
+        data=vdata([1.0, 2.0, 3.0]),
+    )
+    ok(result)
+    assert values_of(result, "V") == [[1.0, 3.0]]
+
+
+def test_minsert_after_the_last() -> None:
+    # "If argument r is null, MINSERT inserts n elements ... after the
+    # last."
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINSERT(2,Z,V)",
+        define=("VECTOR V",),
+        data=vdata([1.0, 2.0, 3.0]),
+    )
+    ok(result)
+    assert values_of(result, "V") == [[1.0, 2.0, 3.0, 0, 0]]
+
+
+def test_minsert_rows_and_columns() -> None:
+    # k = 1: a row of zeros becomes row 2; k = 2: column 1 deleted.
+    _, result = run(
+        "    DATA M",
+        "    EXECUTE MINSERT(1,2,1,M)",
+        "    P = M",
+        "    EXECUTE MINSERT(-1,1,2,M)",
+        "    K = ROW(M)",
+        "    L = COL(M)",
+        "    PRINT K,L",
+        define=("MATRICES M,P", "INTEGERS K,L"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    assert values_of(result, "P") == [[1.0, 2.0], [0, 0], [3.0, 4.0]]
+    assert values_of(result, "M") == [[2.0], [0], [4.0]]
+    assert_printout(result.printer[-1:], scalars(("K", 3), ("L", 1)))
+
+
+def test_minsert_keeps_the_form() -> None:
+    # After MINDEX(3,0,V) the elements are V_3, V_4, V_5; MINSERT(1,4,V)
+    # puts a zero at index 4, and the form stays (initial index 3).
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINDEX(3,0,V)",
+        "    EXECUTE MINSERT(1,4,V)",
+        "    P = V_3",
+        "    Q = V_4",
+        "    R2 = V_5",
+        "    K = LENGTH(V)",
+        "    PRINT P,Q,R2,K",
+        define=("VECTOR V", "INTEGER K"),
+        data=vdata([1.0, 2.0, 3.0]),
+    )
+    ok(result)
+    assert_printout(
+        result.printer[-1:],
+        scalars(("P", 1.0), ("Q", 0), ("R2", 2.0), ("K", 4)),
+    )
+    assert initial_index(codeword_of(result, "V")) == 3
+
+
+def test_minsert_deleting_everything_frees() -> None:
+    _, result = run(
+        "    DATA V,M",
+        "    EXECUTE MINSERT(0,1,V)",
+        "    EXECUTE MINSERT(-2,1,2,M)",
+        define=("VECTOR V", "MATRIX M"),
+        data=vdata([1.0, 2.0]) + mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    assert codeword_of(result, "V") == 0
+    assert codeword_of(result, "M") == 0
+
+
+@pytest.mark.parametrize(
+    ("line", "detail"),
+    [
+        (
+            "    EXECUTE MINSERT(-2,3,V)",
+            "MINSE: element 3 is outside the vector (LIB67 p.114)",
+        ),
+        (
+            "    EXECUTE MINSERT(1,5,V)",
+            "MINSE: element 5 is outside the vector (LIB67 p.114)",
+        ),
+        (
+            "    EXECUTE MINSERT(1,1,3,M)",
+            "MINSE: k is 3, not 1 or 2 (LIB67 p.114)",
+        ),
+        (
+            "    EXECUTE MINSERT(1,1,E)",
+            "MINSE: the operand is not a vector or matrix (LIB67 p.114)",
+        ),
+        (
+            "    EXECUTE MINSERT(1.0,1,V)",
+            "MINSE: 1.0 is not an integer (LIB67 p.114)",
+        ),
+    ],
+)
+def test_minsert_errors_stop_the_run(line: str, detail: str) -> None:
+    # "Errors: none": what p.114 does not cover stops the run (call 13).
+    _, result = run(
+        "    DATA V,M",
+        line,
+        define=("VECTORS V,E", "MATRIX M"),
+        data=vdata([1.0, 2.0, 3.0]) + mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == f"GENIE: {detail}"
+
+
+def test_mpatch_vector_to_vector() -> None:
+    # m = 2 elements of FV from element 2 into TV from element 1.
+    _, result = run(
+        "    DATA FV,TV",
+        "    EXECUTE MPATCH(2,2,FV,1,TV)",
+        define=("VECTORS FV,TV",),
+        data=vdata([1.0, 2.0, 3.0]) + vdata([0.0, 0.0, 0.0]),
+    )
+    ok(result)
+    assert values_of(result, "TV") == [[2.0, 3.0, 0.0]]
+    assert values_of(result, "FV") == [[1.0, 2.0, 3.0]]
+
+
+def test_mpatch_row_of_matrix() -> None:
+    # p.119's chart, FM(i,j) to TM(k,l): "n rows x m cols, [what] as
+    # n,m".  n = 1, m = 2: row 1 of M, from (1,1), into N at (2,1).
+    _, result = run(
+        "    DATA M,N",
+        "    EXECUTE MPATCH(1,2,1,1,M,2,1,N)",
+        define=("MATRICES M,N",),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]) + mdata([[0.0, 0.0]] * 2),
+    )
+    ok(result)
+    assert values_of(result, "N") == [[0.0, 0.0], [1.0, 2.0]]
+
+
+def test_mpatch_six_arguments_are_not_a_form() -> None:
+    # MPATCH(1,2,M,1,1,N) gives FM no i,j: no line of p.119's chart.
+    message = error(
+        wrap(
+            "TP(Z).=SEQ",
+            "    EXECUTE MPATCH(1,2,M,1,1,N)",
+            "END",
+            define=("MATRICES M,N",),
+        )
+    )
+    assert message.startswith("MPATCH takes ([what],[from],[to])")
+    assert message.endswith("(LIB67 p.119)")
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "want"),
+    [
+        # FV to TM: "m elements into row k, [what] as 1,m".
+        ("    EXECUTE MPATCH(1,2,1,FV,2,1,N)", "N", [[0, 0], [5.0, 6.0]]),
+        # FV to TM: "n elements into col l, [what] as n,1".
+        ("    EXECUTE MPATCH(2,1,1,FV,1,2,N)", "N", [[0, 5.0], [0, 6.0]]),
+        # FM to TV: "m elements from row i, [what] as 1,m".
+        ("    EXECUTE MPATCH(1,2,2,1,M,1,TV)", "TV", [[3.0, 4.0, 0]]),
+        # FM to TV: "n elements from col j, [what] as n,1".
+        ("    EXECUTE MPATCH(2,1,1,2,M,2,TV)", "TV", [[0, 2.0, 4.0]]),
+    ],
+)
+def test_mpatch_between_vector_and_matrix(
+    line: str, name: str, want: list[list[float]]
+) -> None:
+    _, result = run(
+        "    DATA FV,M",
+        "    EXECUTE MSPACE(N,2,2)",
+        "    EXECUTE VSPACE(TV,3)",
+        line,
+        define=("VECTORS FV,TV", "MATRICES M,N"),
+        data=vdata([5.0, 6.0]) + mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    assert values_of(result, name) == want
+
+
+def test_mpatch_from_a_computed_vector() -> None:
+    # An input argument may be an expression (LIB67 p.18).
+    _, result = run(
+        "    DATA FV",
+        "    EXECUTE VSPACE(TV,2)",
+        "    EXECUTE MPATCH(2,1,FV+FV,1,TV)",
+        define=("VECTORS FV,TV",),
+        data=vdata([1.0, 2.0]),
+    )
+    ok(result)
+    assert values_of(result, "TV") == [[2.0, 4.0]]
+
+
+@pytest.mark.parametrize(
+    ("line", "detail"),
+    [
+        (
+            "    EXECUTE MPATCH(2,2,FV,2,TV)",
+            "MPATC: the part is not inside both operands (LIB67 p.119)",
+        ),
+        (
+            "    EXECUTE MPATCH(2,2,1,FV,1,1,N)",
+            "MPATC: [what] is not in p.119's chart (LIB67 p.119)",
+        ),
+        (
+            "    EXECUTE MPATCH(0,1,FV,1,TV)",
+            "MPATC: [what] is not in p.119's chart (LIB67 p.119)",
+        ),
+        (
+            "    EXECUTE MPATCH(1,1,E,1,TV)",
+            "MPATC: an operand is not a vector or matrix (LIB67 p.119)",
+        ),
+    ],
+)
+def test_mpatch_errors_stop_the_run(line: str, detail: str) -> None:
+    _, result = run(
+        "    DATA FV,TV",
+        "    EXECUTE MSPACE(N,2,2)",
+        line,
+        define=("VECTORS FV,TV,E", "MATRIX N"),
+        data=vdata([1.0, 2.0]) + vdata([0.0, 0.0]),
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == f"GENIE: {detail}"
+
+
+def test_mindex_then_subscript() -> None:
+    # MINDEX(0,0,V) makes V standard (it is already); MINDEX(3,0,V)
+    # makes its first element V_3, which LENGTH still reads; PRINT takes
+    # only standard forms (call 93).
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINDEX(0,0,V)",
+        "    PRINT V",
+        "    EXECUTE MINDEX(3,0,V)",
+        "    P = V_3",
+        "    Q = V_5",
+        "    K = LENGTH(V)",
+        "    PRINT P,Q,K",
+        "    PRINT V",
+        define=("VECTOR V", "INTEGER K"),
+        data=vdata([1.0, 2.0, 3.0]),
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: PRINT: not a standard vector or matrix"
+    assert "standard-forms-only" in result.reconstructions
+    assert_printout(
+        result.printer[1:],
+        [
+            *vector_lines("V", [1.0, 2.0, 3.0]),
+            *scalars(("P", 1.0), ("Q", 3.0), ("K", 3)),
+        ],
+    )
+
+
+def test_mindex_matrix_and_back() -> None:
+    # Rows from 2, columns from 5; ROW and COL still read it; all zeros
+    # make it standard again, and PRINT takes it.
+    _, result = run(
+        "    DATA M",
+        "    EXECUTE MINDEX(2,0,5,0,M)",
+        "    P = M_(2,5)",
+        "    Q = M_(3,6)",
+        "    K = ROW(M)",
+        "    L = COL(M)",
+        "    PRINT P,Q,K,L",
+        "    EXECUTE MINDEX(0,0,0,0,M)",
+        "    PRINT M",
+        define=("MATRIX M", "INTEGERS K,L"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    assert_printout(
+        result.printer[1:2],
+        scalars(("P", 1.0), ("Q", 4.0), ("K", 2), ("L", 2)),
+    )
+    assert result.printer[2:] == format_print_1967(
+        [
+            (
+                "M",
+                Shape.MATRIX,
+                [[float_word(x) for x in r] for r in [[1.0, 2.0], [3.0, 4.0]]],
+            )
+        ]
+    )
+
+
+def test_mindex_minus_z_is_index_zero() -> None:
+    # "for i = zero, use -Z": the index field is 7777 (SP68 p.7).
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINDEX(-Z,0,V)",
+        "    P = V_0",
+        "    Q = V_1",
+        "    PRINT P,Q",
+        define=("VECTOR V",),
+        data=vdata([1.0, 2.0]),
+    )
+    ok(result)
+    assert_printout(result.printer[-1:], scalars(("P", 1.0), ("Q", 2.0)))
+    cw = codeword_of(result, "V")
+    assert cw >> 27 & 0o7777 == 0o7777
+    assert initial_index(cw) == 0
+
+
+def test_mindex_b_mod() -> None:
+    # b = 2: V is indexed by B2, so V_(5,2) is its second element (1967
+    # p.26 rule 12 loads 5 into B1 and 2 into B2); i = +0 keeps the
+    # index.  Not standard: SCRIBE refuses it.
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MINDEX(0,2,V)",
+        "    P = V_(5,2)",
+        "    PRINT P",
+        "    EXECUTE SCRIBE(V,OUT)",
+        "    CC=#END",
+        "OUT FORMAT",
+        "dd.d",
+        define=("VECTOR V",),
+        data=vdata([1.0, 2.0]),
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: SCRIB: not a standard vector or matrix"
+    assert_printout(result.printer[-1:], scalars(("P", 2.0)))
+    cw = codeword_of(result, "V")
+    assert cw >> 15 & 0o377 == 0o4
+    assert initial_index(cw) == 1
+
+
+def test_mindex_null_operand() -> None:
+    # The line, then a stop: a null codeword does not tell the three
+    # arguments of the vector form from the matrix form's five.
+    _, result = run(
+        "    EXECUTE MINDEX(3,0,V)",
+        define=("VECTOR V",),
+    )
+    assert result.halt is Halt.HANG
+    assert result.printer == ["ERROR IN MINDE OPERAND"]
+    assert result.detail == (
+        "GENIE: MINDE: the operand does not exist, so its form, and the "
+        "number of arguments, is unknown (LIB67 p.113)"
+    )
+
+
+# -------------------------------------------------------- MTAKE, ATAKE
+
+
+def test_mtake_three_dimensional() -> None:
+    # A MATRIX holding a 2 x 3 x 4 array of data, its elements addressed
+    # with three subscripts (1967 p.93, p.26 rule 12; call 94).
+    _, result = run(
+        "    EXECUTE MTAKE(C,2,3,4,3)",
+        "    C_(2,3,4) = 5.0",
+        "    P = C_(2,3,4)",
+        "    Q = C_(1,1,1)",
+        "    K = ROW(C)",
+        "    L = COL(C)",
+        "    PRINT P,Q,K,L",
+        "    PRINT C",
+        define=("MATRIX C", "INTEGERS K,L"),
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: PRINT: not a standard vector or matrix"
+    assert_printout(
+        result.printer, scalars(("P", 5.0), ("Q", 0), ("K", 2), ("L", 3))
+    )
+    s = result.spirel
+    vt = s.lookup("C")
+    assert vt is not None
+    mem = s.machine.mem
+    planes = cells(s, vt)[0]  # row 1's codewords, the third level's
+    assert [s.block(p)[1] for p in planes] == [4, 4, 4]
+    assert mem[planes[0]] >> 15 & 0o377 == 0o10  # B3
+
+
+def test_mtake_vector_and_matrix_are_standard() -> None:
+    _, result = run(
+        "    EXECUTE MTAKE(V,3,1)",
+        "    EXECUTE MTAKE(M,2,3,2)",
+        "    W = M + M",
+        "    PRINT V,W",
+        define=("VECTOR V", "MATRICES M,W"),
+    )
+    ok(result)
+    assert values_of(result, "V") == [[0, 0, 0]]
+    assert values_of(result, "W") == [[0, 0, 0], [0, 0, 0]]
+
+
+def test_mtake_array_elements() -> None:
+    # An ARRAY's lowest level holds its elements, null codewords, as
+    # MSPACE's does (call 47): each may be given a vector.
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE MTAKE(C,2,2,2,3)",
+        "    C_(2,1,2) = V",
+        "    P = (C_(2,1,2))_2",
+        "    EXECUTE MTAKE(D,3,1)",
+        "    D_3 = V",
+        "    Q = (D_3)_1",
+        "    PRINT P,Q",
+        define=("ARRAYS C,D", "VECTOR V"),
+        data=vdata([7.0, 8.0]),
+    )
+    ok(result)
+    assert_printout(result.printer[-1:], scalars(("P", 8.0), ("Q", 7.0)))
+
+
+def test_mtake_dimension_below_one() -> None:
+    # "If any Di < 1 ... MTAKE gives no result and prints an error
+    # message": A is freed and clear, and the run goes on.
+    _, result = run(
+        "    INTEGER K",
+        "    DATA M",
+        "    K = 0",
+        "    EXECUTE MTAKE(M,2,K,2)",
+        "    PRINT K",
+        define=("MATRIX M",),
+        data=mdata([[1.0]]),
+    )
+    ok(result)
+    assert result.printer[1] == "ERROR IN MTAKE DIMENSIONS"
+    assert codeword_of(result, "M") == 0
+
+
+@pytest.mark.parametrize("wrong", [1, 3, 6])
+def test_mtake_computed_n(wrong: int) -> None:
+    # N need not be a constant; one that is not the number of
+    # dimensions given stops the run (call 94), too few or too many.
+    _, result = run(
+        "    INTEGER K",
+        "    K = 2",
+        "    EXECUTE MTAKE(M,2,3,K)",
+        f"    K = {wrong}",
+        "    EXECUTE MTAKE(M,2,3,K)",
+        define=("MATRIX M",),
+    )
+    assert result.halt is Halt.HANG
+    assert result.printer == ["ERROR IN MTAKE DIMENSIONS"]
+    assert result.detail == (
+        f"GENIE: MTAKE: N is {wrong}, not the number of its dimensions "
+        "(LIB67 p.125)"
+    )
+    assert values_of(result, "M") == [[0, 0, 0], [0, 0, 0]]
+
+
+@pytest.mark.parametrize("wrong", [2, 4])
+def test_atake_computed_n(wrong: int) -> None:
+    _, result = run(
+        "    INTEGER K",
+        "    K = 3",
+        "    EXECUTE ATAKE(Q,2,Z,3,K)",
+        f"    K = {wrong}",
+        "    EXECUTE ATAKE(Q,2,Z,3,K)",
+        define=("ARRAY Q",),
+    )
+    assert result.halt is Halt.HANG
+    assert result.printer == ["ERROR IN ATAKE DIMENSIONS"]
+    assert result.detail == (
+        f"GENIE: ATAKE: N is {wrong}, not the number of its dimensions "
+        "(LIB67 p.26)"
+    )
+
+
+def test_atake_fills_elements() -> None:
+    # Q_1 and Q_2 are vectors of three zeros (LIB67 p.26).  An ARRAY's
+    # element's element is not a left side (1967 p.28: a subscripted
+    # non-scalar denotes "a scalar element of a vector or matrix"), so
+    # (Q_2)_3 is set through a copy.
+    _, result = run(
+        "    INTEGER K",
+        "    EXECUTE ATAKE(Q,2,Z,3,3)",
+        "    P = (Q_2)_3",
+        "    V = Q_2",
+        "    K = LENGTH(V)",
+        "    V_3 = 1.0",
+        "    Q_2 = V",
+        "    R2 = (Q_2)_3",
+        "    PRINT P,K,R2",
+        define=("ARRAY Q", "VECTOR V"),
+    )
+    ok(result)
+    assert_printout(result.printer, scalars(("P", 0), ("K", 3), ("R2", 1.0)))
+    s = result.spirel
+    vt = s.lookup("Q")
+    assert vt is not None
+    first, n = s.block(vt)
+    assert n == 2
+    assert [s.block(first + k)[1] for k in range(2)] == [3, 3]
+
+
+def test_atake_matrix_elements() -> None:
+    # A 2 x 2 ARRAY of 2 x 3 matrices: N = m + n + 1 = 5.
+    _, result = run(
+        "    EXECUTE ATAKE(Q,2,2,Z,2,3,5)",
+        "    INFER MATRIX",
+        "    W = Q_(2,1)",
+        "    K = ROW(W)",
+        "    L = COL(W)",
+        "    P = (Q_(1,2))_(2,3)",
+        "    PRINT K,L,P",
+        define=("ARRAY Q", "MATRIX W", "INTEGERS K,L"),
+    )
+    ok(result)
+    assert_printout(result.printer, scalars(("K", 2), ("L", 3), ("P", 0)))
+
+
+def test_atake_dimension_below_one() -> None:
+    _, result = run(
+        "    EXECUTE ATAKE(Q,2,Z,0,3)",
+        define=("ARRAY Q",),
+    )
+    ok(result)
+    assert result.printer == ["ERROR IN ATAKE DIMENSIONS"]
+    assert codeword_of(result, "Q") == 0
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (
+            "    EXECUTE MTAKE(C,2,3,3)",
+            "MTAKE: 2 dimensions given, N is 3 (LIB67 p.125)",
+        ),
+        (
+            "    EXECUTE MTAKE(V,2,3,2)",
+            "MTAKE: a vector has one dimension (LIB67 p.125)",
+        ),
+        (
+            "    EXECUTE MTAKE(C,2,1)",
+            "MTAKE: a matrix has two or more dimensions (LIB67 p.125)",
+        ),
+        (
+            "    EXECUTE MTAKE(Q,1,1,1,1,1,1,6)",
+            (
+                "MTAKE takes A, a vector, matrix or ARRAY, then 1 to 5 "
+                "scalars and N (LIB67 p.125)"
+            ),
+        ),
+        (
+            "    EXECUTE ATAKE(Q,2,3,2)",
+            "ATAKE takes A, an ARRAY, then 3 to 6 scalars and N (LIB67 p.26)",
+        ),
+        (
+            "    EXECUTE ATAKE(Q,2,3,Z,3)",
+            (
+                "ATAKE: one Z, with dimensions before and after it, separates "
+                "D1 ... Dm from D1 ... Dn (LIB67 p.26)"
+            ),
+        ),
+        (
+            "    EXECUTE ATAKE(Q,2,Z,3,4)",
+            "ATAKE: 3 arguments between A and N, N is 4 (LIB67 p.26)",
+        ),
+        (
+            "    EXECUTE ATAKE(C,2,Z,3,3)",
+            "ATAKE takes A, an ARRAY, then 3 to 6 scalars and N (LIB67 p.26)",
+        ),
+        (
+            "    EXECUTE MINDEX(1,V)",
+            (
+                "MINDEX takes (i,b,V) for a vector or (ir,br,ic,bc,M) for a "
+                "matrix (LIB67 p.113)"
+            ),
+        ),
+        (
+            "    EXECUTE MINDEX(1,0,C)",
+            (
+                "MINDEX takes (i,b,V) for a vector or (ir,br,ic,bc,M) for a "
+                "matrix (LIB67 p.113)"
+            ),
+        ),
+        (
+            "    EXECUTE MINSERT(1,1,V+V)",
+            (
+                "MINSERT's last argument is output, and must be given as a "
+                "simple name (LIB67 p.18)"
+            ),
+        ),
+        (
+            "    P = MINDEX(1,0,V)",
+            "MINDEX may be used only with EXECUTE (1967 p.37)",
+        ),
+    ],
+)
+def test_variable_args_errors(line: str, message: str) -> None:
+    got = error(
+        wrap(
+            "TP(Z).=SEQ",
+            line,
+            "END",
+            define=("VECTOR V", "MATRIX C", "ARRAY Q"),
+        )
+    )
+    assert got == message
+
+
+def test_only_complex_names_are_left_unimplemented() -> None:
+    # After Task 10 the routines of p.8 refused as not implemented yet
+    # are the complex ones and the transforms of Task 19.
+    left = set(RECOGNISED_1967) - set(_COMPLEX_1967)
+    assert left == {"FFT", "FTRAN", "RTRAN"}
+
+
+def test_task10_routines_in_a_loop_do_not_leak() -> None:
+    # Review Focus 3: 300 passes of each, with computed arguments.
+    results = []
+    for passes in (1, 300):
+        _, result = run(
+            "    INTEGER N",
+            "    DATA V,M",
+            "    EXECUTE VSPACE(TV,1)",
+            f"    FOR N = 1,1,{passes}",
+            "    EXECUTE MINSERT(N-N+2,Z,V)",
+            "    EXECUTE MINSERT(-2,4,V)",
+            "    EXECUTE MINDEX(N+2,0,V)",
+            "    EXECUTE MINDEX(0,0,V)",
+            "    EXECUTE MINSERT(1,1,2,M)",
+            "    EXECUTE MINSERT(-1,1,2,M)",
+            "    EXECUTE MPATCH(1,2,V+V,1,TV)",
+            "    EXECUTE MTAKE(C,2,N-N+3,4,3)",
+            "    EXECUTE MTAKE(D,2,3,2)",
+            "    D_(1,2) = V",
+            "    EXECUTE ATAKE(Q,2,Z,3,2,4)",
+            "    REPEAT",
+            "    PRINT V,TV",
+            define=("VECTORS V,TV", "MATRICES M,C", "ARRAYS D,Q"),
+            data=vdata([1.0, 2.0, 3.0]) + mdata([[1.0, 2.0], [3.0, 4.0]]),
+        )
+        ok(result)
+        results.append(result)
+    once, many = results
+    for result in results:
+        # STEX's REORGANIZATION lines (call 21) come between.
+        lines = [x for x in result.printer if x != "REORGANIZATION"]
+        assert_printout(lines[2:4], vector_lines("V", [1.0, 2.0, 3.0]))
+        assert values_of(result, "TV") == [[4.0]]
+        assert values_of(result, "M") == [[1.0, 2.0], [3.0, 4.0]]
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+    assert active_words(many.spirel) == active_words(once.spirel)
+
+
+def test_task10_routines_of_parameters_in_an_rseq() -> None:
+    cs = compile67(
+        wrap(
+            "S(V,M,TV).=RSEQ",
+            "    EXECUTE MINSERT(1,Z,V)",
+            "    EXECUTE MPATCH(1,2,2,1,M,1,TV)",
+            "    EXECUTE MINDEX(2,0,V)",
+            "    RESULT = V_5",
+            "    EXECUTE MINDEX(0,0,V)",
+            "    EXECUTE MTAKE(M,2,3,2)",
+            "END",
+            "TP(Z).=SEQ",
+            "    DATA U2,P",
+            "    EXECUTE VSPACE(W,3)",
+            "    Y = S(U2,P,W)",
+            "    PRINT Y,U2,W",
+            "END",
+            define=("VECTORS V,TV,U2,W", "MATRICES M,P", "FUNCTIONS S"),
+        )
+    )
+    result = run_1967(
+        cs.programs,
+        entry="TP",
+        data=vdata([1.0, 2.0, 3.0]) + mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    # V = 1,2,3,0 from index 2: V_5 is the inserted 0.
+    assert values_of(result, "U2") == [[1.0, 2.0, 3.0, 0]]
+    assert values_of(result, "W") == [[3.0, 4.0, 0]]
+    assert values_of(result, "P") == [[0, 0, 0], [0, 0, 0]]
+    assert_printout(result.printer[2:3], scalars(("Y", 0)))

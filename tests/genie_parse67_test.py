@@ -159,6 +159,8 @@ def test_library_1967() -> None:
         "RANDM",
         # milestone 3, Task 9 (planner's calls 85-90, 93)
         *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
+        # milestone 3, Task 10 (planner's calls 93, 94)
+        *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
     assert LIBRARY_1967["SOLN"].args == (Shape.MATRIX, Shape.VECTOR)
@@ -169,10 +171,11 @@ def test_library_1967() -> None:
     assert explicit == {
         *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
         *("VREV", "DIAG", "TTAKE", "PLOT"),  # milestone 3's Task 9
+        *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),  # Task 10
     }
     # Every 1967 refusal names a milestone (final review ruling).
     assert RECOGNISED_1967["FFT"] == 3
-    assert RECOGNISED_1967["MINDE"] == 3  # PLOT until milestone 3's Task 9
+    assert RECOGNISED_1967["CMTAK"] == 3  # MINDE until milestone 3's Task 10
     assert RECOGNISED_1967["CSQR"] == 3
     assert RECOGNISED_1967["MOD"] == 3
     assert not set(RECOGNISED_1967) & set(LIBRARY_1967)

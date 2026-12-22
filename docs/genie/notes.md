@@ -73,7 +73,7 @@ Both dialects:
 - **Shapes.** A non-scalar over a scalar is allowed (rule 6); a matrix to an integer power is a floating matrix (rule 10); vector × matrix and matrix × vector are vectors, vector × vector a scalar.
   Arithmetic on an ARRAY is an error.
 - **ARRAY elements.** `A_J` of an ARRAY is a vector, or a matrix while `INFER MATRIX` holds (call 47); `(A_J)_K` is a scalar of A's type, and on a name that is not an ARRAY an error citing p.26.
-  VSPACE and MSPACE accept an ARRAY as their first argument.
+  VSPACE, MSPACE and MTAKE accept an ARRAY as their first argument, and ATAKE takes only one.
 - **Library.** Arguments are checked by LIB67's shapes; errors cite LIB67 without a page.
   SCRIBE's last argument, and PRESCRIBE's F, must be a FORMAT statement's label; PRESCRIBE's N and LIMIT are integer scalars, and its title a FORMAT or a vector (p.41).
   SCRIBE's values are any expressions, not checked for shape.
@@ -161,11 +161,11 @@ Both dialects:
   The left operand is computed into U\* and saved to the word at (B6) by the p.95 store template without its free; the right is computed into U\*; the routine is called with the temporary as B1, so the left operand stays left (it matters for MSUB and MMPY); the temporary is then freed by STEX with B2 = 0.
   For MMPY of two vectors, U is pushed above the temporary while STEX runs.
   p.103's reordering of terms to save temporaries is not done: formulas are evaluated as written.
-- **ARRAY marking** (call 47 does not say how VSPACE knows an ARRAY): before VSPACE or MSPACE of an ARRAY, the compiler ORs the a-bit into its codeword.
+- **ARRAY marking** (call 47 does not say how VSPACE knows an ARRAY): before VSPACE, MSPACE or MTAKE of an ARRAY (call 94), the compiler ORs the a-bit into its codeword.
   A null codeword so marked is the word `library.ARRAY_MARK`, which the routine clears before calling STEX.
-  The routines take the old codeword as an ARRAY's when it has the a-bit and also one of: it is that mark; it has no `*` bit (a vector of codewords); or its block's first word, the first row's codeword, has the a-bit (a matrix of codewords).
-  A codeword without the a-bit is never an ARRAY's (`matrices._is_array`).
-  The weakness: VSPAC or MSPAC reached from an AP2 line, or passed as a function argument, does not mark an ARRAY.
+  The routines take the old codeword as an ARRAY's when it is that mark, or when its lowest level, reached through the `*` codewords of a matrix or of MTAKE's array, has the a-bit: a vector of codewords, or a matrix or array whose lowest codewords label blocks of codewords.
+  A codeword without the a-bit is never an ARRAY's (`forms.is_array`).
+  The weakness: VSPAC, MSPAC or MTAKE reached from an AP2 line, or passed as a function argument, does not mark an ARRAY.
 - **ARRAY elements in formulas** (call 76): analysis records the shape it gives each `A_J`, a vector or the matrix of `INFER MATRIX` where the element stands, and code generation reads it, so `W = M*Q_1 + V` and `S = Q_1*V + 1.0` compile.
   The element's contents must have that shape when the program runs, as call 47 already assumes; nothing checks it.
 - **ARRAY elements.** `(A_J)_K` keeps element J's codeword address, with the `*` bit, in the private word `←ELMT`, and addresses K through it, the indices again from B1 (p.26 rule 12 says only "restarted with B1").
@@ -252,14 +252,40 @@ CONVL, CRCOR, ORTHOG, VREV, DIAG, TTAKE and PLOT (`genie.matrices`, `genie.forms
   The off-diagonal elements are stored as the rotations leave them (a rotated one is 0.0), and one too small for an R1 word as 0.0.
   "Errors: none": a null A, one not a matrix, not square or in neither form, a nonzero integer element ("of floating point type"; TTAKE's zeros are integer words), or B the same matrix as A stop the run.
 - TTAKE makes row i of elements i … N, its codeword's initial index i; N of 0 or less frees and clears A, as VSPACE does; a floating N stops the run.
-- Only DIAG takes TTAKE's form: every other stand-in, PRINT, PUNCH and DPUNCH stop the run on a vector or matrix whose codeword's, or a row codeword's, initial index is not 1, `GENIE: NAME: not a standard vector or matrix` ([`standard-forms-only`](reconstructions.md), call 93).
-  LENGTH, ROW and COL refuse it too; VSPACE, MSPACE and TTAKE, which only free their A, and SCRIBE's and PRESCRIBE's scalars do not look.
+- Only DIAG takes TTAKE's form: every other stand-in, PRINT, PUNCH and DPUNCH stop the run on a vector or matrix that is not in 1967 p.94's standard form, `GENIE: NAME: not a standard vector or matrix` ([`standard-forms-only`](reconstructions.md), call 93): the codeword's initial index not 1 or its B-mod not B1, or a row codeword's not 1 and B2, or a level below the rows (MTAKE's arrays of three or more dimensions).
+  LENGTH, ROW and COL read the dimensions of any form, as p.99, p.137 and p.59 take "a vector" or "a matrix", not a standard one; COL stops on a matrix whose rows differ in length, TTAKE's as not standard.
+  MINDEX, MINSERT and MPATCH take any form "in the STEX domain"; VSPACE, MSPACE, TTAKE, MTAKE and ATAKE, which only free their A, and SCRIBE's and PRESCRIBE's scalars do not look.
 - PLOT prints `*`s only ([`plot-layout`](reconstructions.md), on [`printer-page`](reconstructions.md)'s 60 lines).
   LIB67 p.129-130, rendered at 3×, draw each form beside a sketch: two ruled lines crossing, with arrowheads and the typed labels "increasing A<sub>i</sub>", "increasing B<sub>i</sub>" and "increasing i", and dots for points.
   A chain printer cannot draw those lines or arrows, and in the PLOT(Z,B) sketch points stand left of the vertical line though every x there is an index k ≥ 1: the sketches show the axes' directions, and PLOT prints no axes.
   A null operand or a matrix, and two Z's (p.130: "If both arguments are Z, an error message is printed"), print `ERROR IN PLOT OPERAND` and do nothing.
   An integer vector is plotted by its values.
 - Z for a vector or matrix argument is allowed only where LIB67 gives it: PLOT's A or B, and DIAG's B (`library.Z_ARGUMENTS_1967`).
+
+MINDEX, MINSERT, MPATCH, MTAKE and ATAKE (`genie.forms`; LIB67 p.113, p.114, p.119, p.125, p.26; planner's call 94):
+
+- Their number of arguments varies, and LIB67 p.17 passes no count: analysis checks each form (`library.VARIABLE_ARGS_1967`), and the stand-in reads the B6-list backward from the last argument.
+  The operand's codeword tells MINDEX, MINSERT and MPATCH which form they were given; N tells MTAKE and ATAKE.
+  The output argument (MINDEX's, MINSERT's and MPATCH's last, MTAKE's and ATAKE's first) must be a simple name (LIB67 p.18).
+- MTAKE's and ATAKE's N is checked against the arguments at compile time when it is a constant (`MTAKE: 2 dimensions given, N is 3 (LIB67 p.125)`).
+  A computed N is checked at run time: the output's B6-list word has the `*` bit and the scalars' do not (1967 p.91), so an N that is not the count, too large or too small, is seen; it prints the DIMENSIONS line and stops the run, as the B6-list cannot be put right.
+- An operand that does not exist (a null codeword) does not tell MINDEX's or MINSERT's vector form from its matrix form, nor MPATCH's forms apart, so the stand-in cannot drop the right number of arguments: MINDEX prints p.113's line, `ERROR IN MINDE OPERAND`, and then stops the run; MINSERT and MPATCH ("Errors: none") stop it.
+- MINDEX's i of +0 leaves the initial index as it is, as b = 0 leaves the B-mod: p.113 says "for i = zero, use -Z", and -Z, minus zero, makes the index zero, 7777 in the codeword (SP68 p.7).
+  All arguments +0 make the standard form.
+  b is a register 1-7, which replaces the codeword's B-mods.
+  The block does not move: the codewords' f is F − i.
+  An index outside −2047 … 2047, a b outside 0-7, or a floating argument stops the run.
+- MINSERT's and MPATCH's indices count from each block's initial index, as GENIE subscripts do (1967 p.93), and MINSERT keeps the codewords' initial indices and B-mods while the block is made anew through STEX.
+  MINSERT's zeros are integer words, as STEX's are; a vector or matrix left with no elements is freed and cleared, as VSPACE does with a length below 1.
+  A null r (Z) is after the last element, row or column; an r or a deletion outside the elements, a k other than 1 or 2, or a matrix whose rows differ in length, initial index or B-mods stops the run.
+- MPATCH copies the words as they are and leaves the source as it was (our reading of "moves").
+  Its [what] is p.119's chart: m for a vector to a vector, 1,m or n,1 between a vector and a matrix, n,m from a matrix to a matrix; a count below 1, neither count 1 between a vector and a matrix, or a part not wholly inside both stops the run.
+- MTAKE's A is a VECTOR with one dimension, a MATRIX with two or more, or an ARRAY (call 94, extended to MATRIX: 1967 p.93 and p.26 rule 12 let any non-scalar hold data of up to five dimensions, addressed with as many subscripts).
+  Each level is indexed by the next B register, and the levels above the lowest have the `*` bit and the a-bit, as a matrix's primary codeword does; so one, or two, dimensions make a standard vector, or matrix.
+  An ARRAY's codeword is marked by the compiler, as for VSPACE and MSPACE ([`array-a-bit`](reconstructions.md)), and its lowest level holds null codewords, its elements.
+  ATAKE's A is an ARRAY whose lowest level holds the elements' own codewords (a-bit, no `*` bit), each element made as MTAKE makes an array.
+- "Gives no result" (MTAKE, a D below 1) and ATAKE's error print the DIMENSIONS line and leave A freed and clear, as INV's "no result" leaves U\* null; a floating D stops the run.
+- An ARRAY's element's element, `(Q_2)_3`, is not a left side (1967 p.28: "a subscripted non-scalar (denoting a scalar element of a vector or matrix)").
 
 The non-scalar routines (`genie.matrices`):
 

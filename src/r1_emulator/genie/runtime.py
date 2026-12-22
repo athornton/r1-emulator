@@ -79,6 +79,7 @@ __all__ = [
     "data_array",
     "decode_parameter",
     "dimensions",
+    "error_line",
     "fail",
     "fill",
     "float_result",
@@ -163,6 +164,24 @@ def fail(m: Machine, message: str) -> None:
     used_by(m, "error-halts")
     m.halt = Halt.HANG
     m.halt_detail = f"GENIE: {message}"
+
+
+def error_line(m: Machine, name: str, what: str) -> None:
+    """Print the library's error line ``ERROR IN NAME WHAT`` and go on
+    (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
+    ``DIMENSIONS``, ``SINGULAR`` or ``ARGUMENT x``.  `matrices` exports
+    it as `matrices.error_line`; `forms` takes it from here.
+
+    RECONSTRUCTION library-error-line: what the 1967 library prints for
+    an error. Evidence: LIB67 p.4-5 and the routines' pages (p.88 FIX,
+    p.96 INV, p.103 MADD and others) say that a routine "prints error
+    message" and give the result; the message's text, ←ERPR's, is lost
+    (planner's call 32). Ours: the printer line ``ERROR IN NAME WHAT``,
+    WHAT being ``ARGUMENT x`` with x as PRINT prints it, ``OPERAND``,
+    ``DIMENSIONS`` or ``SINGULAR``, and the run goes on.
+    """
+    used_by(m, "library-error-line")
+    m.printer.lines.append(f"ERROR IN {name} {what}")
 
 
 def return_via_pf(m: Machine) -> None:

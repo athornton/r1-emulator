@@ -38,6 +38,7 @@ from ..word import WORD_MASK
 from .dialect import GenieError, not_yet, refused_1964
 from .library import (
     FLOATING_RESULT_1967,
+    VARIABLE_ARGS_1967,
     Z_ARGUMENTS_1967,
     LibraryFunction,
     Shape,
@@ -515,8 +516,7 @@ class ExpressionAnalyser:
             raise self.error(
                 line, f"{call.name} may be used only implicitly (1964 p.14)"
             )
-        if self.is_1967 and lib.name in _SCRIBES:
-            self.scribe(call, line)
+        if self.is_1967 and self.counted_apart(lib.name, call, line):
             return Type.FLOAT, Shape.SCALAR
         where = "1964 p.14" if not self.is_1967 else "LIB67"
         if len(call.args) != len(lib.args):
@@ -542,6 +542,65 @@ class ExpressionAnalyser:
         if lib.name in FLOATING_RESULT_1967 and self.is_1967:
             return Type.FLOAT, lib.result
         return got[0][0], lib.result
+
+    def counted_apart(self, key: str, call: Call, line: int) -> bool:
+        """Check the arguments of a 1967 routine whose number of arguments
+        varies, SCRIBE's and PRESCRIBE's or `VARIABLE_ARGS_1967`'s, and
+        say whether KEY is one.
+        """
+        if key in _SCRIBES:
+            self.scribe(call, line)
+            return True
+        if key in VARIABLE_ARGS_1967:
+            self.variable_args(key, call, line)
+            return True
+        return False
+
+    def variable_args(self, key: str, call: Call, line: int) -> None:
+        """Check the arguments of MINDEX, MINSERT, MPATCH, MTAKE or ATAKE,
+        whose number varies (LIB67 p.113, p.114, p.119, p.125, p.26;
+        planner's call 94): their shapes by `VARIABLE_ARGS_1967`; the
+        output argument a simple name (LIB67 p.18); MTAKE's and ATAKE's
+        N against the count when N is a constant (otherwise the stand-in
+        checks it); and ATAKE's one Z, with dimensions on both sides.
+        """
+        args = call.args
+        got = [self.expr(a, line) for a in args]
+        text = VARIABLE_ARGS_1967[key]([s for _, s in got])
+        if text is not None:
+            raise self.error(line, text)
+        take = key in ("MTAKE", "ATAKE")
+        out = args[0] if take else args[-1]
+        if not isinstance(out, Name):
+            raise self.error(
+                line,
+                f"{call.name}'s {'first' if take else 'last'} argument is "
+                "output, and must be given as a simple name (LIB67 p.18)",
+            )
+        if not take:
+            return
+        page = "LIB67 p.125" if key == "MTAKE" else "LIB67 p.26"
+        between = len(args) - 2
+        n = _integer_constant(args[-1])
+        if n is not None and n != between:
+            what = (
+                f"{between} dimension{'s' if between != 1 else ''} given"
+                if key == "MTAKE"
+                else f"{between} arguments between A and N"
+            )
+            raise self.error(line, f"{key}: {what}, N is {n} ({page})")
+        if key == "ATAKE":
+            zs = [
+                k
+                for k, a in enumerate(args[1:-1])
+                if isinstance(a, Name) and a.name == "Z"
+            ]
+            if len(zs) != 1 or zs[0] in (0, between - 1):
+                raise self.error(
+                    line,
+                    "ATAKE: one Z, with dimensions before and after it, "
+                    f"separates D1 ... Dm from D1 ... Dn ({page})",
+                )
 
     def z_arguments(
         self,
