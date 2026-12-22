@@ -35,6 +35,7 @@ from .nodes import Abs, BinOp, Call, Expr, Name, Neg, Power, Sub
 __all__ = ["NonScalarWalk", "minus"]
 
 _ROUTINE_KEYS = {"+": "add", "-": "subtract", "*": "multiply"}
+_STAR = 1 << 23  # the * bit of an indirect word (bit 31)
 
 
 def minus(n: int) -> str:
@@ -167,9 +168,9 @@ class NonScalarWalk(Generator):
         value is made in U*, and U*'s codeword moves to ←Pn by the store
         template less its STEX (``CLA @←Pn,U->B1``, ``Z LDR-> U*,R->B2``,
         ``R STO @B1``, ``B1 RPA,WTG B2``).  B1 is left holding ←Pn's
-        address, its ``*`` codeword address, which the caller pushes or
-        puts in T7.  ←Pn is null here, since `release` frees it after
-        every call, so the template's STEX is not needed.
+        address, which the caller pushes, or puts in T7, with the ``*``
+        bit (`push`, `single`).  ←Pn is null here, since `release` frees
+        it after every call, so the template's STEX is not needed.
 
         1964 p.80-81 and 1967 p.91: "If one of a group of parameters is
         given by a number or an expression, then the quantity must be
@@ -210,7 +211,9 @@ class NonScalarWalk(Generator):
     @override
     def single(self, arg: Expr, key: str, target: str) -> None:
         """Pass a computed vector or matrix as the one argument by its
-        ←Pn (`hold`): ``CLA @←Pn,U->T7``, freed after the call.
+        ←Pn (`hold`): ``B1 BNA ←NUMk,U->T7``, ←NUMk the `star_word`, so
+        T7 holds ``*←Pn`` as a named argument's ``*NSP``; freed after
+        the call.
 
         The manuals give a single non-scalar argument as ``*NSP->T7``
         (1964 p.80; 1967 p.91) and name an expression only among a group
@@ -221,11 +224,37 @@ class NonScalarWalk(Generator):
         the other library functions take it in U* instead (planner's
         call 71; `codegen64.Generator1964.single`).
         """
-        if (name := self.hold(arg)) is not None:
-            self.emit("CLA", "@" + name, "U->T7")
+        if self.hold(arg) is not None:
+            self.emit("BNA", self.star_word(), "U->T7", setu="B1")
             self.tsr(target)
             return
         super().single(arg, key, target)
+
+    @override
+    def push(self, arg: Expr) -> None:
+        """Push a computed vector or matrix argument as ``*←Pn`` (1964
+        p.80-81; 1967 p.91: "The quantity is stored at ←Pn, and then ←Pn
+        for a scalar or *←Pn for a non-scalar is stored on the
+        B6-list"): `hold` leaves ←Pn's address in B1, and ``B1 BNA+2
+        ←NUMk,B6+1``, ←NUMk the `star_word`, pushes it with the ``*``
+        bit, as a named non-scalar's reference or parameter word has it.
+        The callee addresses an element through the word (``*PF+k-1``),
+        and the library tells a non-scalar's word from a scalar's by the
+        bit (SCRIBE, MTAKE, ATAKE).  The rest as `Generator.push`.
+        """
+        if self.hold(arg) is not None:
+            self.emit("BNA+2", self.star_word(), "B6+1", setu="B1")
+            return
+        super().push(arg)
+
+    def star_word(self) -> str:
+        """Return the label of the constant holding only the ``*`` bit
+        (bit 31), a ←NUMk (planner's call 4), which ``BNA`` (bring all
+        but the address) joins to the address in U, as the scalar's
+        ``B1 BNA+2 @Z,B6+1`` joins nothing.  The manuals show no code
+        for ``*←Pn``; this is ours.
+        """
+        return self.constant(_STAR, f"OCT {_STAR:o}")
 
     def push_accumulator(self) -> None:
         """Save U* in a non-scalar temporary on the B6-list (1964 p.82;

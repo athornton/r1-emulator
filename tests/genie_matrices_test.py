@@ -5,6 +5,8 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
+import pytest
+
 from r1_emulator.cpu import Halt
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.library import Shape
@@ -841,6 +843,57 @@ def test_computed_arguments_do_not_leak() -> None:
         results.append(result)
     once, many = results
     assert free_words(many) == free_words(once)
+
+
+_SUBSCRIPTING = (
+    "F2(G,H).=SEQ",
+    "    H_1 = G_2",
+    "END",
+    "G2(Q).=SEQ",
+    "    H_2 = Q_3",
+    "END",
+    "R2(G,H).=RSEQ",
+    "    EXECUTE F2(G+G,H)",
+    "END",
+)
+
+
+@pytest.mark.parametrize("entry", ["TP", "TR"])
+def test_computed_arguments_carry_the_star_bit(entry: str) -> None:
+    # 1967 p.91: "←Pn for a scalar or *←Pn for a non-scalar is stored on
+    # the B6-list".  The * bit lets the callee reach an element through
+    # its parameter word (*PF+k-1), for a single argument in T7 too; an
+    # RSEQ caller's ←Pn is a private word.
+    cs = compile67(
+        wrap(
+            *_SUBSCRIPTING,
+            "TP(Z).=SEQ",
+            "    DATA A,H",
+            "    EXECUTE F2(A+A,H)",
+            "    EXECUTE G2(A+A)",
+            "END",
+            "TR(Z).=SEQ",
+            "    DATA A,H",
+            "    EXECUTE R2(A,H)",
+            "    EXECUTE G2(A+A)",
+            "END",
+            define=("VECTORS A,G,H,Q", "FUNCTION F2,G2,R2"),
+        )
+    )
+    result = run_1967(
+        cs.programs,
+        data=vdata([1.0, 2.0, 3.0]) + vdata([0.0, 0.0]),
+        entry=entry,
+    )
+    ok(result)
+    assert value(result, "H") == vector([4.0, 6.0])
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+    tp = next(p for p in cs.programs if p.name == "TP")
+    lines = [line.split(";")[0].strip() for line in tp.ap1.splitlines()]
+    assert "B1 BNA+2 ←NUMB,B6+1" in lines
+    assert "B1 BNA ←NUMB,U->T7" in lines
+    assert "←NUMB OCT 40000000" in lines
+    assert STAR == 1 << 23
 
 
 # ------------------------------------------- conditional equations

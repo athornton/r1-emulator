@@ -7,11 +7,14 @@ compiled programs under `run_1967` and assert the printer exactly.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from r1_emulator.cpu import Halt
 from r1_emulator.genie import GenieError
+from r1_emulator.genie import scribe as scribe_module
+from r1_emulator.genie.forms import standard
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.genie.scribe import (
     LINE,
@@ -25,6 +28,10 @@ from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_word, int_to_word, mant_to_int
 
 from .support.genie import compile67
+
+if TYPE_CHECKING:
+    from r1_emulator.cpu import Machine
+    from r1_emulator.spirel import GenieSpirel
 
 PROGRAMS = Path(__file__).parents[1] / "programs" / "genie"
 _BLANK = 0o25
@@ -205,6 +212,30 @@ def test_scribe_runs() -> None:
     vt = result.spirel.lookup("LINCT")
     assert vt is not None
     assert mant_to_int(result.spirel.machine.mem[vt]) == 3
+
+
+def test_scribe_of_a_computed_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1967 p.91: V+V goes on the B6-list as *←P1, so SCRIBE prints its
+    # elements by rows and checks it is standard (call 93), as it does a
+    # named vector.
+    checked: list[str] = []
+
+    def spy(s: GenieSpirel, m: Machine, name: str, at: int) -> bool:
+        checked.append(name)
+        return standard(s, m, name, at)
+
+    monkeypatch.setattr(scribe_module, "standard", spy)
+    result = run(
+        "    EXECUTE VSPACE(V,2)",
+        "    V_1=1.5, V_2=-2.5",
+        "    EXECUTE SCRIBE(V+V,OUT)",
+        "    CC=#END",
+        "OUT FORMAT",
+        "B=+dd.d",
+        define=("VECTOR V",),
+    )
+    assert result.printer == ["B= +3.0", "B= -5.0"]
+    assert checked == ["SCRIB"]
 
 
 def test_scribe_code() -> None:

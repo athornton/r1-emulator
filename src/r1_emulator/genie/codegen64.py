@@ -53,8 +53,10 @@ Choices where the manual is silent (each is also noted where it is made):
   47-50 and 56-61 push them: ``CLA+2 PF+k-1,B6+1`` for a parameter,
   ``Z BAU+2 @NAME,B6+1`` for an internal or named constant,
   ``CLA+2 REF,B6+1`` for an external, and ``STO ←Pn,I->B1`` then
-  ``B1 BNA+2 @Z,B6+1`` for anything else (p.80-81).  ←Pn are numbered
-  through the program, never reused.
+  ``B1 BNA+2 @Z,B6+1`` for anything else (p.80-81); a computed vector
+  or matrix is left at ←Pn and pushed as ``*←Pn``
+  (`nonscalar.NonScalarWalk.push`).  ←Pn are numbered through the
+  program, never reused.
 - Integer arguments of SIN ... COT and FIX are floated; other arguments
   are passed as they are.
 - A store into B1-B5 whose last order has its AUX in use is

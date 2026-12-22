@@ -128,8 +128,9 @@ Both dialects:
 - **INV and TRAN** (\*224, \*225; call 71) take the argument's `*` codeword address in T7 (`CLA A,U->T7`, p.80) and leave the result in U\* (p.78); a formula argument is computed into U\* and passed as `CLA @240,U->T7`.
   INV's result is floating; TRAN's has its argument's type, and `T = TRAN(K)`, like `T = K`, stores it unconverted, so T holds K's integers.
 - **A program's vector or matrix result** is left in U\*, as `RESULT = ...` of a non-scalar leaves it (p.78), and the caller takes it from there as it takes INV's (call 74).
-- **A computed vector or matrix argument** of a program, or of VSPACE or MSPACE, is made in U\*, moved to a new `←Pn` by the store template, and `*←Pn`, ←Pn's address, goes on the B6-list (p.80-81).
-  A single one goes in T7 the same way, our choice: p.80-81 name only an expression among a group, and the called program reads its parameter through T7 while it uses U\* for its own work, so the value cannot be left in U\* as INV's is.
+- **A computed vector or matrix argument** of a program, or of VSPACE or MSPACE, is made in U\*, moved to a new `←Pn` by the store template, and `*←Pn`, ←Pn's address with the `*` bit, goes on the B6-list (p.80-81), as a named non-scalar's reference word does: `B1 BNA+2 ←NUMk,B6+1`, ←NUMk a constant holding only the `*` bit (our code; the manual shows none).
+  The bit lets the callee reach an element through the word and lets SCRIBE, MTAKE and ATAKE tell a non-scalar's word from a scalar's.
+  A single one goes in T7 the same way, `*←Pn` (`B1 BNA ←NUMk,U->T7`), our choice: p.80-81 name only an expression among a group, and the called program reads its parameter through T7 while it uses U\* for its own work, so the value cannot be left in U\* as INV's is.
   After the call each such ←Pn is freed by STEX, as 1967 p.91 frees it; 1964 does not say, and freeing it is our choice.
   A scalar result waits on the B6-list meanwhile.
 - **Conditional vector and matrix equations** (call 75; 1964 p.25, 1967 p.30), `W = V if A < 0.0, U`, take the scalar template of SUBR words 146-173: each case builds its value in U\*, every case jumps to one store, the store template (1964 p.83; 1967 p.95, aimed at an ARRAY element's codeword in 1967), and with no default a last case that fails skips it, so the target is untouched.

@@ -1053,8 +1053,8 @@ class Generator(Commands):
 
     def push(self, arg: Expr) -> None:
         """Push an argument's address on the B6-list (p.80-81): a number
-        or a scalar expression is stored at ←Pn and ←Pn's address pushed,
-        a computed vector or matrix is left at ←Pn by `hold`.
+        or a scalar expression is stored at ←Pn and ←Pn's address pushed
+        (a computed vector or matrix: `NonScalarWalk.push`).
         """
         sym = self.symbol(arg.name) if isinstance(arg, Name) else None
         if sym is not None and not sym.function:
@@ -1071,9 +1071,6 @@ class Generator(Commands):
                 return
             if sym.shape is not Shape.SCALAR:
                 self.not_yet("this non-scalar as an argument")
-        if self.hold(arg) is not None:
-            self.emit("BNA+2", "@Z", "B6+1", setu="B1")
-            return
         self.p_count += 1
         name = self.scratch(f"←P{self.p_count}")
         self.gen(arg, self.type_of(arg), top=True)

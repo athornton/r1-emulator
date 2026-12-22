@@ -494,8 +494,8 @@ def _program_run(*lines: str, data: str = "3, 1.0, 2.0, 3.0\n") -> RunResult:
 
 def test_computed_argument_of_a_program() -> None:
     # 1964 p.80-81: an expression among a group of arguments is stored
-    # at ←Pn and *←Pn goes on the B6-list.  Both survive the second
-    # computed argument, and are freed after the call.
+    # at ←Pn and *←Pn, with the * bit, goes on the B6-list.  Both
+    # survive the second computed argument, and are freed after the call.
     cs = compile64(
         wrap(
             "F(G,H).=SEQ",
@@ -520,7 +520,7 @@ def test_computed_argument_of_a_program() -> None:
         "Z LDR-> 240,R->B2",
         "R STO @B1",
         "B1 RPA,WTG B2",
-        "B1 BNA+2 @Z,B6+1",
+        "B1 BNA+2 ←NUMB,B6+1",
         "CLA+2 C,B6+1",
         "TSR @*F",
         "STO B6,B6+1",
@@ -529,6 +529,8 @@ def test_computed_argument_of_a_program() -> None:
         "CLA B6-1,B6-1",
         "SB1 @2",
     ]
+    # *←P1: ←NUMB holds only the * bit, bit 31 (1964 p.80-81).
+    assert "←NUMB OCT 40000000" in lines
 
     result = _program_run(
         "    DATA A",
@@ -538,6 +540,42 @@ def test_computed_argument_of_a_program() -> None:
     ok(result)
     assert_printout(result.printer, ["DATA A", *vector("C", 1.0, 2.0, 3.0)])
     assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_computed_arguments_carry_the_star_bit() -> None:
+    # 1964 p.80-81: *←Pn, with the * bit, as a named non-scalar's
+    # reference word has it.  The callee reaches an element through its
+    # parameter word (*PF+k-1); a single argument comes through T7.
+    cs = compile64(
+        wrap(
+            "F2(G,H).=SEQ",
+            "    H_1 = G_2",
+            "END",
+            "G2(Q).=SEQ",
+            "    H_2 = Q_3",
+            "END",
+            "P(D).=SEQ",
+            "    DATA A,H",
+            "    EXECUTE F2(A+A,H)",
+            "    EXECUTE G2(A+A)",
+            "    PRINT H",
+            "END",
+            define=("VECTORS A,G,H,Q", "FUNCTION F2,G2"),
+        )
+    )
+    result = run_1964(
+        cs.programs, data="3, 1.0, 2.0, 3.0\n2, 0.0, 0.0\n", entry="P"
+    )
+    ok(result)
+    assert_printout(
+        result.printer, ["DATA A", "DATA H", *vector("H", 4.0, 6.0)]
+    )
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+    p = next(p for p in cs.programs if p.name == "P")
+    lines = [line.split(";")[0].strip() for line in p.ap1.splitlines()]
+    assert "B1 BNA+2 ←NUMB,B6+1" in lines
+    assert "B1 BNA ←NUMB,U->T7" in lines
+    assert "←NUMB OCT 40000000" in lines
 
 
 def test_computed_argument_of_a_single_parameter_program() -> None:

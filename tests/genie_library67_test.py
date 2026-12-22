@@ -1601,6 +1601,22 @@ def test_mtake_computed_n(wrong: int) -> None:
     assert values_of(result, "M") == [[0, 0, 0], [0, 0, 0]]
 
 
+def test_mtake_computed_arguments() -> None:
+    # Computed scalars are pushed as ←Pn without the * bit (1967 p.91),
+    # so N = K+K is checked against the B6-list: 2 is right for K+1 and
+    # 3 (K = 1), and 4 is not (K = 2).
+    body = ("    INTEGER K", "    EXECUTE MTAKE(M,K+1,3,K+K)")
+    _, result = run(body[0], "    K = 1", body[1], define=("MATRIX M",))
+    ok(result)
+    assert values_of(result, "M") == [[0, 0, 0], [0, 0, 0]]
+    _, result = run(body[0], "    K = 2", body[1], define=("MATRIX M",))
+    assert result.halt is Halt.HANG
+    assert result.printer == ["ERROR IN MTAKE DIMENSIONS"]
+    assert result.detail == (
+        "GENIE: MTAKE: N is 4, not the number of its dimensions (LIB67 p.125)"
+    )
+
+
 @pytest.mark.parametrize("wrong", [2, 4])
 def test_atake_computed_n(wrong: int) -> None:
     _, result = run(
