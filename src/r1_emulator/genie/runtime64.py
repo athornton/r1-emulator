@@ -19,9 +19,9 @@ Conventions (1964 p.14, p.54-56, p.80; REMND and SUBR listings p.62-65):
   and end with a null word, and control returns after the null.
 - CONTROL (*230), VSPACE (*213) and MSPACE (*214) take their
   parameters on the B6-list, drop them and return through PF.
-- The non-scalar programs (*210, *211, *220, *223, *226; 1964 p.55,
-  p.82-83) take codeword addresses in T7 or B1 and B2, where a null B1
-  or B2 means U* (240).  Vectors and matrices have the standard forms
+- The non-scalar programs (*210, *211, *220-*223, *226, *231; 1964 p.55,
+  p.56, p.82-83) take codeword addresses in T7 or B1 and B2, a null B1
+  or B2 meaning U* (240).  Vectors and matrices have the standard forms
   of p.82, made through the transcribed STEX (*135) by `call_stex`.
   An operand is freed only when it is U* (planner's call 10).
 - An error stops the run: `Halt.HANG` and ``"GENIE: <message>"``
@@ -39,6 +39,8 @@ from ..cpu import SL, Halt, Machine
 from ..spirel import GENIE_ACCUMULATOR
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .library import Shape
+from .matrices import _product, _value, _words, write_new_accumulator
 from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
@@ -436,33 +438,147 @@ def _scale(s: GenieSpirel, m: Machine) -> None:
     create(s, m, GENIE_ACCUMULATOR, dimensions(s, src), scaled)
 
 
+def _described(shape: Shape, values: list[list[int | float]]) -> str:
+    """Return ``a vector of length n`` or ``a r by c matrix``."""
+    if shape is Shape.VECTOR:
+        return f"a vector of length {len(values[0])}"
+    return f"a {len(values)} by {len(values[0])} matrix"
+
+
+def _sum(
+    number_: int, op: Callable[[int | float, int | float], int | float]
+) -> Callable[[GenieSpirel, Machine], None]:
+    """*221 and *222: the non-scalar at (B1) plus or minus the one at
+    (B2), element by element, into U* (1964 p.55); a null B1 or B2 is
+    U*, which is consumed (planner's call 10).  Integer and integer stay
+    integer.  Operands of different shapes or sizes, or a null one, stop
+    the run (planner's call 67).
+    """
+    name = f"*{number_:o}"
+
+    def routine(s: GenieSpirel, m: Machine) -> None:
+        operands = []
+        for register in (1, 2):
+            at = accumulator_or(s, m, register)
+            if m.mem[at] == 0:
+                fail(m, f"{name}: a null vector or matrix")
+                return
+            value = _value(s, at)
+            if value is None:  # rows of different lengths: stopped
+                return
+            operands.append(value)
+        (shape, x), (other, y) = operands
+        if shape is not other:
+            fail(m, f"{name}: a vector and a matrix")
+            return
+        if (len(x), len(x[0])) != (len(y), len(y[0])):
+            if shape is Shape.VECTOR:
+                lengths = f"{len(x[0])} and {len(y[0])}"
+                fail(m, f"{name}: vectors of lengths {lengths}")
+            else:
+                pair = f"{_described(shape, x)} and {_described(other, y)}"
+                fail(m, f"{name}: {pair}")
+            return
+        values = [
+            [op(a, b) for a, b in zip(xr, yr, strict=True)]
+            for xr, yr in zip(x, y, strict=True)
+        ]
+        words = _words(m, name, values)
+        if words is not None:
+            write_new_accumulator(
+                s, m, words, shape=shape, then=lambda m: None
+            )
+
+    return routine
+
+
+_add = _sum(0o221, lambda a, b: a + b)
+_subtract = _sum(0o222, lambda a, b: a - b)
+
+
 def _multiply(s: GenieSpirel, m: Machine) -> None:
-    """*223: the scalar product of the vectors at (B1) and (B2), to U and
-    T7 (1964 p.55).  An operand in U* is freed (planner's call 10).
-    Matrix products are milestone 3.
+    """*223: the product of the non-scalars at (B1) and (B2) (1964
+    p.55).  Two vectors give their scalar product, to U and T7; a vector
+    and a matrix give a vector, the vector taken as a row on the left
+    and a column on the right; two matrices give a matrix; those go to
+    U*.  An operand in U* is consumed (planner's call 10).  Sizes that
+    do not fit, or a null operand, stop the run (planner's call 67).
     """
     ats = (accumulator_or(s, m, 1), accumulator_or(s, m, 2))
-    vectors = []
+    operands = []
     for at in ats:
         if m.mem[at] == 0:
             fail(m, "*223: a null vector or matrix")
             return
-        if m.mem[at] & STAR:
-            fail(m, "not implemented yet: *223 of matrices (milestone 3)")
+        value = _value(s, at)
+        if value is None:  # rows of different lengths: stopped
             return
-        vectors.append([number(w) for w in (rows(s, at) or [[]])[0]])
-    a, b = vectors
+        operands.append(value)
+    (left, x), (right, y) = operands
+    if left is Shape.VECTOR and right is Shape.VECTOR:
+        _dot(s, m, x[0], y[0], freed=GENIE_ACCUMULATOR in ats)
+        return
+    column = [[e] for e in y[0]] if right is Shape.VECTOR else y
+    if len(x[0]) != len(column):
+        what = f"{_described(left, x)} times {_described(right, y)}"
+        fail(m, f"*223: {what}")
+        return
+    values = _product(x, column, len(column))
+    if right is Shape.VECTOR:
+        values = [[r[0] for r in values]]
+    words = _words(m, "*223", values)
+    if words is not None:
+        matrix = left is right is Shape.MATRIX
+        shape = Shape.MATRIX if matrix else Shape.VECTOR
+        write_new_accumulator(s, m, words, shape=shape, then=lambda m: None)
+
+
+def _dot(
+    s: GenieSpirel,
+    m: Machine,
+    a: list[int | float],
+    b: list[int | float],
+    *,
+    freed: bool,
+) -> None:
+    """Leave the scalar product of A and B in U and T7; free U* if FREED."""
     if len(a) != len(b):
         fail(m, f"*223: vectors of lengths {len(a)} and {len(b)}")
         return
-    total = sum(x * y for x, y in zip(a, b, strict=True))
+    total = sum((x * y for x, y in zip(a, b, strict=True)), start=0)
     word = result_word(m, "*223", total)
     if word is None:
         return
-    if GENIE_ACCUMULATOR in ats:
+    if freed:
         call_stex(s, m, GENIE_ACCUMULATOR, 0, lambda m, _: result(m, word))
         return
     result(m, word)
+
+
+def _float(s: GenieSpirel, m: Machine) -> None:
+    """*231: float the non-scalar at (B1) in place, a null B1 meaning U*
+    (1964 p.56, p.82; planner's call 68).  Floating elements are left as
+    they are.  A null vector or matrix stops the run.
+    """
+    at = accumulator_or(s, m, 1)
+    words = rows(s, at)
+    if words is None:
+        fail(m, "*231: a null vector or matrix")
+        return
+    out = []
+    for row in words:
+        floated = []
+        for word in row:
+            if word >> 48 != 0:  # floating already
+                floated.append(word)
+                continue
+            w = result_word(m, "*231", float(mant_to_int(word)))
+            if w is None:
+                return
+            floated.append(w)
+        out.append(floated)
+    fill(s, at, out)
+    return_via_pf(m)
 
 
 # ------------------------------------------------------------ registry
@@ -490,10 +606,13 @@ def _registry() -> dict[int, StandIn]:
         StandIn(0o216, "float^float", _float_power, "1964 p.21, p.55"),
         StandIn(0o217, "FIX", _fix, p14),
         StandIn(0o220, "copy", _copy, "1964 p.55, p.83"),
-        StandIn(0o223, "multiply, vectors", _multiply, "1964 p.55"),
+        StandIn(0o221, "add", _add, "1964 p.55-56"),
+        StandIn(0o222, "subtract", _subtract, "1964 p.55-56"),
+        StandIn(0o223, "multiply", _multiply, "1964 p.55-56"),
         StandIn(0o226, "scalar times non-scalar", _scale, "1964 p.55, p.82"),
         StandIn(0o227, "EVEN", _even, "1964 p.14, p.55"),
         StandIn(0o230, "CONTROL", control, "1964 p.14, p.36, p.80"),
+        StandIn(0o231, "float a non-scalar", _float, "1964 p.56, p.82"),
     ]
     return {e.number: e for e in entries}
 

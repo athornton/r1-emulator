@@ -78,7 +78,6 @@ from .codegen import Generator
 from .emit import Order, negated, pf
 from .library import ARRAY_MARK, Shape, Type
 from .nodes import (
-    BinOp,
     Call,
     Erase,
     Expr,
@@ -96,7 +95,8 @@ from .nodes import (
     Stmt,
     Title,
 )
-from .nonscalar67 import NonScalar1967, _minus
+from .nonscalar import minus
+from .nonscalar67 import NonScalar1967
 from .rules import RULES_1967
 from .text67 import Text1967
 
@@ -109,6 +109,10 @@ _BY_NAME = {  # runtime routines, called by name (LIB67 p.3)
     "int^int": "FXEXP",  # planner's call 40; LIB67 p.92
     "float^float": "FLEXP",  # LIB67 p.89
     "scalar product": "MMPY",
+    "add": "MADD",  # LIB67 p.103
+    "subtract": "MSUB",  # LIB67 p.124
+    "multiply": "MMPY",  # LIB67 p.116
+    "float": "MFLT",  # 1967 p.97
     "scale": "SMMPY",  # 1967 p.64 word 276
     "io": "←INOU",  # LIB67 p.164
     "ROW": "LENGT",  # 1967 p.61 words 14-15
@@ -254,8 +258,8 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         self.emit("TRA", self.routine("unsave"))
         self.emit("CLA,WTG", "Z")
         self.emit("STO,WTG", "END+1", "B6-1")
-        self.emit("AB6", _minus(len(self.privates)), "U->R", setu="PF")
-        self.emit("AB6", _minus(self.on_list), "R->CC", setu="T7")
+        self.emit("AB6", minus(len(self.privates)), "U->R", setu="PF")
+        self.emit("AB6", minus(self.on_list), "R->CC", setu="T7")
 
     @override
     def parameter_operand(self, sym: Symbol) -> str:
@@ -434,20 +438,6 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         if isinstance(e, Power) and self.shape_of(e.base) is Shape.MATRIX:
             return Type.FLOAT
         return super().type_of(e)
-
-    @override
-    def binop(self, e: BinOp, want: Type) -> None:
-        """Code an operation with a non-scalar operand by
-        `nonscalar_binop`: in a formula, the scalar product of two
-        vectors, MMPY's result in U (LIB67 p.116); the rest as
-        `Generator.binop`.
-        """
-        if self.shape_of(e.left) is not Shape.SCALAR or (
-            self.shape_of(e.right) is not Shape.SCALAR
-        ):
-            self.nonscalar_binop(e)
-            return
-        super().binop(e, want)
 
     @override
     def call(self, c: Call) -> None:

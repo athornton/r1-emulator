@@ -11,12 +11,14 @@ from r1_emulator.asm import ap2_name, assemble, printer_char
 from r1_emulator.genie import Dialect
 from r1_emulator.genie.compiler import CompiledSet, compile_source
 from r1_emulator.genie.run import RunResult, run_1967
+from r1_emulator.word import SHORT_MASK
 
 if TYPE_CHECKING:
     from r1_emulator.genie.objfile import CompiledProgram
     from r1_emulator.spirel import GenieSpirel, GenieSpirel1964, Spirel1968
 
 __all__ = [
+    "active_words",
     "assert_printout",
     "call_targets",
     "compile64",
@@ -150,3 +152,9 @@ def run_pfit(data: str) -> RunResult[Spirel1968]:
         entry="RUNPF",
         data=(_PROGRAMS / data).read_text(),
     )
+
+
+def active_words(s: GenieSpirel) -> int:
+    """Return the words of STEX's domain not counted free in (100)."""
+    mem = s.machine.mem
+    return mem[0o102] - mem[0o101] - (mem[0o100] >> 39 & SHORT_MASK)

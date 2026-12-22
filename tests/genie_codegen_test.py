@@ -124,13 +124,19 @@ def test_inv_and_tran_are_milestone_2() -> None:
             compile64(src)
 
 
-def test_not_implemented_yet_is_reported() -> None:
+def test_vector_sum_compiles_to_221() -> None:
+    # Rewritten from test_not_implemented_yet_is_reported by the plan's
+    # ruling (milestone 3, Task 4): the sum milestone 2 refused compiles.
     src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
-    with pytest.raises(
-        GenieError,
-        match=r"vector and matrix arithmetic \(milestone 3\)",
-    ):
-        compile64(src)
+    lines = [
+        line.split(";")[0].strip()
+        for line in compile64(src).programs[0].ap1.splitlines()
+    ]
+    at = lines.index("TSR @*221")
+    assert lines[at - 2] == "CLA PF,U->B1"
+    assert lines[at - 1] == "CLA PF,U->B2"
+    # then p.83's store template, after the SPF of a PF program
+    assert lines[at + 1 : at + 3] == ["SPF @*END+1", "CLA W,U->B1"]
 
 
 def test_1967_generates() -> None:

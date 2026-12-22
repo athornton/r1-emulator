@@ -95,7 +95,13 @@ Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
 - A non-scalar equation copies a named operand to U* with *220, scales
   it with *226 if a scalar multiplies it (planner's call 10; words
   31-36), and ends with the store template of p.83 (words 37-44).
-  Other non-scalar arithmetic is milestone 3.
+- Other vector and matrix arithmetic is `nonscalar.NonScalarWalk`'s walk
+  (planner's calls 67-70): ``+ - *`` of two non-scalars call *221, *222
+  and *223 (p.55) with B1 or B2 null for an operand in U*; a scalar
+  times a computed non-scalar is *226 on U*; a named integer operand of
+  a floating result is copied to U* with *220 and floated there by
+  *231 (p.56), never floated in place (call 68).  The forms milestone 1
+  compiled keep their code.
 """
 
 from __future__ import annotations
@@ -104,11 +110,12 @@ from typing import override
 
 from ..asm import ap2_name
 from .analyse import ProgramInfo, Symbol, rearrange_in
-from .codegen import Generator, calls_in, mentions, name_order_fields
+from .codegen import calls_in, mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import Shape, Type
 from .nodes import BinOp, Call, Expr, Io, Name, Num, Power
+from .nonscalar import NonScalarWalk
 from .rules import RULES_1964
 
 __all__ = ["Generator1964", "generate", "name_order_fields"]
@@ -118,12 +125,17 @@ _UNSAVE = 0o137  # UNSAVE, p.77
 _INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
 _IO = 0o212  # the I/O program, p.54
 _STEX = 0o135  # STEX, once activated (p.82-83; SP64 p.40)
-_COPY, _MULTIPLY, _SCALE = 0o220, 0o223, 0o226  # p.55
+_COPY, _ADD, _SUBTRACT, _MULTIPLY = 0o220, 0o221, 0o222, 0o223  # p.55
+_SCALE, _FLOAT = 0o226, 0o231  # p.55-56
 _ROUTINES = {
     "int^int": _INT_POWER,
     "float^float": _FLOAT_POWER,
     "copy": _COPY,
     "scalar product": _MULTIPLY,
+    "add": _ADD,
+    "subtract": _SUBTRACT,
+    "multiply": _MULTIPLY,
+    "float": _FLOAT,
     "scale": _SCALE,
     "io": _IO,
     "stex": _STEX,
@@ -137,7 +149,7 @@ _FLOATED_ARGS = frozenset(
 )
 
 
-class Generator1964(Generator):
+class Generator1964(NonScalarWalk):
     """The code of one 1964 GENIE program (1964 p.76-89)."""
 
     rules = RULES_1964
@@ -210,27 +222,37 @@ class Generator1964(Generator):
 
     @override
     def scalar_product(self, e: BinOp) -> None:
-        """``V1 * V2`` of two vectors: *223, the result in U (SUBR words
-        24-30).  Other non-scalar arithmetic in a formula is milestone 3.
+        """Code an operation with a non-scalar operand in a formula.
+
+        ``V1 * V2`` of two named vectors is milestone 1's ``CLA
+        V1,U->B1``, ``CLA V2,U->B2``, ``TSR *223``, the result in U (SUBR
+        words 24-30), whatever their types (planner's call 68); the rest
+        is `nonscalar_binop`.
         """
         left, right = self.nonscalar(e.left), self.nonscalar(e.right)
-        if e.op != "*" or left is None or right is None:
-            self.not_yet("vector and matrix arithmetic (milestone 3)")
-        if Shape.MATRIX in (left.shape, right.shape):
-            self.not_yet("matrix products (milestone 3)")
-        self.to_b(left, "B1")
-        self.to_b(right, "B2")
-        self.tsr(self.routine("scalar product"))
+        if (
+            e.op == "*"
+            and left is not None
+            and right is not None
+            and left.shape is right.shape is Shape.VECTOR
+        ):
+            self.to_b(left, "B1")
+            self.to_b(right, "B2")
+            self.tsr(self.routine("scalar product"))
+            return
+        self.nonscalar_binop(e)
 
     @override
     def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """Code a vector or matrix equation: the value in U*, then stored.
+        """Code a vector or matrix equation: the value in U*, then stored
+        by the template of p.83 (words 37-44).
 
-        A named operand is copied to U* first (*220, p.83), since *226
-        consumes its operand (planner's call 10; SUBR words 31-33); a
-        scalar times it is ``LDR`` the scalar and ``R TSR *226`` (words
-        34-36), or the scalar computed into U.  INV and TRAN are
-        milestone 3.
+        The forms milestone 1 compiled keep their code: a named operand
+        is copied to U* (*220, p.83), since *226 consumes its operand
+        (planner's call 10; SUBR words 31-33); a named operand times a
+        scalar is copied, then ``LDR`` the scalar and ``R TSR *226``
+        (words 34-36), or the scalar computed into U.  Every other value
+        is `accumulate`'s.  INV and TRAN are milestone 3.
         """
         for n in calls_in(value):
             if ap2_name(n) in ("INV", "TRAN"):
@@ -238,22 +260,78 @@ class Generator1964(Generator):
         value = rearrange_in(self.info, value)
         if (sym := self.nonscalar(value)) is not None:
             self.copy_to_accumulator(sym)
-        elif isinstance(value, BinOp) and value.op == "*":
-            left, right = (
-                self.nonscalar(value.left),
-                self.nonscalar(value.right),
-            )
-            if (left is None) == (right is None):
-                self.not_yet("vector and matrix arithmetic (milestone 3)")
-            sym = left or right
-            scalar = value.right if left is not None else value.left
-            if sym is None or mentions(scalar, self.nonscalar):
-                self.not_yet("vector and matrix arithmetic (milestone 3)")
+        elif (named := self.named_times_scalar(value)) is not None:
+            sym, scalar = named
             self.copy_to_accumulator(sym)
             self.scale(scalar)
         else:
-            self.not_yet("vector and matrix arithmetic (milestone 3)")
+            self.accumulate(value, target.type)
         self.store_accumulator(target)
+
+    def named_times_scalar(self, value: Expr) -> tuple[Symbol, Expr] | None:
+        """Return the named non-scalar and the scalar of VALUE if it is
+        their product, the scalar mentioning no non-scalar: milestone 1's
+        ``W = 2.0 V``.
+        """
+        if not isinstance(value, BinOp) or value.op != "*":
+            return None
+        left, right = self.nonscalar(value.left), self.nonscalar(value.right)
+        if (left is None) == (right is None):
+            return None
+        scalar = value.right if left is not None else value.left
+        sym = left or right
+        if sym is None or mentions(scalar, self.nonscalar):
+            return None
+        if self.shape_of(scalar) is not Shape.SCALAR:
+            return None
+        return sym, scalar
+
+    @override
+    def float_operand(self, sym: Symbol) -> None:
+        """Float a named integer non-scalar in U*: copied there by *220,
+        then floated in place by ``Z TSR *231,U->B1`` (p.56, p.82).  *231
+        is never aimed at the named operand, which would turn the user's
+        integers into floats (planner's call 68).
+        """
+        self.copy_to_accumulator(sym)
+        self.tsr(self.routine("float"), "U->B1", setu="Z")
+
+    @override
+    def scaled(
+        self, nonscalar: Expr, scalar: Expr, key: str, want: Type
+    ) -> None:
+        """Code a scalar times a non-scalar inside a formula: *226
+        (p.55), which multiplies by a floating scalar (planner's call 69).
+
+        A named non-scalar with a scalar that mentions no non-scalar is
+        copied and scaled as milestone 1 does (`scale`).  Otherwise a
+        computed scalar is computed first and kept in a temporary, the
+        non-scalar is made in U*, B1 is cleared (*226 of U*), and the
+        scalar comes back to U by the TSR's SETU or from the B6-list.
+        """
+        del key  # 1964 has no non-scalar division (analysis refuses it)
+        named = self.nonscalar(nonscalar)
+        if named is not None and not mentions(scalar, self.nonscalar):
+            self.copy_to_accumulator(named)
+            self.scale(scalar)
+            return
+        text = self.operand(scalar, Type.FLOAT)
+        temp = ""
+        if text is None:
+            self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
+            temp = self.save()
+        self.accumulate(nonscalar, want)
+        self.emit("SB1", "@Z")
+        if text is not None:
+            self.emit("LDR", text)
+            self.tsr(self.routine("scale"), setu="R")
+        elif temp == "B6":
+            self.emit("CLA", "B6-1", "B6-1")
+            self.tsr(self.routine("scale"))
+        else:
+            self.tsr(self.routine("scale"), setu=temp)
+            self.free.append(temp)
+            self.free.sort()
 
     @override
     def copy_to_accumulator(self, sym: Symbol) -> None:

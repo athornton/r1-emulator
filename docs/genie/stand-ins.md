@@ -36,10 +36,13 @@ The routines below are Python, not R1 code.
 | \*216 | floating power | 1964 p.21, p.55 | as \*215, by LOG and EXP |
 | \*217 | FIX | 1964 p.14, p.54 | as SIN; integer result |
 | \*220 | copy | 1964 p.55, p.83 | copies the non-scalar whose codeword address is in B2 to the one in B1 (null B1: U\*); returns through PF |
-| \*223 | multiply | 1964 p.55 | the scalar product of the vectors at (B1) and (B2) (null: U\*), to U and T7; returns through PF |
+| \*221 | add | 1964 p.55-56 | the non-scalars at (B1) and (B2) (null: U\*) added element by element into a new U\*; integer and integer stay integer; returns through PF |
+| \*222 | subtract | 1964 p.55-56 | as \*221, (B1) minus (B2) |
+| \*223 | multiply | 1964 p.55-56 | (B1) times (B2) (null: U\*): two vectors' scalar product to U and T7; a vector and a matrix, or two matrices, into a new U\*; returns through PF |
 | \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
 | \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
 | \*230 | CONTROL | 1964 p.14, p.36, p.80 | four addresses on the B6-list, dropped; only the hexad print form 4010; returns through PF |
+| \*231 | float a non-scalar | 1964 p.56, p.82 | floats the integer elements of the non-scalar at (B1) (null: U\*) in place; returns through PF |
 | trampoline | | | one word where STEX returns to a stand-in that called it |
 
 SMBLZ \*172 and CNTXT \*174 are listed as stand-ins that halt if called.
@@ -94,7 +97,7 @@ Every routine called by TSR returns through PF.
 
 ## Not here yet
 
-- 1964 GENIE vector and matrix arithmetic: vector and matrix add and subtract (\*221, \*222), matrix products (the rest of \*223), INV, TRAN, \*231, EVEN of a non-scalar, and PUNCH and READ of vectors and matrices.
+- 1964 GENIE: INV, TRAN, non-scalar results of programs, and PUNCH and READ of vectors and matrices.
   1967 GENIE has all of these.
   The 1964 refusals say `(milestone 3)`.
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:

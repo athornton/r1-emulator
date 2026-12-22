@@ -115,6 +115,10 @@ Both dialects:
 - The computed increment and final value of a FOR are kept in `←INCk` and `←FINk` after END, not inline in the code as p.86 has them.
 - DATA of a declared matrix is a \*212 call of its own, with (B1) = 5: the parameter word has no room for a shape (call 8), so the compiler tells the I/O program.
   DATA makes the matrix anew, whether or not it was made before.
+- **Vector and matrix arithmetic** (calls 67-70) is the walk 1967 GENIE uses (`genie.nonscalar`), with the 1964 routines: `+ - *` of two non-scalars call \*221, \*222 and \*223 with B1 or B2 null for an operand computed into U\*; when both are computed, the left waits in a temporary on the B6-list, freed by STEX after the call.
+  A scalar times a computed non-scalar is \*226 on U\*, B1 cleared first; a computed scalar is computed before the non-scalar and kept in a temporary.
+  A named integer operand of a floating result is copied to U\* with \*220 and floated there with \*231, never floated in place (call 68).
+  The forms milestone 1 compiled keep their code: `W = V`, `W = 2.0 V` (copy, then \*226) and `D = V * W` of two named vectors, whatever their types.
 
 1967 GENIE (the module docstring of `genie.codegen67` has them too):
 
@@ -171,7 +175,8 @@ Both dialects:
   A negative base stops the run, as LOG would (p.55).
 - FIX rounds to the nearest integer, halves away from zero.
 - EVEN of a word that is not an integer stops the run.
-- \*223 gives an integer result when every element of both vectors is an integer word.
+- \*221, \*222 and \*223 give integer elements when both operands' are integers, and \*223 an integer scalar product when every element of both vectors is an integer word.
+- \*221-\*223 stop the run on a null operand, a vector with a matrix (\*221, \*222) or sizes that do not fit, with call 67's messages; a vector times a matrix takes the vector as a row, a matrix times a vector takes it as a column.
 - DATA's reader is in lower case at the start of each tape, as SPIREL's decimal tapes begin (SP64 p.32); a case shift holds from one item to the next of the same tape, as on a typed tape, and a tape mounted since starts again in lower case.
   An exponent may be written `e` or `*`.
   Ends (CR, tab, comma) before a number's first character are skipped.
