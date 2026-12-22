@@ -56,7 +56,7 @@ Every routine called by TSR returns through PF.
 |---|---|---|
 | 20 | CHECK, SP68 p.14; call 26 | halts with `GENIE: CHECK not implemented` if called |
 | 21 | the reader, SP68 p.24, p.59; call 25 | reads control words; runs the named program with T7 = 0 and PF = 21; stops at 22 (HTR) |
-| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 01yz and 02yz zeros, 1150 append, the hexad print form |
+| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 0120 and 0220 zeros (tag z = 0), 1150 append with STEX active, the hexad print form; any other halts |
 | \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
 | \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
 | \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |
@@ -99,7 +99,7 @@ Every routine called by TSR returns through PF.
   The 1964 refusals say `(milestone 3)`.
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
   - complex numbers and their routines;
-  - ACCEPT and DISPLAY (no typewriter input, no storage scope; planner's call 52);
+  - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59);
   - conditional vector and matrix equations, `W = V if A < 0.0, U` (p.28 makes any simple arithmetic command conditional);
   - a call of a program whose single parameter is fast;

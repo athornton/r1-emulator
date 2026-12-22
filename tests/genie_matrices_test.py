@@ -714,3 +714,48 @@ def test_a_result_too_small_for_a_word_stops() -> None:
     assert result.halt is Halt.HANG
     assert result.detail == "GENIE: SMMPY: the result is too small"
     assert result.printer == ["DATA V"]
+
+
+def test_tran_of_ragged_rows_stops() -> None:
+    # A matrix whose rows differ in length is not a standard matrix
+    # (1967 p.94): TRAN stops the run.
+    _, result = run(
+        "    DATA A", define=("MATRIX A",), data=mdata([[1.0, 2.0]] * 2)
+    )
+    ok(result)
+    s = result.spirel
+    m = s.machine
+    vt = s.lookup("A")
+    assert vt is not None
+    first, _ = s.block(vt)
+    m.mem[first + 1] -= 1 << 39  # the second row one element shorter
+    m.a[7] = vt
+    STAND_INS_67["TRAN"].routine(s, m)
+    assert m.halt is Halt.HANG
+    assert m.halt_detail == (
+        f"GENIE: the matrix at {vt:o} has rows of different lengths"
+    )
+
+
+def test_det_of_null_operand() -> None:
+    # LIB67 p.80: "If A does not exist, DET prints an error message and
+    # performs no operation": U and T7 are left as they were, and the
+    # run goes on.
+    _, result = run(
+        "    E = 2.5",
+        "    D = DET(A)",
+        "    PRINT E",
+        define=("MATRIX A",),
+    )
+    ok(result)
+    want = format_print_1967([("E", Shape.SCALAR, [[float_word(2.5)]])])
+    assert result.printer == ["ERROR IN DET OPERAND", *want]
+    s = Spirel1968()
+    s.machine.mem[0o500] = 0  # a null codeword
+    s.machine.a[7] = 0o500
+    s.machine.a[1] = float_word(7.0)
+    s.machine.b[7] = 0o4321
+    STAND_INS_67["DET"].routine(s, s.machine)
+    assert s.machine.halt is not Halt.HANG
+    assert (s.machine.a[1], s.machine.a[7]) == (float_word(7.0), 0o500)
+    assert s.machine.printer.lines == ["ERROR IN DET OPERAND"]

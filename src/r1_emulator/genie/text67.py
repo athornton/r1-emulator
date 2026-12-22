@@ -64,6 +64,8 @@ class Text1967(Generator):
     """An RSEQ program: its private storage is on the B6-list."""
     titles: list[str]
     """TITLE's FORMATs, AP1 lines kept after the storage (call 35)."""
+    title_count: int
+    """The TITLEs so far: the nth is labelled ``←TLn``."""
 
     def scribe(self, c: Call) -> None:
         """``SCRIBE(A1,...,AK,F)`` and ``PRESCRIBE(A1,...,AK,F,N,TITLE,
@@ -122,7 +124,8 @@ class Text1967(Generator):
         are kept after the storage, under ``←TLn``, so no branch is
         needed around them; analysis has refused dummies in the text.
         """
-        label = f"←TL{sum(1 for t in self.titles if t[0] != ' ') + 1:02d}"
+        self.title_count += 1  # numbered by TITLE, not by text length
+        label = f"←TL{self.title_count:02d}"
         words = self.format_words(st.text)
         self.titles.append(f"{label} OCT {words[0]:o}")
         self.titles += [f" OCT {w:o}" for w in words[1:]]

@@ -453,7 +453,14 @@ class ExpressionAnalyser:
 
     def argument(self, a: Expr, line: int) -> None:
         """Check an argument of a program.  In 1967 a library function
-        may be passed by name (planner's call 46).
+        may be passed by name (planner's call 46), as ``P(SIN)``.
+
+        1967 p.16 lets "a function name, without arguments" be supplied
+        as an argument, and counts the library's among the functions
+        ("All functions except those in the library must be declared");
+        LIB67 p.17 gives a library function of one scalar its argument in
+        T7 and its result in U and T7, as a GENIE program takes and gives
+        them, so the program executing it need not know which it has.
         """
         if self.is_1967 and isinstance(a, Name):
             key = self.name_key(a.name)

@@ -353,8 +353,10 @@ _ENDS = {FLEX_CR, FLEX_TAB}
 
 
 # The case DATA's reader is in, kept from item to item: a tape is typed
-# with a shift only where the case changes.  Lower case at first.
-_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, bool] = (
+# with a shift only where the case changes.  Lower case at first on each
+# tape: the state is kept with the frames of the tape it was read from,
+# and a tape mounted since starts again in lower case.
+_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, tuple[list[int], bool]] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -364,25 +366,30 @@ def read_decimal(
 ) -> int | str:
     """Read one DATA number; return its word, or an error message.
 
-    The reader is in lower case at first, as SPIREL's decimal tapes
-    begin (SP64 p.32); case shifts change the case, which holds from one
-    item to the next, and are not part of a number.  Spaces are skipped,
-    and CR, tab or comma ends a number (1964 p.31, 1967 p.38, planner's
-    call 17).  Ends before the first character are skipped (our choice).
-    A ``.`` or an exponent makes it floating; otherwise it is an integer,
-    below INTEGER_LIMIT in size.  EXPONENTS are the letters that may
-    start an exponent: ``"e*"`` in 1964 (SP64 p.32), ``"*"`` in 1967
-    (p.38), where an ``e`` is planner's call 56's error.
+    The reader is in lower case at the start of each tape, as SPIREL's
+    decimal tapes begin (SP64 p.32); case shifts change the case, which
+    holds from one item to the next, and are not part of a number.
+    Spaces are skipped, and CR, tab or comma ends a number (1964 p.31,
+    1967 p.38, planner's call 17).  Ends before the first character are
+    skipped (our choice).  A ``.`` or an exponent makes it floating;
+    otherwise it is an integer, below INTEGER_LIMIT in size.  EXPONENTS
+    are the letters that may start an exponent: ``"e*"`` in 1964 (SP64
+    p.32), ``"*"`` in 1967 (p.38), where an ``e`` is planner's call 56's
+    error.
     """
     tape = Tape(m)
-    upper = _DATA_UPPER.get(s, False)
+    frames = m.reader.frames
+    kept, upper = _DATA_UPPER.get(s, (frames, False))
+    if kept is not frames:
+        upper = False  # a tape mounted since
     text = ""
     while True:
         frame = tape.frame()
         if frame is None:
             return "DATA: the data tape ended"
         if frame in (FLEX_LOWER_CASE, FLEX_UPPER_CASE):
-            upper = _DATA_UPPER[s] = frame == FLEX_UPPER_CASE
+            upper = frame == FLEX_UPPER_CASE
+            _DATA_UPPER[s] = frames, upper
             continue
         if frame == FLEX_SPACE:
             continue

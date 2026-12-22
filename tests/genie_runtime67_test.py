@@ -21,7 +21,7 @@ from r1_emulator.genie.runtime67 import (
     format_print_1967,
     install67,
 )
-from r1_emulator.spirel import Spirel1968
+from r1_emulator.spirel import Spirel1968, program_codeword
 from r1_emulator.word import SHORT_MASK, float_value, float_word, int_to_word
 
 from .support.genie import assert_printout, compile67, program
@@ -407,14 +407,36 @@ def test_input_without_a_program_halts() -> None:
 
 
 def test_accept_and_display_halt() -> None:
-    # Planner's call 52.
+    # Planner's calls 52 and 65: deferred to the console device models.
     _, result = run("    A = 1.0", "    ACCEPT A")
+    assert result.halt is Halt.HANG
     assert result.detail == (
-        "GENIE: ACCEPT is not implemented (no typewriter input)"
+        "GENIE: not implemented yet: ACCEPT (needs the console typewriter"
+        " model)"
     )
     _, result = run("    A = 1.0", "    DISPLAY A")
+    assert result.halt is Halt.HANG
     assert result.detail == (
-        "GENIE: DISPLAY is not implemented (no storage scope)"
+        "GENIE: not implemented yet: DISPLAY (needs the storage scope model)"
+    )
+
+
+def test_dpunch_refuses_large_integers() -> None:
+    # DATA reads integers below 2^14 (1967 p.38), so DPUNCH, which
+    # punches what DATA reads (planner's call 51), stops on a larger one.
+    k = ("INTEGER K",)
+    _, result = run("    K = 16383", "    DPUNCH K", define=k)
+    ok(result)
+    _, result = run("    K = 16383", "    K = K + 1", "    DPUNCH K", define=k)
+    assert result.halt is Halt.HANG
+    assert result.detail == (
+        "GENIE: DPUNCH: the integer 16384 is out of DATA's range (1967 p.38)"
+    )
+    _, result = run(
+        "    K = 16383", "    K = -K - 1", "    DPUNCH K", define=k
+    )
+    assert result.detail == (
+        "GENIE: DPUNCH: the integer -16384 is out of DATA's range (1967 p.38)"
     )
 
 
@@ -517,6 +539,9 @@ def test_stand_ins_are_listed() -> None:
         vt = s.lookup(name)
         assert vt is not None, name
         assert s.word_one(vt) in m.native, name  # a program's codeword
+        # The VT entry is the codeword TSR *NAME goes through: a one-word
+        # program block's (SP68 p.7-8).
+        assert m.mem[vt] == program_codeword(1, s.word_one(vt)), name
     for name in ("LINCT", "PAGCT"):
         vt = s.lookup(name)
         assert vt is not None, name

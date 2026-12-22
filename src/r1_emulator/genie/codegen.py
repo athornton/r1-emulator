@@ -18,7 +18,14 @@ from typing import NoReturn, override
 
 from ..asm import AssemblyError, ap2_line, ap2_name, name_word
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
-from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
+from .analyse import (
+    FALSE_WORD,
+    TRUE_WORD,
+    ProgramInfo,
+    Storage,
+    Symbol,
+    rearrange_in,
+)
 from .commands import Commands, _Loop
 from .dialect import GenieError
 from .emit import REGISTER_TEXT, Mark, absolute, negated
@@ -46,6 +53,7 @@ from .nodes import (
     Rel,
     Sub,
 )
+from .rules import Rules
 
 __all__ = [
     "HOOKS",
@@ -61,6 +69,7 @@ HOOKS = (
     "prologue",
     "epilogue",
     "parameter_operand",
+    "parameter_word_operand",
     "single_parameter_label",
     "routine",
     "call_target",
@@ -71,8 +80,6 @@ HOOKS = (
 )
 """The methods a dialect's generator gives; `Generator`'s raise."""
 
-TRUE = 0o007777777777777777  # 1964 p.20; 1967 p.98
-FALSE = 0o007777777777777776
 # Operations by type: (as written, reversed).  p.84; FDV clears R first
 # (12700, REMND word 6); VDF is 16700 (SUBR word 74).
 _FLOAT_OPS = {
@@ -110,6 +117,8 @@ class Generator(Commands):
     not generated yet.
     """
 
+    rules: Rules
+    """The dialect's rules (`rules.RULES_1964` or `rules.RULES_1967`)."""
     library: Mapping[str, LibraryFunction]
     """The dialect's library functions, by AP1 name."""
     fast_parameters: frozenset[str]
@@ -159,6 +168,10 @@ class Generator(Commands):
 
     def parameter_operand(self, sym: Symbol) -> str:
         """Return the operand a parameter is reached by, as ``*PF+d2``."""
+        raise NotImplementedError
+
+    def parameter_word_operand(self, sym: Symbol) -> str:
+        """Return the address of a parameter's word, as ``PF+d2``."""
         raise NotImplementedError
 
     def single_parameter_label(self, sym: Symbol) -> str:
@@ -730,10 +743,10 @@ class Generator(Commands):
         """
         true, end = Mark(), Mark()
         self.branch_true(r, true)
-        self.emit("CLA", self.constant(FALSE, f"OCT {FALSE:o}"))
+        self.emit("CLA", self.constant(FALSE_WORD, f"OCT {FALSE_WORD:o}"))
         self.transfer("TRA", end)
         self.place(true)
-        self.emit("CLA", self.constant(TRUE, f"OCT {TRUE:o}"))
+        self.emit("CLA", self.constant(TRUE_WORD, f"OCT {TRUE_WORD:o}"))
         self.place(end)
 
     def boolean_op(self, e: BinOp) -> None:
@@ -927,8 +940,10 @@ class Generator(Commands):
         return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
 
     def parameter_word(self, sym: Symbol) -> str:
-        """Return the address of a parameter's word: what it is passed by."""
-        return self.parameter_operand(sym).removeprefix("*")
+        """Return the address of a parameter's word: what it is passed by,
+        in the dialect's spelling (`parameter_word_operand`).
+        """
+        return self.parameter_word_operand(sym)
 
     def representation(self, sym: Symbol) -> str:
         """Return the word a non-scalar is passed by: its codeword address."""

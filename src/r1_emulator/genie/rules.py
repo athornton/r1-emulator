@@ -66,6 +66,12 @@ class Rules:
     minus_before_power
         True if unary minus binds before ``^``, so ``-A^B`` is ``(-A)^B``
         (1964 p.22); in 1967 it is ``-(A^B)`` (1967 p.27 rule 14).
+    not_before_relation
+        True if ``not`` is a unary inflection, binding before
+        subscription and ``^`` as unary minus does (1964 p.19); in 1967
+        it complements after exponentiation, so ``not SL^3`` is
+        ``not (SL^3)`` (1967 p.27 rule 16).  Split from
+        `minus_before_power`, though the two agree in both dialects.
     several_elements
         True if one command may store several elements of one non-scalar
         (1967 p.28); 1964 allows one (1964 p.23).
@@ -83,6 +89,7 @@ class Rules:
     let_needs_declaration: bool
     relations_are_values: bool
     minus_before_power: bool
+    not_before_relation: bool
     several_elements: bool
 
 
@@ -116,6 +123,7 @@ RULES_1964 = Rules(
     let_needs_declaration=True,
     relations_are_values=False,
     minus_before_power=True,
+    not_before_relation=True,
     several_elements=False,
 )
 """1964 GENIE (*Notes on the Genie compiler*, January 1964)."""
@@ -146,6 +154,7 @@ RULES_1967 = Rules(
     let_needs_declaration=False,
     relations_are_values=True,
     minus_before_power=False,
+    not_before_relation=False,
     several_elements=True,
 )
 """1967 GENIE (the GENIE section of the 1966-68 binder)."""

@@ -41,10 +41,12 @@ from ..cpu import SL, Machine
 from ..devices import flex_frames
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .dialect import not_yet
 from .library import Shape
 from .matrices import (
     col,
     det,
+    error_line,
     inv,
     length,
     madd,
@@ -111,6 +113,10 @@ _FIX_LIMIT = 16383.5  # LIB67 p.88
 # matrix, our extension (call 30).
 _DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
 _INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
+_DEFERRED = {  # planner's call 65
+    _ACCEPT: ("ACCEPT", "the console typewriter model"),
+    _DISPLAY: ("DISPLAY", "the storage scope model"),
+}
 _DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
 _USERS = {  # INPUT and OUTPUT: op -> T7's shape (LIB67 p.95; call 48)
     _INPUT: 2,
@@ -142,16 +148,6 @@ class NamedStandIn:
     routine: Callable[[Spirel1968, Machine], None]
     source: str  # e.g. "LIB67 p.149"
     registers: str  # one line for docs/genie/stand-ins.md
-
-
-# ------------------------------------------------------- library errors
-
-
-def _error(m: Machine, name: str, argument: int) -> None:
-    """Print planner's call 32's error line for NAME and its ARGUMENT."""
-    m.printer.lines.append(
-        f"ERROR IN {name} ARGUMENT {format_number(argument)}"
-    )
 
 
 # ------------------------------------------------ elementary functions
@@ -278,7 +274,7 @@ def _elementary(
         x = float(number(argument))
         value, error = rule(x)
         if error:
-            _error(m, name, argument)
+            error_line(m, name, f"ARGUMENT {format_number(argument)}")
         word = result_word(m, name, value)
         if word is None:
             return
@@ -303,7 +299,7 @@ def _fix(s: Spirel1968, m: Machine) -> None:
     argument = m.a[7]
     x = float(number(argument))
     if abs(x) >= _FIX_LIMIT:
-        _error(m, "FIX", argument)
+        error_line(m, "FIX", f"ARGUMENT {format_number(argument)}")
         result(m, int_to_word(0))
         return
     n = math.floor(abs(x) + 0.5)
@@ -353,7 +349,7 @@ def _fxexp(s: Spirel1968, m: Machine) -> None:
     base_word, power = m.a[1], mant_to_int(m.a[2])
     base = number(base_word)
     if base == 0 and power <= 0:
-        _error(m, "FXEXP", base_word)
+        error_line(m, "FXEXP", f"ARGUMENT {format_number(base_word)}")
         result(m, 0)
         return
     if isinstance(base, float):
@@ -384,7 +380,7 @@ def _flexp(s: Spirel1968, m: Machine) -> None:
     base_word = m.a[1]
     base, power = float(number(base_word)), float(number(m.a[2]))
     if base <= 0:
-        _error(m, "FLEXP", base_word)
+        error_line(m, "FLEXP", f"ARGUMENT {format_number(base_word)}")
         result(m, 0)
         return
     try:
@@ -467,11 +463,11 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     of a null vector or matrix stops the run (the manual is silent).
     """
     op = m.b[1]
-    if op == _DISPLAY:
-        fail(m, "DISPLAY is not implemented (no storage scope)")
-        return
-    if op == _ACCEPT:
-        fail(m, "ACCEPT is not implemented (no typewriter input)")
+    if op in _DEFERRED:
+        # Deferred until the emulator models the device (planner's calls
+        # 52, 64 and 65).
+        verb, needs = _DEFERRED[op]
+        fail(m, not_yet(0, verb, needs=needs).message)
         return
     if op not in _VERBS:
         fail(m, f"←INOU: operation {op:o} unknown (LIB67 p.164)")
@@ -576,8 +572,9 @@ def _array(
         punch_words(m, array_control(dims), name_bits, flat)
     else:
         lengths = [n for n in dims if n is not None]
-        for w in [*map(int_to_word, lengths), *(w for r in words for w in r)]:
-            _dpunch(m, w)
+        return _dpunch(
+            m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
+        )
     return None
 
 
@@ -624,8 +621,8 @@ def _scalar(
     PRINT is done by the caller, for the whole list (call 31).
     """
     if op == _DPUNCH:
-        _dpunch(m, m.mem[operand.address])
-    elif op == _READ:
+        return _dpunch(m, [m.mem[operand.address]])
+    if op == _READ:
         return read_scalar(m, operand, name_bits)
     elif op == _PUNCH:
         punch_scalar(m, operand, name_bits)
@@ -641,17 +638,30 @@ def _scalar(
     return None
 
 
-def _dpunch(m: Machine, word: int) -> None:
-    """Punch one number as DATA reads it, then a CR (planner's call 51):
-    an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*`` for
-    ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
+def _dpunch(m: Machine, words: Sequence[int]) -> str | None:
+    """Punch numbers as DATA reads them, each then a CR (planner's call
+    51): an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*``
+    for ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
+
+    An integer DATA cannot read, 2^14 or more in size (1967 p.38), stops
+    the run before anything is punched: return the error.
     """
-    if word >> 48 == 0:
-        text = f"{mant_to_int(word):+d}"
-    else:
-        text = f"{float_value(word):+.13e}".replace("e", "*")
-    for frame in flex_frames(text + "\n"):
-        m.punch.punch(frame)
+    texts = []
+    for word in words:
+        if word >> 48 == 0:
+            n = mant_to_int(word)
+            if abs(n) >= _INTEGER_LIMIT:
+                return (
+                    f"DPUNCH: the integer {n} is out of DATA's range "
+                    "(1967 p.38)"
+                )
+            texts.append(f"{n:+d}")
+        else:
+            texts.append(f"{float_value(word):+.13e}".replace("e", "*"))
+    for text in texts:
+        for frame in flex_frames(text + "\n"):
+            m.punch.punch(frame)
+    return None
 
 
 def _call_user_program(

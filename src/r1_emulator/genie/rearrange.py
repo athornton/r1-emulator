@@ -172,8 +172,23 @@ def _integer_constant(e: Expr) -> int | None:
     """Return the value of an integer expression of numbers, or None.
 
     Division truncates toward zero (our choice); a division by zero or a
-    negative power is left to the run.
+    negative power is left to the run.  So is a power whose exponent
+    passes 64 and any value of 2^47 or more in size, outside a word's
+    integer range: the fold is bounded, so a nested power such as
+    ``9^(9^(9^9))`` cannot stall the compiler (our choice).
     """
+    value = _unbounded_constant(e)
+    if value is None or abs(value) >= _FOLD_LIMIT:
+        return None
+    return value
+
+
+_FOLD_LIMIT = 1 << 47  # INTEGER_RANGE: an integer is the 48-bit mantissa
+_FOLD_EXPONENT = 64
+
+
+def _unbounded_constant(e: Expr) -> int | None:
+    """`_integer_constant` of E, its operands each within the bound."""
     match e:
         case Num(kind="int" | "octal", value=v):
             return int(v)
@@ -185,7 +200,9 @@ def _integer_constant(e: Expr) -> int | None:
             return None if inner is None else abs(inner)
         case Power(base=lhs, exponent=rhs):
             a, b = _integer_constant(lhs), _integer_constant(rhs)
-            return None if a is None or b is None or b < 0 else a**b
+            if a is None or b is None or not 0 <= b <= _FOLD_EXPONENT:
+                return None
+            return a**b
         case BinOp(op=op, left=lhs, right=rhs):
             a, b = _integer_constant(lhs), _integer_constant(rhs)
             if a is None or b is None or (op == "/" and b == 0):

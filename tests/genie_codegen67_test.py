@@ -809,3 +809,56 @@ def test_array_element_product_at_the_top_compiles() -> None:
     # Only a product nested in a larger formula is refused (above).
     lines = ("F(A).=SEQ", "    S = Q_1*V", "    W = M*Q_1", "END")
     compile67(wrap(*lines, define=_ARRAYS))
+
+
+def test_org_compiles() -> None:
+    # AL p.10: a program to load symbolically with name S begins
+    # ``S ORG``, the ADDR field blank.
+    cs = compile67(
+        wrap(
+            "G(A).=ORG",
+            "        CLA     @5, U->T7",
+            "        TRA     END",
+            "END",
+        )
+    )
+    assert cs.ap1.splitlines()[0] == "G ORG"
+    assert program(cs, "G").name == "G"
+
+
+@pytest.mark.parametrize(
+    ("declare", "routine"),
+    [("REALS B, C", "FLEXP"), ("INTEGERS B, C", "FXEXP")],
+)
+def test_fxexp_and_flexp_keys(declare: str, routine: str) -> None:
+    # The ``float^float`` key calls FLEXP (LIB67 p.89) and ``int^int``
+    # FXEXP (p.92; planner's call 40), by name, for operands that are not
+    # constants.
+    cs = compile67(wrap("TP(Z).=SEQ", f"    {declare}", "    A = B^C", "END"))
+    assert f" TSR *{routine}" in cs.ap1.splitlines()
+    other = "FXEXP" if routine == "FLEXP" else "FLEXP"
+    assert other not in cs.ap1
+
+
+@pytest.mark.parametrize(
+    ("dialect", "kind", "word"),
+    [
+        ("1967", "SEQ", "PF+d1"),
+        ("1967", "RSEQ", "PF-d1"),
+        ("1964", "SEQ", "PF+d1"),
+    ],
+)
+def test_parameter_word_is_dialect_spelled(
+    dialect: str, kind: str, word: str
+) -> None:
+    # A non-scalar parameter of several is passed by its word: ``PF+k-1``
+    # (1964 p.77; 1967 p.88), or ``PF-(p-k+1)`` in an RSEQ (1967 p.85).
+    # Its value would be ``*`` that word.
+    text = wrap(
+        "    VECTOR V",
+        f"P(A, V).={kind}",
+        "    N = LENGTH(V)",
+        "END",
+    )
+    cs = compile64(text) if dialect == "1964" else compile67(text)
+    assert f" CLA {word},U->T7  ; line 4" in cs.ap1.splitlines()

@@ -184,6 +184,12 @@ def test_infer() -> None:
         Storage.PARAMETER,
     )
     assert p.symbols["U"].shape is Shape.VECTOR
+    # U, declared after INFER VECTOR and first seen in an I/O list, takes
+    # the inferred shape; without the INFER it is a scalar.
+    p = info(wrap("PRINT U", define=("INFER VECTOR",), params="V, U"))
+    assert p.symbols["U"].shape is Shape.VECTOR
+    p = info(wrap("PRINT U", params="V, U"))
+    assert p.symbols["U"].shape is Shape.SCALAR
     # Internals are scalars: only the inferred type applies to them.
     p = info(wrap("A = K", define=("INFER INTEGER MATRIX",)))
     assert (p.symbols["K"].type, p.symbols["K"].shape) == (

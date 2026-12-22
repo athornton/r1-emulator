@@ -89,6 +89,8 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 27. **SAVE and UNSAVE in 1968** use a fixed 12-octal-word frame (SP68 p.89-90): B6+0 … B6+8 hold PF, B5, B4, B3, B2, B1, T6, T5, T4 when selected (unselected slots are skipped, not written), and B6+9 holds (R).
     UNSAVE restores, decrements B6 by 12 octal, clears the T-flags, and returns through P2.
     SAVE halts with `GENIE: SAVE: the B6-list (*112) is full` when the frame would pass the block's end; nothing in SP68 says what SPIREL did.
+    A frame that ends exactly at the block's end is saved.
+    UNSAVE halts with `GENIE: UNSAVE: the B6-list (*112) is empty` when there is no frame below B6.
 28. **ST and VT** are 400-octal-word blocks under \*113 and \*122 (SP68 p.13), with (\*117) the index of the last entry in use (STPNT).
     Library names are appended like any name, not placed at negative indices (SP68 p.43 and LIB67 p.20 describe EDIT's compressed form, which no test can observe).
     ST words hold the name only, as in 1964.
@@ -132,6 +134,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     In AP2 lines they are registers.
     T7 as a GENIE name is an error citing 1967 p.47.
     Z is the zero register (`P=Z`, ADAMS line 111) and may not be assigned.
+    Z has no type in the manual: it reads 0, which is 0 of either type, so `K = Z` or `B4 = Z` stores it with no unlike-types comment.
 43. **Reference words before word 1.**
     1967 programs emit AP1 `REF` lines, so the k reference words sit at −(k−1) … 0 (AL p.38), allocated in order of first use, the first used at 0 (`77777`) (1967 p.59, p.70).
     Scalar externals have no `*` bit; non-scalars, programs and library routines have it.
@@ -142,6 +145,8 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 46. **Function arguments.**
     A FUNCTION name in an argument list, not followed by `(`, is passed as a function: its `*` codeword address, as an external non-scalar is passed.
     p.17's extra parentheses, `(F1(F2))`, are accepted too.
+    Anywhere else, as in `X = F + 1.0` or `X = (F)`, a function name needs arguments (1967 p.16: "To specify execution, a function must be followed by arguments").
+    A library function may be passed too, `P(SIN)`: p.16 counts the library's among the functions, and LIB67 p.17 gives a library function of one scalar its argument in T7 and its result in U and T7, as a GENIE program takes and gives them.
     A function parameter is called `TSR *PF+(k-1)`.
 47. **ARRAY.**
     An array's codeword has the a-bit, and its elements are codewords.
@@ -155,8 +160,10 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 50. **DATA at the end of the tape** stops the run with `GENIE: DATA: the data tape ended`, as in 1964.
     EXAMPLE3 loops until then, so its run ends so; the printed lines are kept.
 51. **DPUNCH** punches what DATA reads back: each number then a CR; an integer `f"{n:+d}"`, a float `f"{x:+.13e}"` with `e` written `*`; a vector its length then its elements; a matrix its rows and columns, then the rows (1967 p.38, p.41).
+    An integer DATA cannot read, 2<sup>14</sup> or more in size (1967 p.38), stops the run before anything is punched: `GENIE: DPUNCH: the integer 16384 is out of DATA's range (1967 p.38)`.
 52. **ACCEPT and DISPLAY** parse and compile to ←INOU calls (operations 10 and 7).
-    Reached at run time, ←INOU halts with `GENIE: ACCEPT is not implemented (no typewriter input)` or `GENIE: DISPLAY is not implemented (no storage scope)`.
+    They are deferred until the emulator models the console typewriter and the storage scope, not refused for good.
+    Reached at run time, ←INOU halts with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `GENIE: not implemented yet: DISPLAY (needs the storage scope model)`, the wording of a deferred construct (`dialect.not_yet(..., needs=...)`).
 53. **AP2 literals in 1967.**
     An AP2 operand `+` followed by octal digit groups separated by single spaces is one octal number (1967 p.10).
     An operand that does not fit an address becomes an internal constant addressed directly (`LT7 +00000 3120 0000 00135` → `LT7 ←NUMB`, 1967 p.70 internal storage).

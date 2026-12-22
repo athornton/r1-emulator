@@ -103,13 +103,13 @@ from __future__ import annotations
 from typing import override
 
 from ..asm import ap2_name
-from ..spirel import GENIE_ACCUMULATOR
 from .analyse import ProgramInfo, Symbol, rearrange_in
 from .codegen import Generator, calls_in, mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
-from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
+from .library import Shape, Type
 from .nodes import BinOp, Call, Expr, Io, Name, Num, Power
+from .rules import RULES_1964
 
 __all__ = ["Generator1964", "generate", "name_order_fields"]
 
@@ -140,10 +140,11 @@ _FLOATED_ARGS = frozenset(
 class Generator1964(Generator):
     """The code of one 1964 GENIE program (1964 p.76-89)."""
 
-    library = LIBRARY_1964
-    fast_parameters = FAST_PARAMETERS_1964
+    rules = RULES_1964
+    library = RULES_1964.library
+    fast_parameters = RULES_1964.fast_parameters
     floated_args = _FLOATED_ARGS
-    accumulator = GENIE_ACCUMULATOR  # U* (p.82)
+    accumulator = RULES_1964.accumulator  # U* (p.82)
 
     @override
     def frame(self) -> None:
@@ -153,7 +154,12 @@ class Generator1964(Generator):
     @override
     def parameter_operand(self, sym: Symbol) -> str:
         """Parameter k through its word on the B6-list, ``*PF+d(k-1)``."""
-        return "*" + pf(sym.param_index)
+        return "*" + self.parameter_word_operand(sym)
+
+    @override
+    def parameter_word_operand(self, sym: Symbol) -> str:
+        """Parameter k's word on the B6-list, ``PF+d(k-1)`` (p.77)."""
+        return pf(sym.param_index)
 
     @override
     def single_parameter_label(self, sym: Symbol) -> str:

@@ -50,7 +50,7 @@ Conventions (LIB67 p.17-19 and each routine's page):
   codeword has the a-bit, and so have a matrix ARRAY's row codewords.
   VSPACE and MSPACE cannot tell from their arguments that A is an ARRAY,
   so the compiler marks A's codeword with the a-bit before the call
-  (`Generator1967.space`): a null codeword so marked is the word
+  (`Generator1967.call`): a null codeword so marked is the word
   ``ARRAY_MARK``, which VSPACE and MSPACE clear before they free it.
 """
 
@@ -60,7 +60,7 @@ from typing import TYPE_CHECKING
 
 from ..cpu import Halt, Machine
 from ..word import SHORT_MASK, float_word, int_to_word, mant_to_int
-from .library import Shape
+from .library import ARRAY_MARK, Shape
 from .runtime import (
     STAR,
     accumulator_or,
@@ -83,9 +83,9 @@ if TYPE_CHECKING:
     from ..spirel import GenieSpirel
 
 __all__ = [
-    "ARRAY_MARK",
     "col",
     "det",
+    "error_line",
     "inv",
     "length",
     "madd",
@@ -103,9 +103,6 @@ __all__ = [
     "vspace",
     "write_new_accumulator",
 ]
-
-ARRAY_MARK = 1 << 26
-"""The a-bit (bit 28): a codeword's block holds codewords (SP68 p.7)."""
 
 type _Number = int | float
 type _Value = tuple[Shape, list[list[_Number]]]
@@ -148,8 +145,11 @@ def write_new_accumulator(
     create(s, m, s.accumulator, dims, made)
 
 
-def _error(m: Machine, name: str, what: str) -> None:
-    """Print a library error line and go on (LIB67; planner's call 32)."""
+def error_line(m: Machine, name: str, what: str) -> None:
+    """Print the library's error line ``ERROR IN NAME WHAT`` and go on
+    (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
+    ``DIMENSIONS``, ``SINGULAR`` or ``ARGUMENT x``.
+    """
     m.printer.lines.append(f"ERROR IN {name} {what}")
 
 
@@ -206,7 +206,7 @@ def _no_operation(m: Machine, name: str) -> None:
     """
     if m.halt is Halt.HANG:
         return
-    _error(m, name, "OPERAND")
+    error_line(m, name, "OPERAND")
     return_via_pf(m)
 
 
@@ -335,7 +335,7 @@ def length(name: str) -> _StandIn:
     def routine(s: GenieSpirel, m: Machine) -> None:
         cw = m.mem[m.a[7] & SHORT_MASK]
         if cw == 0:
-            _error(m, name, "OPERAND")
+            error_line(m, name, "OPERAND")
         result(m, int_to_word(cw >> 39 & SHORT_MASK))
 
     return routine
@@ -348,7 +348,7 @@ def col(s: GenieSpirel, m: Machine) -> None:
     """
     at = m.a[7] & SHORT_MASK
     if m.mem[at] == 0:
-        _error(m, "COL", "OPERAND")
+        error_line(m, "COL", "OPERAND")
         result(m, int_to_word(0))
         return
     if not m.mem[at] & STAR:
@@ -379,7 +379,7 @@ def _sum(name: str, op: Callable[[_Number, _Number], _Number]) -> _StandIn:
             return
         n_rows, cols = min(len(x), len(y)), min(len(x[0]), len(y[0]))
         if (len(x), len(x[0])) != (len(y), len(y[0])):
-            _error(m, name, "DIMENSIONS")
+            error_line(m, name, "DIMENSIONS")
         values = [
             [op(x[i][j], y[i][j]) for j in range(cols)] for i in range(n_rows)
         ]
@@ -409,7 +409,7 @@ def _scaled(name: str, op: Callable[[_Number, _Number], _Number]) -> _StandIn:
             return
         y = number(scalar)
         if name == "SMDIV" and y == 0:
-            _error(m, name, f"ARGUMENT {format_number(scalar)}")
+            error_line(m, name, f"ARGUMENT {format_number(scalar)}")
             return_via_pf(m)
             return
         shape, values = value
@@ -461,7 +461,7 @@ def mmpy(s: GenieSpirel, m: Machine) -> None:
         y = [[e] for e in y[0]]  # a column
     k = min(len(x[0]), len(y))
     if len(x[0]) != len(y):
-        _error(m, "MMPY", "DIMENSIONS")
+        error_line(m, "MMPY", "DIMENSIONS")
     values = _product(x, y, k)
     if right is Shape.VECTOR:
         _accumulate(s, m, "MMPY", Shape.VECTOR, [[r[0] for r in values]])
@@ -482,7 +482,7 @@ def _dot(
     """Return the scalar product of X and Y in U and T7."""
     k = min(len(x), len(y))
     if len(x) != len(y):
-        _error(m, "MMPY", "DIMENSIONS")
+        error_line(m, "MMPY", "DIMENSIONS")
     words = _words(
         m, "MMPY", [[sum((x[t] * y[t] for t in range(k)), start=0)]]
     )
@@ -578,7 +578,7 @@ def _no_result(
     """Give "no result" for a singular matrix: the error line and a
     null U* (LIB67 p.96, p.121; planner's call 60); then THEN.
     """
-    _error(m, name, "SINGULAR")
+    error_line(m, name, "SINGULAR")
     create(s, m, s.accumulator, (0, None), then)
 
 
@@ -612,7 +612,7 @@ def inv(s: GenieSpirel, m: Machine) -> None:
         return
     a = value[1]
     if len(a) > len(a[0]):
-        _error(m, "INV", "DIMENSIONS")
+        error_line(m, "INV", "DIMENSIONS")
         return_via_pf(m)
         return
     solved = _eliminate([[float(x) for x in row] for row in a])
@@ -641,7 +641,9 @@ def det(s: GenieSpirel, m: Machine) -> None:
     is in T7, a float in U and T7 (LIB67 p.80).
 
     U* is freed in any case (p.80), so an argument in U* is used up.  A
-    null matrix is the error line and no operation; one that is not
+    null matrix is the error line and no operation: "If A does not
+    exist, DET prints an error message and performs no operation"
+    (p.80), so U, T7 and U* are left as they were.  One that is not
     square gives 0 and the error line.  A singular one gives 0.
     """
     value = _matrix(s, m, "DET", m.a[7] & SHORT_MASK)
@@ -650,7 +652,7 @@ def det(s: GenieSpirel, m: Machine) -> None:
     a = value[1]
     determinant = 0.0
     if len(a) != len(a[0]):
-        _error(m, "DET", "DIMENSIONS")
+        error_line(m, "DET", "DIMENSIONS")
     elif (
         solved := _eliminate([[float(x) for x in r] for r in a])
     ) is not None:
@@ -691,14 +693,14 @@ def soln(s: GenieSpirel, m: Machine) -> None:
         or len(a[0]) != n
         or len(b[0]) != n
     ):
-        _error(m, "SOLN", "DIMENSIONS")
+        error_line(m, "SOLN", "DIMENSIONS")
         return_via_pf(m)
         return
     solved = _eliminate(
         [[float(x) for x in row] + [float(b[0][i])] for i, row in enumerate(a)]
     )
     if solved is None:
-        _error(m, "SOLN", "SINGULAR")
+        error_line(m, "SOLN", "SINGULAR")
         return_via_pf(m)
         return
     words = _float_words(m, "SOLN", [[row[n] for row in solved[0]]])
@@ -742,7 +744,7 @@ def mpowe(s: GenieSpirel, m: Machine) -> None:
     a = value[1]
     order = min(len(a), len(a[0]))
     if len(a) != len(a[0]):
-        _error(m, "MPOWE", "DIMENSIONS")
+        error_line(m, "MPOWE", "DIMENSIONS")
         if power < 0:
             return_via_pf(m)
             return

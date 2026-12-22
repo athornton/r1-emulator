@@ -76,8 +76,7 @@ from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol
 from .codegen import Generator
 from .emit import Order, negated, pf
-from .library import Shape, Type
-from .matrices import ARRAY_MARK
+from .library import ARRAY_MARK, Shape, Type
 from .nodes import (
     BinOp,
     Call,
@@ -156,6 +155,8 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         """An RSEQ's private storage: label -> i, at PF+i (p.85)."""
         self.titles: list[str] = []
         """TITLE's FORMATs, AP1 lines kept after the storage (call 35)."""
+        self.title_count = 0
+        """The TITLEs so far: the nth is labelled ``←TLn``."""
         super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- errors
@@ -215,7 +216,7 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         stored at its private word.  A single non-scalar is pushed first.
         """
         self.pending = "←BGIN"
-        if self.on_list == 1 and len(self.params) == 1:
+        if self.on_list == 1:
             self.emit("STO", "B6", "B6+1", setu="T7")
         self.emit("CLA,WTG+2", "END+1")
         self.emit("RWT", "END+1", "B6+1", setu="B6")
@@ -261,9 +262,16 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         """Parameter k through its word, ``*PF+k-1`` (1967 p.88); in an
         RSEQ, ``*PF-(p-k+1)`` (p.85).
         """
+        return "*" + self.parameter_word_operand(sym)
+
+    @override
+    def parameter_word_operand(self, sym: Symbol) -> str:
+        """Parameter k's word, ``PF+k-1`` (1967 p.88); in an RSEQ,
+        ``PF-(p-k+1)`` (p.85).
+        """
         if self.recursive:
-            return f"*PF-d{self.on_list - sym.param_index + 1}"
-        return "*" + pf(sym.param_index)
+            return f"PF-d{self.on_list - sym.param_index + 1}"
+        return pf(sym.param_index)
 
     @override
     def single_parameter_label(self, sym: Symbol) -> str:
@@ -444,7 +452,7 @@ class Generator1967(NonScalar1967, Text1967, Generator):
     @override
     def call(self, c: Call) -> None:
         """VSPACE and MSPACE of an ARRAY mark its codeword with the a-bit
-        first, ``CLA A,U->B1; CLA B1; ORU a-bit; STO B1``, for the
+        first, ``CLA A,U->B1; CLA B1; ORU a-bit; STO @B1``, for the
         routine cannot tell an ARRAY from its arguments (planner's call
         47; `matrices`); the rest as `Generator.call`.
         """
@@ -614,20 +622,17 @@ class Generator1967(NonScalar1967, Text1967, Generator):
             and last.op in ("CLA", "CLA+40")
             and last.addr in _SETU_CONSTANTS
             and not (last.aux or last.setu or last.raw)
-            and len(self.orders) != self.barrier
         ):
-            self.orders.pop()
-            order = Order(
+            folded = self.fold_load(
                 op,
                 addr,
-                _SETU_CONSTANTS[last.addr],
                 aux,
-                last.label,
+                _SETU_CONSTANTS[last.addr],
                 last.comment or self.comment,
             )
-            self.comment = ""
-            self.orders.append(order)
-            return order
+            if folded is not None:
+                self.comment = ""
+                return folded
         return super().emit(op, addr, aux, setu)
 
     @override

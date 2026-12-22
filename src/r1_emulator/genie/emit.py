@@ -115,17 +115,26 @@ class Emitter:
     def op(self, op: str, addr: str, aux: str = "") -> Order:
         """Emit an operation on U, folding a T-register load into SETU."""
         last = self.orders[-1] if self.orders else None
-        if (
-            last is not None
-            and last.fold
-            and not last.aux
-            and len(self.orders) != self.barrier
-        ):
-            self.orders.pop()
-            order = Order(op, addr, last.fold, aux, last.label, last.comment)
-            self.orders.append(order)
-            return order
+        if last is not None and last.fold and not last.aux:
+            folded = self.fold_load(op, addr, aux, last.fold, last.comment)
+            if folded is not None:
+                return folded
         return self.emit(op, addr, aux)
+
+    def fold_load(
+        self, op: str, addr: str, aux: str, setu: str, comment: str
+    ) -> Order | None:
+        """Replace the last order, a load into U, by OP with the load's
+        register as its SETU, keeping the load's label; COMMENT is the
+        new order's.  Return None, changing nothing, when the last order
+        is before a placed mark, where a transfer may reach it.
+        """
+        if len(self.orders) == self.barrier:
+            return None
+        last = self.orders.pop()
+        order = Order(op, addr, setu, aux, last.label, comment)
+        self.orders.append(order)
+        return order
 
     def load(self, text: str, *, top: bool) -> None:
         """Load an operand into U: CLA alone, 21740 in a formula."""

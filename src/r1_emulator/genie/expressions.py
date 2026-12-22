@@ -16,9 +16,10 @@ Choices where the manual is silent:
 - A library or declared function followed by a single operand without
   parentheses is a call on that operand, as ``SIN X2`` on p.12.
 
-In 1967 GENIE, a FUNCTION name in an argument list that is not followed
-by arguments is the function itself, parsed as a `Name` (planner's call
-46); analysis knows it is a function from its declaration.  A function
+In 1967 GENIE, a FUNCTION name that is a whole argument of a call, not
+followed by arguments, is the function itself, parsed as a `Name`
+(planner's call 46); analysis knows it is a function from its
+declaration.  Anywhere else a function name needs arguments.  A function
 name followed by arguments is a `Call`, as in 1964.
 """
 
@@ -287,7 +288,7 @@ class ExpressionParser:
             inner = self.factor(pred=pred)
             bare = isinstance(inner, Power) and self.k == self.power_end
             return Neg(self.operand(inner), bare_power=bare)
-        if not self.rules.minus_before_power and self.accept("not"):
+        if not self.rules.not_before_relation and self.accept("not"):
             # 1967: 'not' complements after exponentiation too (p.27 rule
             # 16), so not SL^3 is not (SL^3).
             return self.complement(self.factor(pred=pred))
@@ -398,30 +399,67 @@ class ExpressionParser:
             if self.starts_operand():
                 arg = self.operand(self.primary(pred=False))
                 return Call(name, (arg,))
-            if self.rules.dialect is Dialect.GENIE_1967 and (
-                self.at(",") or self.at(")")
-            ):
-                # A function passed as an argument (planner's call 46).
-                return Name(name)
-            raise self.error(
-                f"function {name} needs arguments ({self.cite('12', '16')})"
-            )
+            cite = self.cite("12", "16")
+            message = f"function {name} needs arguments ({cite})"
+            if self.rules.dialect is Dialect.GENIE_1967:
+                # A function passed is read by `argument`; elsewhere a
+                # name alone is no operand (1967 p.16; planner's call 46).
+                message += (
+                    ": a FUNCTION name stands alone only in an argument "
+                    "list (planner's call 46)"
+                )
+            raise self.error(message)
         if self.accept("_"):
             return Sub(name, self.subscripts())
         return Name(name)
 
     def arguments(self) -> tuple[Expr, ...]:
         """Read ``a, b, ...)`` after the ``(`` of a call."""
-        args = [self.expression()]
+        args = [self.argument()]
         while self.accept(","):
-            args.append(self.expression())
+            args.append(self.argument())
         self.expect(")")
         return tuple(args)
+
+    def argument(self) -> Expr:
+        """Read one argument of a call.
+
+        In 1967 an argument that is a function's name alone, or in
+        parentheses as p.17's ``(F1(F2))`` has it, is the function
+        itself, a `Name` (1967 p.16: "A function name, without
+        arguments, may be supplied as an argument"; planner's call 46).
+        """
+        if self.rules.dialect is Dialect.GENIE_1967:
+            opened = 0
+            while self.peek(opened).kind is TokenKind.OP and (
+                self.peek(opened).text == "("
+            ):
+                opened += 1
+            tok = self.peek(opened)
+            after = [self.peek(opened + 1 + k) for k in range(opened + 1)]
+            if (
+                tok.kind is TokenKind.NAME
+                and self.is_function(tok.text)
+                and all(t.text == ")" for t in after[:opened])
+                and after[opened].kind is TokenKind.OP
+                and after[opened].text in (",", ")")
+            ):
+                self.k += 2 * opened + 1
+                return Name(_genie_name(self.rules, self.line, tok.text))
+        return self.expression()
+
+    def expressions(self) -> tuple[Expr, ...]:
+        """Read ``a, b, ...)`` after a ``(`` that is not a call's."""
+        items = [self.expression()]
+        while self.accept(","):
+            items.append(self.expression())
+        self.expect(")")
+        return tuple(items)
 
     def subscripts(self) -> tuple[Expr, ...]:
         """Read the subscripts after ``_``: ``_I``, ``_3`` or ``_(I,J)``."""
         if self.accept("("):
-            indices = self.arguments()
+            indices = self.expressions()
         else:
             tok = self.next()
             if tok.kind is TokenKind.NAME:

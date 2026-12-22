@@ -4,7 +4,8 @@ A leaf module: `parser`, `analyse` and `rules` import it.  Library entries
 are keyed by AP1 spelling (`asm.ap2_name` of the source name), since the
 compiler keeps only five characters (1964 p.6; 1967 p.7).  `Storage`,
 where a name lives, is here beside `Type` and `Shape` so that `analyse`
-and its mixin `analyse_expr` share it without an import cycle.
+and its mixin `analyse_expr` share it without an import cycle; so is
+`ARRAY_MARK`, which the compiler and the runtime share.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 __all__ = [
+    "ARRAY_MARK",
     "FAST_PARAMETERS_1964",
     "FAST_PARAMETERS_1967",
     "LIBRARY_1964",
@@ -27,6 +29,14 @@ __all__ = [
     "Storage",
     "Type",
 ]
+
+
+ARRAY_MARK = 1 << 26
+"""The a-bit (bit 28): a codeword's block holds codewords (SP68 p.7).
+
+The compiler ORs it into an ARRAY's codeword before VSPACE or MSPACE,
+and `matrices` reads it (planner's call 47).
+"""
 
 
 class Type(Enum):

@@ -49,7 +49,7 @@ There were two GENIE dialects.
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K (the 1968 machine with no `--era`) |
 
 1967 GENIE is the default.
-It is implemented except for complex numbers (COMPLEX, `+/` and `-/`, the complex library, ←Qn and INVERT), which are refused with `not implemented yet: COMPLEX (milestone 3)` and the like, and for ACCEPT and DISPLAY, which compile but stop the run if reached (planner's call 52).
+It is implemented except for complex numbers (COMPLEX, `+/` and `-/`, the complex library, ←Qn and INVERT), which are refused with `not implemented yet: COMPLEX (milestone 3)` and the like, and for ACCEPT and DISPLAY, which compile but stop the run if reached, deferred until the emulator models the console typewriter and the storage scope (planner's call 52).
 Library names of the 1967 vocabulary that are not implemented (FFT, PLOT, RANDM, MEAN, ...) are refused with `not implemented yet: NAME` (planner's call 59).
 
 **A 1964 program needs `--era 1963`.**

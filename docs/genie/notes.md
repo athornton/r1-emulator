@@ -105,6 +105,7 @@ Both dialects:
 - The shift of `SL^k` is the listing's 45015 (LRS), from POLY's listing (SP64 p.99), where p.85 reads LUR.
 - A constant k in `SL^k` or `IL^k` must be 1-15, since the bits of a short logical word "are numbered 1 to 15" (1964 p.21 rule 7); any other is an error.
   An integer expression of numbers, such as `SL^(10+6)`, is folded to its value for this check (division truncating toward zero); the code still computes it.
+  The fold is bounded: a power whose exponent passes 64, or any value of 2<sup>47</sup> or more in size, is not folded and is left to the run, so a nested power such as `9^(9^(9^9))` cannot stall the compiler.
   A variable k is not checked when the program runs (our choice).
 - A conditional EXECUTE is coded case by case, as a jump is.
 - A conditional equation or a jump (`CC = ...`) with no default case skips the store when its last case fails; the SUBR and POLY listings always have a default (SUBR words 146-173, 1964 p.64-65; SP64 p.99 words 4-32).
@@ -137,7 +138,7 @@ Both dialects:
   For MMPY of two vectors, U is pushed above the temporary while STEX runs.
   p.103's reordering of terms to save temporaries is not done: formulas are evaluated as written.
 - **ARRAY marking** (call 47 does not say how VSPACE knows an ARRAY): before VSPACE or MSPACE of an ARRAY, the compiler ORs the a-bit into its codeword.
-  A null codeword so marked is the word `matrices.ARRAY_MARK`, which the routine clears before calling STEX.
+  A null codeword so marked is the word `library.ARRAY_MARK`, which the routine clears before calling STEX.
   The routines take the old codeword as an ARRAY's when it has the a-bit and also one of: it is that mark; it has no `*` bit (a vector of codewords); or its block's first word, the first row's codeword, has the a-bit (a matrix of codewords).
   A codeword without the a-bit is never an ARRAY's (`matrices._is_array`).
   The weakness: VSPAC or MSPAC reached from an AP2 line, or passed as a function argument, does not mark an ARRAY.
@@ -156,6 +157,7 @@ Both dialects:
   An index field of 0000 in a codeword without B-mods is read as zero, the same as 7777; `Spirel1968` never makes one.
 - XCWD 1150 (append; SP68 p.33, "the old form is freed when the new form is complete"): the new block is taken through STEX with a scratch codeword, so the old block stays where it is; its back-reference is set to F, and when F's codeword has the a-bit, the back-references of the blocks its codewords label move with them; the old block alone is then freed with the a-bit and `*` cleared, so that its rows survive; F's codeword keeps its bits and index.
 - XCWD 01yz and 02yz with STEX inactive use TAKE, and nothing is freed.
+- XCWD makes zeros with tag z = 0 only, the tag GENIE's programs give; any other control word, or 1150 before STEX is active, stops the run with `GENIE: XCWD: ...` (call 13), as it can be reached only from an AP2 line.
 - The B6-list block is taken after the base stand-ins and the ST, VT and STEX blocks, not literally first; nothing depends on the order.
 - The printer's code 75 is `←`: EXAMPLE3's reference word for ←INOU is `755055566440000000` (1967 p.70), and "ditto" prints `←←←←←` (1967 p.39).
 
@@ -170,7 +172,7 @@ Both dialects:
 - FIX rounds to the nearest integer, halves away from zero.
 - EVEN of a word that is not an integer stops the run.
 - \*223 gives an integer result when every element of both vectors is an integer word.
-- DATA's reader is in lower case at first, as SPIREL's decimal tapes begin (SP64 p.32); a case shift holds from one item to the next, as on a typed tape.
+- DATA's reader is in lower case at the start of each tape, as SPIREL's decimal tapes begin (SP64 p.32); a case shift holds from one item to the next of the same tape, as on a typed tape, and a tape mounted since starts again in lower case.
   An exponent may be written `e` or `*`.
   Ends (CR, tab, comma) before a number's first character are skipped.
 - DATA of the integer `-0` stores +0.
@@ -195,6 +197,7 @@ The non-scalar routines (`genie.matrices`):
 - Integer SMDIV truncates toward zero, as the R1's IDV does.
 - Operands are read before the result is made, and an operand other than U\* is never changed.
 - "No result is given" (INV, MPOWE) leaves U\* null; "performs no operation" leaves U\* as it was.
+  DET of a matrix that does not exist prints `ERROR IN DET OPERAND` and "performs no operation" (LIB67 p.80): U, T7 and U\* are left as they were, though p.80 also says "In any case \*10 is freed", read as belonging to the DET that is done.
   After a singular INV, T7 = 0.0; a singular DET is 0 with no error line, since p.80 lists none.
 - Elimination is Gauss-Jordan with partial pivoting in Python floats, rounded to R1 words at the end.
   A pivot of at most 2<sup>-44</sup> × the largest element × the order counts as zero, so the matrix is singular; LIB67 gives no test.

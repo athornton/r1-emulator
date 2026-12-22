@@ -81,6 +81,7 @@ from .nodes import (
     Equation,
     Erase,
     Execute,
+    Expr,
     For,
     Format,
     FunctionDef,
@@ -139,6 +140,13 @@ _LET_REGISTERS = frozenset(
 )
 _LET_REGISTERS_1967 = _LET_REGISTERS - {"IL"}  # no IL in 1967 (p.8)
 _ZERO = "Z"  # the zero register: 1967 reads it, never stores it (call 42)
+
+
+def _article(noun: str) -> str:
+    """Return NOUN with its indefinite article: "a vector", "an array"."""
+    return f"{'an' if noun[0] in 'aeiou' else 'a'} {noun}"
+
+
 _AP1_REGISTERS = frozenset(
     {*isa.A_NAMES, *isa.B_NAMES, *isa.SPECIAL_NAMES.values(), "I"}
 )
@@ -878,19 +886,41 @@ class _ProgramAnalyser(ExpressionAnalyser):
         self.check_distinct(st.equations, st.line)
         ordered = reorder(st.equations, self.name_key)
         for eq in ordered:
-            self.store(eq.target, self.expr(eq.value, st.line), st.line)
+            self.store_value(eq.target, eq.value, st.line)
         return tuple(ordered)
 
     def cond_assign(self, st: CondAssign) -> None:
         for value, pred in st.cases:
             if pred is not None:
                 self.pred(pred, st.line)
-            self.store(st.target, self.expr(value, st.line), st.line)
+            self.store_value(st.target, value, st.line)
+
+    def store_value(self, target: Name | Sub, value: Expr, line: int) -> None:
+        """Store the expression VALUE across ``=``.
+
+        In 1967 the zero register Z (planner's call 42) has no type in
+        the manual: it reads 0, which is 0 of either type, so a store of
+        Z alone gives no unlike-types comment (final review Minor 3).
+        """
+        typeless = (
+            self.is_1967
+            and isinstance(value, Name)
+            and _key(value.name) == _ZERO
+        )
+        self.store(target, self.expr(value, line), line, typeless=typeless)
 
     def store(
-        self, target: Name | Sub, value: tuple[Type, Shape], line: int
+        self,
+        target: Name | Sub,
+        value: tuple[Type, Shape],
+        line: int,
+        *,
+        typeless: bool = False,
     ) -> None:
-        """Store VALUE across ``=`` (1964 p.23, p.83)."""
+        """Store VALUE across ``=`` (1964 p.23, p.83).
+
+        TYPELESS says the value has no type of its own (`store_value`).
+        """
         if isinstance(target, Name):
             src = target.name
             sym = self.target(src, line, value)
@@ -908,9 +938,10 @@ class _ProgramAnalyser(ExpressionAnalyser):
         if value[1] is not shape:
             raise self.error(
                 line,
-                f"{src} is a {shape.value}, right side is a {value[1].value}",
+                f"{src} is {_article(shape.value)}, right side is "
+                f"{_article(value[1].value)}",
             )
-        if value[0] is not sym.type:
+        if value[0] is not sym.type and not typeless:
             self.comments.append(
                 f"line {line}: equating unlike types: {src} is "
                 f"{sym.type.value}, right side is {value[0].value}"
@@ -952,8 +983,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
                 f"{st.param} already controls an enclosing loop "
                 f"({self.cite('28', '33')})",
             )
-        first = self.expr(st.first, st.line)
-        self.store(Name(st.param), first, st.line)
+        self.store_value(Name(st.param), st.first, st.line)
         for e in (st.step, st.last):
             if self.expr(e, st.line)[1] is not Shape.SCALAR:
                 raise self.error(
@@ -994,7 +1024,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
                     Execute(((call, None),), (), line=st.line, label=label)
                 )
             else:
-                self.store(eq.target, self.expr(eq.value, st.line), st.line)
+                self.store_value(eq.target, eq.value, st.line)
                 run.append(eq)
         flush()
         return out

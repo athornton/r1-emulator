@@ -233,8 +233,12 @@ class Spirel:
         """
         first = self.take(len(words))
         self.machine.load_words(first, words)
-        self.machine.mem[number] = codeword(len(words), first)
+        self.machine.mem[number] = self._block_codeword(len(words), first)
         return first
+
+    def _block_codeword(self, length: int, first: int) -> int:
+        """Return the codeword of a program block at FIRST."""
+        return codeword(length, first)
 
     def load(self, number: int, path: str | Path) -> int:
         """Load a transcribed library program (relative addresses from 1).
@@ -318,10 +322,7 @@ class Spirel:
         raises.
         """
         cw = m.a[7]
-        n = cw >> 39 & SHORT_MASK
-        wxyz = cw >> 27 & 0o7777
-        rest = cw >> 15 & 0o7777
-        f = cw & SHORT_MASK
+        n, wxyz, rest, f = _control_fields(cw)
         if wxyz == 0o4010 and not rest:
             self.print_hexads(n, f)
             _return_via_pf(m)
@@ -398,6 +399,33 @@ def _return_via_p2(m: Machine) -> None:
     m.b[0] = m.special[4]  # P2: CC before the TRA *136 / *137
 
 
+def _control_fields(cw: int) -> tuple[int, int, int, int]:
+    """Return a control word's fields ``nnnnn wxyz rrrr fffff``: n, wxyz,
+    r and f (SPIREL IV.4; SP68 p.20-21).
+    """
+    return (
+        cw >> 39 & SHORT_MASK,
+        cw >> 27 & 0o7777,
+        cw >> 15 & 0o7777,
+        cw & SHORT_MASK,
+    )
+
+
+def _saved(m: Machine, k: int) -> int:
+    """Return the word SAVE stores for the k-th register of `_SAVE_ORDER`."""
+    series, reg = _SAVE_ORDER[k]
+    return m.a[reg] if series == "a" else short_to_word(m.b[reg])
+
+
+def _restore(m: Machine, k: int, value: int) -> None:
+    """Put back the k-th register of `_SAVE_ORDER` from the word VALUE."""
+    series, reg = _SAVE_ORDER[k]
+    if series == "a":
+        m.a[reg] = value
+    else:
+        m.b[reg] = word_to_short(value)
+
+
 def _push(m: Machine, value: int) -> None:
     m.write(m.b[6], value)
     m.b[6] = (m.b[6] + 1) & SHORT_MASK
@@ -422,12 +450,9 @@ def _take(m: Machine) -> None:
 def _save(m: Machine) -> None:
     """*136 SAVE: push the registers selected by (R) bits 46-54, then (R)."""
     select = m.r & 0o777
-    for k, (series, reg) in enumerate(_SAVE_ORDER):
+    for k in range(len(_SAVE_ORDER)):
         if select >> k & 1:
-            if series == "a":
-                _push(m, m.a[reg])
-            else:
-                _push(m, short_to_word(m.b[reg]))
+            _push(m, _saved(m, k))
     _push(m, m.r)
     _return_via_p2(m)
 
@@ -437,12 +462,7 @@ def _unsave(m: Machine) -> None:
     select = _pop(m) & 0o777
     for k in reversed(range(len(_SAVE_ORDER))):
         if select >> k & 1:
-            series, reg = _SAVE_ORDER[k]
-            value = _pop(m)
-            if series == "a":
-                m.a[reg] = value
-            else:
-                m.b[reg] = word_to_short(value)
+            _restore(m, k, _pop(m))
     _return_via_p2(m)
 
 
@@ -1030,8 +1050,8 @@ class Spirel1968(GenieSpirel):
                     " (SP68 p.24, p.59; planner's call 25)"
                 ),
                 "*126": (
-                    "XCWD: STEX activation, 01yz and 02yz zeros, 1150 append,"
-                    " hexad print (SP68 p.20-21, p.25, p.33)"
+                    "XCWD: STEX activation, 0120 and 0220 zeros, 1150 append,"
+                    " hexad print; other forms halt (SP68 p.20-21, p.25, p.33)"
                 ),
                 "*135": "TAKE, until STEX replaces it (SP68 p.73-74)",
                 "*136": "SAVE, fixed frame (SP68 p.89; planner's call 27)",
@@ -1050,18 +1070,9 @@ class Spirel1968(GenieSpirel):
         return codeword(length, first - 1, index=1, modifiers=("B1",))
 
     @override
-    def load_words(self, number: int, words: list[int]) -> int:
-        """Store a program block and make its 1968 codeword at ``number``.
-
-        Returns
-        -------
-        int
-            The address of the first word of the block.
-        """
-        first = self.take(len(words))
-        self.machine.load_words(first, words)
-        self.machine.mem[number] = program_codeword(len(words), first)
-        return first
+    def _block_codeword(self, length: int, first: int) -> int:
+        """Return a program block's 1968 codeword (SP68 p.7-8)."""
+        return program_codeword(length, first)
 
     @override
     def block(self, number: int) -> tuple[int, int]:
@@ -1148,10 +1159,9 @@ class Spirel1968(GenieSpirel):
             self._fail("SAVE: the B6-list (*112) is full")
             return
         select = m.r & 0o777
-        for k, (series, reg) in enumerate(_SAVE_ORDER):
+        for k in range(len(_SAVE_ORDER)):
             if select >> k & 1:
-                value = m.a[reg] if series == "a" else short_to_word(m.b[reg])
-                m.write(base + k, value)
+                m.write(base + k, _saved(m, k))
         m.write(base + _SAVE_SLOTS, m.r)
         m.b[6] = (base + SAVE_FRAME_1968) & SHORT_MASK
         _return_via_p2(m)
@@ -1160,17 +1170,19 @@ class Spirel1968(GenieSpirel):
         """*137 UNSAVE: restore what SAVE's frame selects (SP68 p.90).
 
         B6 goes back by 12 octal, the T-flags are cleared, and the return
-        is through P2.
+        is through P2.  SP68 does not say what UNSAVE did with no frame on
+        the B6-list: here the run stops, as SAVE's does when it is full
+        (planner's call 27).
         """
+        first, _ = self.block(LISTB6)
+        if m.b[6] < first + SAVE_FRAME_1968:
+            self._fail("UNSAVE: the B6-list (*112) is empty")
+            return
         base = (m.b[6] - SAVE_FRAME_1968) & SHORT_MASK
         select = m.read(base + _SAVE_SLOTS) & 0o777
-        for k, (series, reg) in enumerate(_SAVE_ORDER):
+        for k in range(len(_SAVE_ORDER)):
             if select >> k & 1:
-                value = m.read(base + k)
-                if series == "a":
-                    m.a[reg] = value
-                else:
-                    m.b[reg] = word_to_short(value)
+                _restore(m, k, m.read(base + k))
         m.b[6] = base
         m.tflags = 0
         _return_via_p2(m)
@@ -1196,35 +1208,45 @@ class Spirel1968(GenieSpirel):
           at F with R's bits in bits 28-39 and initial index 1 (SP68
           p.21).  ``nnnnn 02yz 0000 fffff`` is ``01yz 0002``.
         - ``nnnnn 1150 0000 fffff`` adds n zero words at the end of the
-          block labelled at F (SP68 p.33).
+          block labelled at F (SP68 p.33), with STEX active.
 
-        Other forms raise `NotImplementedError`.
+        The zeros are made with tag z = 0, the only tag GENIE's programs
+        give.  Any other control word, or 1150 before STEX is active,
+        stops the run with ``GENIE: XCWD: ...`` (planner's call 13), as
+        it is reached only from AP2 lines.
         """
         cw = m.a[7]
-        n = cw >> 39 & SHORT_MASK
-        wxyz = cw >> 27 & 0o7777
-        rest = cw >> 15 & 0o7777
-        f = cw & SHORT_MASK
+        n, wxyz, rest, f = _control_fields(cw)
         if cw == ACTIVATE_STEX:
             self.activate_stex()
             _return_via_pf(m)
-        elif n and wxyz >> 3 == 0o012:  # 01yz, y = 2: zeros
-            self._zeros(m, n, wxyz & 7, rest, f)
-        elif n and wxyz >> 3 == 0o022 and not rest:  # 02yz = 01yz 0002
-            self._zeros(m, n, wxyz & 7, 0o0002, f)
+        elif wxyz == 0o4010 and not rest:
+            self.print_hexads(n, f)
+            _return_via_pf(m)
+        elif n and wxyz == 0o0120:  # 01yz, y = 2, z = 0: zeros
+            self._zeros(m, n, rest, f)
+        elif n and wxyz == 0o0220 and not rest:  # 02yz = 01yz 0002
+            self._zeros(m, n, 0o0002, f)
         elif wxyz == 0o1150 and not rest and 0 < n < 0o40000 and m.mem[f]:
-            self._append(m, n, f)
+            if self._stex_active:
+                self._append(m, n, f)
+            else:
+                self._fail(
+                    "XCWD: 1150 lengthens a block only with STEX active"
+                )
         else:
-            super()._xcwd(m)
+            self._fail(
+                f"XCWD: the stand-in does not do control word {cw:018o}"
+            )
 
-    def _zeros(self, m: Machine, n: int, tag: int, r: int, f: int) -> None:
+    def _zeros(self, m: Machine, n: int, r: int, f: int) -> None:
         """Make a block of N zeros labelled at F, with R's codeword bits."""
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
                 self._fail(f"XCWD: no room for a block of {n} words (STEX)")
                 return
-            m.load_words(first, [0] * n, [tag] * n)
+            m.load_words(first, [0] * n)
             # SP68 p.8: f = F - i with B-mods, F - i + 1 without; i = 1.
             address = first - 1 if r & 0o377 else first
             m.mem[f] = n << 39 | 1 << 27 | r << 15 | address
@@ -1246,9 +1268,6 @@ class Spirel1968(GenieSpirel):
         copied codewords label to their new places.  The old block alone
         (not the blocks its codewords label) is freed through `_scratch`.
         """
-        if not self._stex_active:
-            msg = "XCWD stand-in does 1150 only with STEX active"
-            raise NotImplementedError(msg)
 
         def made(m: Machine, first: int) -> None:
             if first == 0:

@@ -272,11 +272,12 @@ def test_xcwd_1150_appends_row_codewords() -> None:
     assert m.mem[0o100] >> 39 == inactive - 4 + 3
 
 
-def test_xcwd_other_control_words_still_raise() -> None:
+def test_xcwd_other_control_words_halt() -> None:
+    # Milestone 3, Task 2: a GENIE: halt, not a Python exception.
     s = Spirel1968()
     s.machine.a[7] = 0o00001_7777_0000_00000
-    with pytest.raises(NotImplementedError):
-        s.call(0o126)
+    assert s.call(0o126) is Halt.HANG
+    assert s.machine.halt_detail.startswith("GENIE: XCWD:")
 
 
 def test_check_halts() -> None:
