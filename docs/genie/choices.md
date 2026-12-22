@@ -184,3 +184,18 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 63. **The `-A^B` comment.**
     A 1967 compile of an unparenthesised `-A^B` adds the comment `line N: -A^B is -(A^B) in 1967 GENIE; 1964 GENIE read (-A)^B`.
     Comments are the compiler's own (1967 p.29), and this one catches the commonest silent change for a 1964 source compiled without `--era 1963`.
+
+## The planner's calls for milestone 3
+
+The rest of calls 64-112 are recorded here with the milestone's documents.
+
+93. **Non-standard forms** ([`standard-forms-only`](reconstructions.md)).
+    MINDEX and TTAKE make vectors and matrices whose initial index is not 1, and GENIE subscripting copes (1967 p.93).
+    The standard form is indexed by B1, with a matrix's columns by B2 (1967 p.94).
+    The other stand-ins, PRINT and PUNCH accept only standard forms, and otherwise stop the run with `GENIE: NAME: not a standard vector or matrix`; DIAG accepts TTAKE's form (call 87).
+    Amended (user's ruling, 2026-12-22): LENGT and ROW accept any form (LIB67 p.99, p.137: "a vector", "a matrix"); COL refuses only a matrix whose rows differ in length (LIB67 p.59); MINDEX, MINSERT and MPATCH accept any form in the STEX domain (LIB67 p.113, p.114, p.119).
+94. **MTAKE and ATAKE targets.**
+    MTAKE's A is declared VECTOR (N = 1), MATRIX or ARRAY (any N ≤ 5); ATAKE's A is an ARRAY.
+    The argument counts are checked against N when N is a constant, otherwise at run time.
+    Amended (user's ruling, 2026-12-22): a MATRIX takes N ≥ 2, not only N = 2, so it may be made 3-D or higher; its elements are reached with N subscripts (1967 p.93, p.26 rule 12), and PRINT refuses it as not standard (call 93).
+    The plan's example, `ARRAY C; MTAKE(C,2,3,4,3); C_(2,3,4)=5.0`, cannot work, as an ARRAY's elements are non-scalars (calls 47 and 76).
