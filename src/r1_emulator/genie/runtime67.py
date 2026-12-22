@@ -37,10 +37,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..cpu import SL, Machine
+from ..cpu import SL, Halt, Machine
 from ..devices import flex_frames
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .blocks import punch_program, read_program
 from .dialect import not_yet
 from .library import Shape
 from .matrices import (
@@ -124,6 +125,9 @@ _DEFERRED = {  # planner's call 65
 # matrix's DATA, INPUT and OUTPUT are calls of their own, with (B1) = 14,
 # 15 and 16 octal (planner's call 30).
 _DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
+# PUNCH and READ of a function's program block, our extension in call
+# 30's manner (planner's call 78; reconstruction function-punch).
+_PUNCH_PROGRAM, _READ_PROGRAM = 0o17, 0o20
 _RECONSTRUCTED = {  # what an operation's run uses (planner's call 114)
     _PRINT: "print-layout-1967",
     _DATA_MATRICES: "inou-matrix-op",
@@ -148,6 +152,8 @@ _VERBS = {
     _DATA_MATRICES: "DATA",
     _INPUT_MATRICES: "INPUT",
     _OUTPUT_MATRICES: "OUTPUT",
+    _PUNCH_PROGRAM: "PUNCH",
+    _READ_PROGRAM: "READ",
 }
 _LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
 
@@ -499,9 +505,10 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     """←INOU: the I/O program (LIB67 p.164; planner's call 30).
 
     (B1) is 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6
-    OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14, 15 and 16 DATA, INPUT and OUTPUT
-    of matrices (our extension, call 30); the parameter words follow the
-    TRA (P2), and it returns after the null word.
+    OUTPUT, 7 DISPLAY, 10 ACCEPT, 14, 15 and 16 DATA, INPUT and OUTPUT of
+    matrices (our extension, call 30), or 17 and 20 PUNCH and READ of a
+    function's program block (`blocks`; call 78); the parameter words
+    follow the TRA (P2), and it returns after the null word.
 
     DATA, READ, PUNCH and DPUNCH of a vector or matrix (1967 p.38-41):
     DATA reads ``n`` and the elements, or ``m, n`` and the rows, and READ
@@ -521,6 +528,9 @@ def _inou(s: Spirel1968, m: Machine) -> None:
         return
     if op not in _VERBS:
         fail(m, f"←INOU: operation {op:o} unknown (LIB67 p.164)")
+        return
+    if op in (_PUNCH_PROGRAM, _READ_PROGRAM):
+        _programs(s, m, op, m.special[4])
         return
     _inou_from(s, m, op, m.special[4])  # P2: the word after the TRA
 
@@ -565,6 +575,24 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
                 (operand.name, Shape.SCALAR, [[m.mem[operand.address]]])
             )
     m.printer.lines.extend(format_print_1967(printed))
+    m.b[0] = at + 1
+
+
+def _programs(s: Spirel1968, m: Machine, op: int, at: int) -> None:
+    """PUNCH or READ the program blocks of the functions whose parameter
+    words are at AT on (`blocks`; planner's call 78), then return.  READ
+    goes on with the next word when STEX has made the block.
+    """
+    while m.mem[at] != 0:
+        operand = decode_parameter(m, at)
+        at += 1
+        if op == _READ_PROGRAM:
+            then = functools.partial(_programs, s, m, op, at)
+            read_program(s, m, operand, then)
+            return
+        punch_program(s, m, operand)
+        if m.halt is Halt.HANG:
+            return
     m.b[0] = at + 1
 
 

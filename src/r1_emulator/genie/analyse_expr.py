@@ -47,6 +47,7 @@ from .nodes import (
     Expr,
     Flag,
     FunctionDef,
+    Io,
     Name,
     Neg,
     Not,
@@ -56,6 +57,7 @@ from .nodes import (
     Pred,
     Program,
     Rel,
+    Stmt,
     Sub,
 )
 from .rearrange import _integer_constant, _key
@@ -71,6 +73,19 @@ _SHORT_LOGICAL = frozenset({"SL", "IL"})  # p.21 rule 7
 # "bits are numbered 1 to 15 from left to right" (p.21 rule 7): a constant
 # k outside them is refused.  A variable k is not checked when it runs.
 _LIGHT_BITS = range(1, 16)
+
+
+# Where each list command's items are described, none a function's block
+# (planner's call 78): only PUNCH and READ take a function (1967 p.40).
+_FUNCTION_IO = {
+    "DATA": "1967 p.38",
+    "PRINT": "1967 p.39",
+    "DPUNCH": "1967 p.41",
+    "INPUT": "LIB67 p.95",
+    "OUTPUT": "LIB67 p.95",
+    "DISPLAY": "1967 p.40",
+    "ACCEPT": "1967 p.43",
+}
 
 
 def _octal_type(value: int) -> Type:
@@ -218,6 +233,8 @@ class ExpressionAnalyser:
                 return _num_type(e), Shape.SCALAR
             case Name(name=n):
                 sym = self.use(n, line)
+                if sym.function:
+                    self.fast_argument(n, (), line)
                 if sym.storage is Storage.LABEL:
                     raise self.error(
                         line,
@@ -419,9 +436,34 @@ class ExpressionAnalyser:
                 f"{call.name} is not declared FUNCTION "
                 f"({self.cite('30', '37')})",
             )
+        self.fast_argument(call.name, call.args, line)
         for a in call.args:
             self.argument(a, line)
         return sym.type, sym.shape
+
+    def fast_argument(
+        self, name: str, args: Sequence[Expr], line: int
+    ) -> None:
+        """Check a call of a program of the set whose single parameter is
+        a fast register (planner's call 77; reconstruction fast-call).
+
+        The callee "assumes no parameter addressing" (1964 p.76, 1967
+        p.83): it reads its register itself, so the argument must be
+        that register; a ``Z`` parameter takes anything.
+        """
+        reg = self.sa.fast_callees.get(_key(name))
+        if reg is None or reg == "Z":
+            return
+        if not (
+            len(args) == 1
+            and isinstance(args[0], Name)
+            and self.name_key(args[0].name) == reg
+        ):
+            raise self.error(
+                line,
+                f"{name}'s parameter is the fast register {reg}; pass {reg}"
+                f" itself ({self.cite('76', '83')})",
+            )
 
     def library_call(
         self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
@@ -496,6 +538,10 @@ class ExpressionAnalyser:
             if key in self.rules.recognised:
                 raise not_yet(line, a.name, milestone=RECOGNISED_1967[key])
             if key in self.rules.library:
+                return
+            sym = self.symbols.get(self.resolve(key))
+            if sym is not None and sym.function:
+                self.use(a.name, line)  # passed, not executed: call 46
                 return
         self.expr(a, line)
 
@@ -585,3 +631,56 @@ class ExpressionAnalyser:
                     line,
                     f"argument {k} of {name} must be a {what} ({where})",
                 )
+
+    def io_1967(self, st: Io, name: str, sym: Symbol) -> None:
+        """Check a 1967 list item: a scalar other than a fast register, a
+        standard vector or matrix, or a function (1967 p.38).
+        """
+        if sym.storage is Storage.LABEL:
+            raise self.error(
+                st.line, f"{st.verb} {name}: not a variable (1967 p.38)"
+            )
+        if sym.function and st.verb not in ("PUNCH", "READ"):
+            raise self.error(
+                st.line,
+                f"{st.verb} {name}: {name} is a function; {st.verb} takes "
+                f"scalars, vectors and matrices ({_FUNCTION_IO[st.verb]})",
+            )  # planner's call 78
+        if sym.storage is Storage.REGISTER:
+            raise self.error(
+                st.line,
+                f"{st.verb} {name}: fast registers may not be listed "
+                "(1967 p.38)",
+            )
+        if sym.shape is Shape.ARRAY:
+            raise self.error(
+                st.line,
+                f"{st.verb} {name}: an array; a list holds scalars and "
+                "standard vectors and matrices (1967 p.38)",
+            )
+        if st.verb == "DPUNCH" and sym.storage is not Storage.EXTERNAL:
+            raise self.error(
+                st.line,
+                f"DPUNCH {name}: DPUNCH applies only to external variables "
+                "(1967 p.41)",
+            )
+
+    def io_copies(self, body: Sequence[Stmt]) -> list[Symbol]:
+        """Return an RSEQ's private words that BODY's I/O lists name, in
+        order of first use (planner's call 78): its internal scalars and
+        a single scalar parameter, which is stored at a private word
+        (1967 p.85).
+        """
+        if not (isinstance(self.unit, Program) and self.unit.kind == "RSEQ"):
+            return []
+        single = ""
+        if len(self.params) == 1 and not self.params[0].register:
+            if self.params[0].shape is Shape.SCALAR:
+                single = self.params[0].name
+        out: dict[str, Symbol] = {}
+        for st in body:
+            for name in st.names if isinstance(st, Io) else ():
+                sym = self.symbols[self.name_key(name)]
+                if sym.storage is Storage.INTERNAL or sym.name == single:
+                    out.setdefault(sym.name, sym)
+        return list(out.values())

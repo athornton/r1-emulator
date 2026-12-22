@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import override
 
 from ..asm import ap2_name
-from .analyse import Storage
+from .analyse import Storage, Symbol
 from .codegen import Generator
 from .dialect import GenieError
 from .nodes import Call, Erase, Format, Io, Name, Page, SetLights, Title
@@ -46,6 +46,11 @@ _IO_OPS = {  # (B1) for ←INOU: LIB67 p.164; planner's call 30
 # (B1) for a list's matrices, our extension (planner's call 30): DATA,
 # and INPUT and OUTPUT, whose user program is told the shape (call 48).
 _MATRICES = {"DATA": 0o14, "INPUT": 0o15, "OUTPUT": 0o16}
+# (B1) for a function's program block, our extension in call 30's manner
+# (planner's call 78): the parameter word has no room for a shape.
+_FUNCTIONS = {"PUNCH": 0o17, "READ": 0o20}
+# The verbs that store into their list's items (1967 p.38-40; LIB67 p.95).
+_STORING = frozenset({"DATA", "READ", "INPUT"})
 _PRINTER_SPACING = {  # PAGE k (planner's call 36; AL68 p.14-15)
     1: "SPA",
     2: "SP2",
@@ -177,20 +182,61 @@ class Text1967(Generator):
         their own with ``SB1 @14``, ``@15`` and ``@16``, our extension
         (call 30): a parameter word has no room for the shape that INPUT
         and OUTPUT must give the user's program (LIB67 p.95; call 48), and
-        a null codeword does not tell it.
-        """
-        self.io_calls(st, _IO_OPS[st.verb], _MATRICES.get(st.verb))
+        a null codeword does not tell it.  PUNCH and READ of a function
+        are calls of their own with ``SB1 @17`` and ``@20`` (call 78).
 
-    @override
-    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
-        """As `Generator.io_word`; an RSEQ's private words are on the
-        B6-list, which a parameter word cannot address as a scalar's
-        location (planner's call 8), so they are refused.
+        An RSEQ's private words are copied to their ``←IOn`` words before
+        the calls, and back after DATA, READ and INPUT (`io_copy`).
+        """
+        found = (self.io_copy(name) for name in st.names)
+        copies = dict(c for c in found if c is not None)
+        for private, word in copies.items():
+            self.emit("CLA", private)
+            self.emit("STO", word)
+        self.io_calls(
+            st,
+            _IO_OPS[st.verb],
+            _MATRICES.get(st.verb),
+            _FUNCTIONS.get(st.verb),
+        )
+        if st.verb in _STORING:
+            for private, word in copies.items():
+                self.emit("CLA", word)
+                self.emit("STO", private)
+
+    def io_copy(self, name: str) -> tuple[str, str] | None:
+        """Return (the private word, its ``←IOn``) of NAME, an RSEQ's
+        private word that an I/O list names, or None for another name.
+
+        RECONSTRUCTION rseq-io-copy: how an I/O list names an RSEQ's
+        private word. Evidence: 1967 p.38 lets a list name any scalar but
+        a fast register; p.85 puts an RSEQ's private words on the B6-list
+        at PF+i; p.83 forbids recursive code that alters itself, so the
+        parameter word cannot be patched with PF; the parameter word
+        addresses by an order's address field (reconstruction
+        io-parameter-word), which cannot hold PF+i as a location. Ours:
+        a word ``←IOn`` after END for each private an I/O list names
+        (`ProgramInfo.io_copies`), copied from PF+i before the ←INOU
+        calls and back after DATA, READ and INPUT; the parameter word
+        holds the private's own name, so monitoring lines print it.  A
+        user's INPUT or OUTPUT program that runs the same RSEQ again
+        while ←INOU waits shares the word.
         """
         sym = self.symbol(name)
-        if self.recursive and (
-            sym.storage is Storage.INTERNAL
-            or (sym.storage is Storage.PARAMETER and self.single_store)
-        ):
-            self.not_yet(f"{verb} of {name}, a private word of an RSEQ")
-        return super().io_word(verb, name)
+        names = [s.name for s in self.info.io_copies]
+        if not self.recursive or sym.name not in names:
+            return None
+        return self.value(sym), f"←IO{names.index(sym.name) + 1}"
+
+    @override
+    def io_address(self, verb: str, sym: Symbol) -> str:
+        """As `Generator.io_address`; an RSEQ's private word is listed
+        through its ``←IOn`` (`io_copy`), and a function with a fixed
+        codeword (``LET #F=+n``, 1967 p.18-19) through a constant word
+        holding the codeword's address, as a reference word would.
+        """
+        if (copy := self.io_copy(sym.name)) is not None:
+            return copy[1]
+        if sym.function and sym.fixed is not None:
+            return self.constant(sym.fixed, f"OCT {sym.fixed:o}")
+        return super().io_address(verb, sym)

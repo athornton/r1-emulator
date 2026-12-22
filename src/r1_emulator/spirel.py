@@ -1194,8 +1194,18 @@ class Spirel1968(GenieSpirel):
         self.machine.mem[address] = program_codeword(
             k + len(words), start + k, k
         )
-        self.link(start, k)
+        self.link_block(start, k)
         return start + k
+
+    def link_block(self, at: int, prefix: int) -> None:
+        """Link the PREFIX reference words of the program block at AT, as
+        CHINDX (*141) does on the control word that sets the initial
+        index (SP68 p.34): each name is entered in ST and its VT address
+        put in the word's address field.  The loader does it for each
+        program it loads, and READ of a function for the block it reads
+        (`genie.blocks.read_program`).
+        """
+        self.link(at, prefix)
 
     # ------------------------------------------------------- the reader
 

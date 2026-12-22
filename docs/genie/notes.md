@@ -81,7 +81,9 @@ Both dialects:
 - **Recursion:** a program calls itself only if it is `.=RSEQ`; otherwise the call is an error citing p.16.
 - **Function parameters:** a parameter declared FUNCTION is a function; a library name passed alone is accepted.
 - **Registers.** Z may not be stored into (p.8, call 42); B6 and PF are private names.
-- **I/O lists (p.38).** A label, a fast register or an ARRAY in a list is an error; a function in a list, which p.38 allows, is `not implemented yet: PRINT of a function (milestone 3)`.
+- **I/O lists (p.38).** A label, a fast register (a fast parameter too: `PRINT T4: fast registers may not be listed (1967 p.38)`, 1964 p.76 in 1964) or an ARRAY in a list is an error.
+  A function, which p.38 allows, is PUNCHed and READ as its program block ([`function-punch`](reconstructions.md)); in PRINT, DATA, DPUNCH, INPUT and OUTPUT it is an error citing the page that gives what the verb takes (1967 p.39, p.38, p.41; LIB67 p.95; call 78).
+  In 1964 a function in any list is `PUNCH of a function is not 1964 GENIE (1964 p.31)`.
   DPUNCH applies only to externals (p.41).
 - **ERASE** takes vectors, matrices and arrays only (p.35).
 - **Several elements** of one non-scalar may be stored in one command (p.28); only whole names must differ.
@@ -96,8 +98,10 @@ Both dialects:
 - A float raised to a constant integer 1-7 is multiplied out (p.84; SP64 p.99); every other power calls \*215 or \*216.
 - A program with no parameters gets the frame of one scalar parameter, without the store to `←T7ST`.
 - A single parameter that is a fast register (T4-T6, B3-B5) is the "fast" case of p.77: uses of it in the program are the register.
-  A call of a program whose parameter is fast is refused with "not implemented yet", since the notes do not show how a caller loads it.
-  The refusal works only when the callee is compiled in the same file: `r1 genie` compiles each file on its own, so a call from another file passes its argument in T7 while the callee reads its register, and the result is wrong without a warning.
+  A call of such a program is [`fast-call`](reconstructions.md) (call 77): the argument must be the callee's own register (anything for 1967's `Z`), its value goes to T7 too, and `CLA T7` after the call takes RESULT, since the fast END (`TRA Z`) does not fetch it.
+  The calling command keeps no preload or temporary in T4-T6 across the call, as a fast SEQ saves only PF; the callee may change its register, which the caller then sees.
+  A fast RSEQ restores the registers at its END (1967 p.86), so a change it makes to its register is not seen.
+  The argument is checked only when the callee is compiled in the same file: `r1 genie` compiles each file on its own, so a call from another file passes its argument in T7 alone, and the callee reads whatever its register holds.
   The same holds in 1967.
 - Calls push their arguments as SUBR words 47-50 and 56-61 do (p.80-81); `←Pn` are numbered through the program and never reused.
 - Integer arguments of SIN ... COT and FIX are floated; other arguments are passed as they are (in 1967 too).
@@ -141,7 +145,7 @@ Both dialects:
 - **Computed vector and matrix arguments** (p.91) are named ←Pn as in 1964, a single one too, and passed by `*←Pn`; each is freed by STEX when the call returns ("A non-scalar at ←Pn is freed upon return").
   The library's single-argument functions, DET, TRAN and the rest, take theirs the same way.
 - **RSEQ** (1967 p.84-86): the private words are the internal scalars, a single scalar parameter, ←Pn, ←INCk and ←FINk, kept on the B6-list at PF+1 … PF+i in order of first use; parameters are at PF−p … PF−1.
-  I/O of an RSEQ's private words is refused as not implemented yet, since a parameter word cannot address them.
+  A private word in an I/O list is copied to a word `←IOn` after END around the ←INOU calls, and back after DATA, READ and INPUT ([`rseq-io-copy`](reconstructions.md), call 78); a user's INPUT or OUTPUT program that runs the same RSEQ again while ←INOU waits shares the word.
 - **Calls** go through the program's reference word, `TSR *REF`, for the library and for programs alike; only STEX, SAVE and UNSAVE keep their numbers.
   An external scalar is pushed `Z BAU+2 @*X,B6+1` (p.62-64).
   A single function argument is passed `CLA word,U->T7`.
@@ -211,6 +215,9 @@ Both dialects:
 - A result too large or too small for a word, EVEN or ODD of a floating point number, and an FXEXP integer result of 2<sup>47</sup> or more stop the run, as in 1964: LIB67 does not say.
 - FXEXP of 0 to a power of 0 or less gives 0 and the error line (p.92).
 - INPUT and OUTPUT return to ←INOU through a resume word that `install67` takes; the state of a pending INPUT or OUTPUT list is kept by the stand-in.
+- PUNCH and READ of a function (`genie.blocks`; ←INOU operations 17 and 20 octal, call 78): the tape bears the program's Symbol Table name, also when the list names a function parameter, so a parameter punches and reads the function passed to it.
+  PUNCH of a function with no block loaded, or whose codeword is not a program's, stops the run; so does a READ whose tape holds no program block or another name.
+  READ abandons an old block that was loaded before STEX's domain began (TAKE's storage cannot be given back), and frees one an earlier READ made through STEX.
 
 The non-scalar routines (`genie.matrices`):
 

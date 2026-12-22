@@ -314,18 +314,33 @@ def test_reference_word_right_after_a_fast_end() -> None:
     assert p.refs == ((g, 1),)
 
 
-def test_call_of_a_fast_parameter_program_is_not_yet() -> None:
+def test_call_of_a_fast_parameter_program() -> None:
+    # Ruled rewrite (the plan's Global Constraints, Task 7): a call of a
+    # fast-parameter program passes the callee's own register, whose
+    # value also goes to T7 (planner's call 77; reconstruction fast-call).
     text = wrap(
         "F(T5).=SEQ",
         "    RESULT = T5 + 1.0",
         "END",
         "K(W).=SEQ",
-        "    RESULT = F(W)",
+        "    T5 = W",
+        "    RESULT = F(T5)",
         "END",
         define=("FUNCTION F",),
     )
-    with pytest.raises(GenieError, match=r"not implemented yet: .*fast"):
-        compile64(text)
+    cs = compile64(text)
+    s = GenieSpirel1964()
+    install(s)
+    load_all(s, cs)
+    halt = s.execute("K", [float_word(2.5)])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert s.machine.a[7] == float_word(3.5)  # RESULT, in T7 (p.78)
+    other = text.replace("RESULT = F(T5)", "RESULT = F(W)")
+    with pytest.raises(GenieError) as err:
+        compile64(other)
+    assert err.value.message == (
+        "F's parameter is the fast register T5; pass T5 itself (1964 p.76)"
+    )
 
 
 def _orders(ap1: str) -> list[str]:

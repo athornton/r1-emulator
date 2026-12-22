@@ -44,8 +44,9 @@ Choices where the manual is silent (each is also noted where it is made):
   store to ←T7ST.
 - A single parameter that is a fast register (T4-T6, B3-B5) is the
   "fast" case of p.77; uses of it in the program are the register.  A
-  call of such a program is refused only when the callee is in the same
-  compile (one file); a call from another file passes T7 unchecked.
+  call of such a program passes the register (planner's call 77;
+  `Generator.call`), checked when the callee is in the same compile; a
+  call from another file passes T7 unchecked.
 - Calls: one argument that is a name or number is loaded with
   ``CLA x,U->T7`` (SUBR word 4); one computed argument goes to T7 by the
   TSR's AUX (REMND word 7).  Several arguments are pushed as SUBR words
@@ -207,12 +208,6 @@ class Generator1964(NonScalarWalk):
             ):
                 self.not_yet("vector and matrix results")
             return self.routine(key)
-        if key in self.fast_callees:
-            # How a 1964 caller loads a fast parameter is not in our
-            # sources (p.77 gives only the callee's side).  Only a
-            # callee in the same compile is known to be fast: a call
-            # across files passes T7, and is not caught.
-            self.not_yet(f"a call of {c.name}, whose parameter is fast")
         sym = self.symbol(c.name)
         if sym.shape is not Shape.SCALAR and not accumulate:
             self.not_yet("vector and matrix results")

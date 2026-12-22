@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 __all__ = [
     "INTEGER_RANGE",
     "NAME_BITS",
+    "PROGRAM_FORM",
     "SL14",
     "STAR",
     "Operand",
@@ -110,6 +111,7 @@ _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 # (SP68 p.20-21): a scalar's, a standard vector's, a standard matrix's.
 _SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM = 0o0040, 0o0240, 0o0440
 _READ_FORMS = (_SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM)
+PROGRAM_FORM = 0o0140  # a program block's (reconstruction function-punch)
 
 
 @dataclass(frozen=True)
@@ -536,22 +538,27 @@ def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
 
 
 def read_words(
-    m: Machine, name: str, name_bits: int
+    m: Machine, name: str, name_bits: int, *, program: bool = False
 ) -> tuple[int, list[int]] | str:
     """READ a named block as `punch_words` writes it (1964 p.33).
 
     Return the control word and the words, or an error.  The control
     word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
-    ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form).
+    ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form);
+    for a PROGRAM, ``nnnnn 0140 kkkk`` (reconstruction function-punch).
     """
     used_by(m, "punch-tape-form")
     tape = Tape(m)
-    control = _read_control(tape, name)
+    control = _read_control(tape, name, program=program)
     if isinstance(control, str):
         return control
     dims = array_dimensions(control)
     count = (
-        1 if dims is None else dims[0] * (1 if dims[1] is None else dims[1])
+        control >> 39 & SHORT_MASK
+        if program
+        else 1
+        if dims is None
+        else dims[0] * (1 if dims[1] is None else dims[1])
     )
     if tape.frame() != FLEX_CR or tape.hexads(5) != name_bits >> 24:
         return f"READ {name}: the tape holds another name"
@@ -575,8 +582,10 @@ def read_words(
     return control, words
 
 
-def _read_control(tape: Tape, name: str) -> int | str:
-    """Read a control word PUNCH writes; return it, or an error."""
+def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
+    """Read a control word PUNCH writes; return it, or an error.  A
+    PROGRAM's is ``nnnnn 0140 kkkk 00000``, with k at most n.
+    """
     if tape.frame(skip_case=True) != FLEX_CR:
         return f"READ {name}: no control word"
     control = 0
@@ -587,6 +596,12 @@ def _read_control(tape: Tape, name: str) -> int | str:
         control = control << 3 | digit
     n = control >> 39 & SHORT_MASK
     wxyz = control >> 27 & 0o7777
+    if program:
+        if wxyz != PROGRAM_FORM or control & SHORT_MASK or not n:
+            return f"READ {name}: the tape holds no program"
+        if control >> 15 & 0o7777 > n:
+            return f"READ {name}: control word {control:018o} not read"
+        return control
     if (
         control & SHORT_MASK
         or wxyz not in _READ_FORMS

@@ -5,7 +5,6 @@ words (1967 p.83-86, p.91, p.95; PFIT's listing, p.59-64).
 from __future__ import annotations
 
 import dataclasses
-import re
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,7 @@ from r1_emulator.genie import GenieError, codegen
 from r1_emulator.genie.codegen67 import Generator1967
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.objfile import dumps, loads
+from r1_emulator.genie.run import run_1964, run_1967
 from r1_emulator.genie.runtime67 import install67
 from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
@@ -391,15 +391,18 @@ def test_boolean_values_run(*, a: bool, b: bool) -> None:
     assert got == [_TRUE if w else _FALSE for w in want]
 
 
-def test_not_implemented_yet() -> None:
-    # An RSEQ's private words are on the B6-list, which a parameter word
-    # cannot address as a scalar's location (planner's call 8).
+def test_rseq_private_is_listed_through_its_copy() -> None:
+    # Rewritten in Task 7, which removes the milestone-2 refusal: an
+    # RSEQ's private word is copied to ←IOn around the ←INOU call, and
+    # the parameter word addresses ←IOn under the private's name
+    # (planner's call 78; reconstruction rseq-io-copy).
     src = wrap("F(A,B).=RSEQ", "    C = A", "    PRINT C", "END")
-    with pytest.raises(
-        GenieError,
-        match=re.escape("not implemented yet: PRINT of C, a private word"),
-    ):
-        compile67(src)
+    lines = compile67(src).ap1.splitlines()
+    assert "←IO1 OCT 0" in lines
+    k = lines.index(" STO ←IO1")
+    assert lines[k - 1].split(";")[0].strip() == "CLA PF+d1"
+    assert lines[k + 1 : k + 3] == [" SB1 @2", " TRA *←INOU"]
+    assert lines[k + 3].endswith("@-←IO1,52")  # C's name, ←IO1's address
 
 
 def test_objfile_prefix_round_trip() -> None:
@@ -749,48 +752,7 @@ def test_infer_in_a_program_compiles_no_code() -> None:
     ]
 
 
-_FAST_CALL = ("G(B3).=SEQ", "    B4 = B3", "END", "F(A).=SEQ")
 _ARRAYS = ("VECTORS V,W", "MATRIX M", "ARRAY Q")
-
-
-@pytest.mark.parametrize(
-    ("lines", "define", "line", "construct"),
-    [
-        (
-            (*_FAST_CALL, "    EXECUTE G(2)", "END"),
-            ("FUNCTIONS G",),
-            7,
-            "a call of G, whose parameter is fast",
-        ),
-        (
-            ("G(B3).=SEQ", "    PRINT B3", "END"),
-            (),
-            3,
-            "PRINT of a fast parameter",
-        ),
-        (
-            ("G(T4).=SEQ", "    DATA T4", "END"),
-            (),
-            3,
-            "DATA of a fast parameter",
-        ),
-        (
-            ("F(A,B).=RSEQ", "    DATA C", "    A = C", "END"),
-            (),
-            3,
-            "DATA of C, a private word of an RSEQ",
-        ),
-    ],
-)
-def test_not_yet_names_milestone_3(
-    lines: tuple[str, ...], define: tuple[str, ...], line: int, construct: str
-) -> None:
-    # Final review, Important 3: the 1967 constructs no milestone 2 task
-    # owns are refused, each naming milestone 3 (Global Constraints).
-    with pytest.raises(GenieError) as err:
-        compile67(wrap(*lines, define=define))
-    want = f"line {line}: not implemented yet: {construct} (milestone 3)"
-    assert str(err.value) == want
 
 
 def test_array_element_product_at_the_top_compiles() -> None:
@@ -851,3 +813,288 @@ def test_parameter_word_is_dialect_spelled(
     )
     cs = compile64(text) if dialect == "1964" else compile67(text)
     assert f" CLA {word},U->T7  ; line 4" in cs.ap1.splitlines()
+
+
+# ------------------------------------- Task 7: fast-parameter calls (call 77)
+
+
+def _run67(text: str, data: str = "") -> list[str]:
+    """Compile and run TEXT's TP from the run tape; return its printout."""
+    result = run_1967(compile67(text).programs, data=data, entry="TP")
+    assert result.halt is Halt.HTR, result.detail
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+    return result.printer
+
+
+def test_call_of_fast_parameter_program() -> None:
+    # Planner's call 77 (reconstruction fast-call): the argument is the
+    # callee's own register, its value also in T7; RESULT comes back
+    # from T7, which a fast END (``TRA Z``, 1967 p.83) does not fetch.
+    text = wrap(
+        "F(T4).=SEQ",
+        "    RESULT = T4+1.0",
+        "END",
+        "TP(Z).=SEQ",
+        "    T4 = 2.0",
+        "    Y = F(T4)",
+        "    PRINT Y",
+        "END",
+        define=("FUNCTION F",),
+    )
+    # X, the plan's name, is a register name and prints as X. (call 42).
+    assert _run67(text) == ["Y     +3.000000000000e+00"]
+
+
+def test_fast_result_comes_from_t7() -> None:
+    # RESULT is T7; the fast END does not fetch it, so the caller does
+    # (reconstruction fast-call): U is 0.0 when the callee ends here.
+    text = wrap(
+        "F(T4).=SEQ",
+        "    RESULT = T4+1.0",
+        "    T5 = 0.0",
+        "END",
+        "TP(Z).=SEQ",
+        "    T4 = 2.0",
+        "    Y = F(T4)",
+        "    PRINT Y",
+        "END",
+        define=("FUNCTION F",),
+    )
+    assert _run67(text) == ["Y     +3.000000000000e+00"]
+
+
+def test_fast_parameter_is_in_out() -> None:
+    # A fast SEQ saves only PF (1967 p.83), so B3 comes back changed.
+    text = wrap(
+        "G(B3).=SEQ",
+        "    B3 = B3+1",
+        "END",
+        "TP(Z).=SEQ",
+        "    INTEGER K",
+        "    B3 = 4",
+        "    EXECUTE G(B3)",
+        "    K = B3",
+        "    PRINT K",
+        "END",
+        define=("FUNCTION G",),
+    )
+    assert _run67(text) == ["K     +5"]
+
+
+def test_call_of_fast_program_with_other_argument_is_an_error() -> None:
+    text = wrap(
+        "F(T4).=SEQ",
+        "    RESULT = T4+1.0",
+        "END",
+        "TP(Z).=SEQ",
+        "    X = F(2.0)",
+        "END",
+        define=("FUNCTION F",),
+    )
+    with pytest.raises(GenieError) as err:
+        compile67(text)
+    assert err.value.message == (
+        "F's parameter is the fast register T4; pass T4 itself (1967 p.83)"
+    )
+
+
+def test_fast_z_parameter_takes_any_argument() -> None:
+    # A Z parameter is read by no one (planner's call 77).
+    text = wrap(
+        "G(Z).=SEQ",
+        "    RESULT = 5.0",
+        "END",
+        "TP(Z).=SEQ",
+        "    Y = G(1.0+2.0)",
+        "    PRINT Y",
+        "END",
+        define=("FUNCTION G",),
+    )
+    assert _run67(text) == ["Y     +5.000000000000e+00"]
+
+
+# F clobbers T5 and T6 with its own temporaries and B1 with a subscript,
+# none of which a fast SEQ saves (1967 p.83).
+_CLOBBER = (
+    "F(T4).=SEQ",
+    "    INTEGER II",
+    "    II = 2",
+    "    RESULT = (T4+1.0)*(T4+2.0) + (T4*3.0)*(T4-1.0) + V_II",
+    "END",
+)
+_V = (
+    "    EXECUTE VSPACE(V,3)",
+    "    V_1 = 10.0",
+    "    V_2 = 20.0",
+    "    V_3 = 30.0",
+)
+
+
+def _f(t: float) -> float:
+    return (t + 1) * (t + 2) + (3 * t) * (t - 1) + 20
+
+
+@pytest.mark.parametrize(
+    ("body", "want"),
+    [
+        (
+            (
+                "    A = 1.5",
+                "    B = 2.5",
+                "    T4 = 4.0",
+                "    Y = (A+B)*(A-B) + (A*B)*F(T4) + (A+B)*(A+B)",
+            ),
+            (4.0 * -1.0) + 3.75 * _f(4) + 16.0,
+        ),
+        (
+            ("    A = 1.5", "    T4 = 4.0", "    Y = A*A + F(T4)*A + A"),
+            2.25 + 1.5 * _f(4) + 1.5,
+        ),
+        (
+            (
+                "    T4 = 4.0",
+                "    INTEGER K",
+                "    K = 3",
+                "    Y = V_K*F(T4) + V_(K-1)",
+            ),
+            30 * _f(4) + 20,
+        ),
+        (
+            (
+                "    T4 = 4.0",
+                "    INTEGER K",
+                "    K = 1",
+                "    W = V",
+                "    W_(K+2) = F(T4)",
+                "    Y = W_3",
+            ),
+            _f(4),
+        ),
+        (
+            (
+                "    T4 = 1.0",
+                "    Y = 0.0",
+                "    INTEGER J",
+                "    FOR J = 1,1,300",
+                "    Y = Y + F(T4)*(Y+1.0)/(Y+1.0)",
+                "    REPEAT",
+            ),
+            300 * _f(1),
+        ),
+        (
+            ("    T4 = 1.0", "    W = F(T4)*V + V*F(T4)", "    Y = W_2"),
+            40 * _f(1),
+        ),
+    ],
+    ids=[
+        "temporaries",
+        "preload",
+        "subscript",
+        "element-store",
+        "loop",
+        "vectors",
+    ],
+)
+@pytest.mark.parametrize("dialect", ["1964", "1967"])
+def test_fast_call_keeps_the_callers_registers(
+    body: tuple[str, ...], want: float, dialect: str
+) -> None:
+    # Planner's call 77: a command that calls a fast program holds no
+    # preload or temporary in T4-T6 across the call, and its subscripts
+    # are loaded after it; run in both dialects (the shared walk).
+    text = wrap(
+        *_CLOBBER,
+        "TP(W1).=SEQ",
+        *_V,
+        *body,
+        "    PRINT Y",
+        "END",
+        define=("FUNCTION F", "VECTORS V,W"),
+    )
+    if dialect == "1964":
+        result = run_1964(compile64(text).programs, entry="TP")
+        assert result.halt is Halt.HTR, result.detail
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+        printer = result.printer
+    else:
+        printer = _run67(text)
+    assert printer[-1] == f"Y     {want:+.12e}"
+
+
+@pytest.mark.parametrize(
+    ("dialect", "cite"), [("1964", "1964 p.76"), ("1967", "1967 p.38")]
+)
+def test_print_of_fast_parameter_is_error(dialect: str, cite: str) -> None:
+    # Planner's call 78: a fast parameter is a fast register.
+    text = wrap("P(T4).=SEQ", "    PRINT T4", "END")
+    compile_ = compile64 if dialect == "1964" else compile67
+    with pytest.raises(GenieError) as err:
+        compile_(text)
+    assert err.value.message == (
+        f"PRINT T4: fast registers may not be listed ({cite})"
+    )
+
+
+def test_print_and_data_of_rseq_private() -> None:
+    # Planner's call 78 (reconstruction rseq-io-copy): PRINT and DATA of
+    # an RSEQ's private word go through ←IO1, and DATA's value is copied
+    # back to the private word.  The plan's X prints as X. (call 42).
+    text = wrap(
+        "G(K).=RSEQ",
+        "    A = 2.5",
+        "    PRINT A",
+        "    DATA A",
+        "    RESULT = A",
+        "END",
+        "TP(Z).=SEQ",
+        "    Y = G(1)",
+        "    PRINT Y",
+        "END",
+        define=("FUNCTION G",),
+    )
+    assert "←IO1 OCT 0" in compile67(text).ap1.splitlines()
+    assert _run67(text, data="7.0\n") == [
+        "A     +2.500000000000e+00",
+        "DATA A",
+        "Y     +7.000000000000e+00",
+    ]
+
+
+def test_rseq_privates_in_recursion_and_with_a_matrix() -> None:
+    # Each execution lists its own private word through the shared ←IO1;
+    # a single scalar parameter is a private too (1967 p.85), and a
+    # matrix in the list is a call of its own (call 30).
+    text = wrap(
+        "FACT(N).=RSEQ",
+        "    INTEGER A",
+        "    A = N",
+        "    PRINT A",
+        "    RESULT = 1 if N < 2, N*FACT(N-1)",
+        "END",
+        "G(K).=RSEQ",
+        "    DATA A, M, K",
+        "    RESULT = A + K + M_(2,2)",
+        "END",
+        "TP(Z).=SEQ",
+        "    INTEGER J",
+        "    J = FACT(3)",
+        "    Y = G(1.0)",
+        "    PRINT J, Y",
+        "END",
+        define=(
+            "INTEGER FUNCTION FACT",
+            "INTEGER N",
+            "FUNCTION G",
+            "MATRIX M",
+        ),
+    )
+    data = "5.0\n2\n2\n1.0\n2.0\n3.0\n4.0\n100.0\n"
+    assert _run67(text, data=data) == [
+        "A     +3",
+        "A     +2",
+        "A     +1",
+        "DATA A",
+        "DATA M",
+        "DATA K",
+        "J     +6                   Y     +1.090000000000e+02",
+    ]

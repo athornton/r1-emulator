@@ -52,7 +52,7 @@ from .nodes import (
     Sub,
 )
 
-__all__ = ["TEMPS", "Commands"]
+__all__ = ["TEMPS", "Commands", "calls_in"]
 
 TEMPS = ("T4", "T5", "T6")  # 1964 p.87
 _LOOP_DIGITS = "123456789abcdefghijklmnopqrstuvwxyz"  # ←FORk, k (p.86)
@@ -86,6 +86,7 @@ class Commands(Emitter):
     loop_count: int
     fast: bool
     reserved: set[str]
+    fast_callees: frozenset[str]
 
     if TYPE_CHECKING:
 
@@ -178,10 +179,17 @@ class Commands(Emitter):
         return self.registers_in(exprs)
 
     def registers_in(self, exprs: Sequence[Pred]) -> set[str]:
-        """T4-T6 named in EXPRS, or held by a fast parameter."""
-        named = set()
+        """T4-T6 named in EXPRS, or held by a fast parameter.
+
+        A command that calls a fast program holds nothing in T4-T6, so no
+        preload or temporary is there across the call: a fast SEQ saves
+        only PF (1964 p.76; 1967 p.83; planner's call 77).
+        """
+        named: set[str] = set()
         for e in exprs:
             for n in _names(e):
+                if ap2_name(n) in self.fast_callees:
+                    named.update(TEMPS)
                 sym = self.info.symbols.get(ap2_name(n))
                 if sym is not None and sym.register in TEMPS:
                     named.add(sym.register)
@@ -460,7 +468,9 @@ def _explicit_integer(e: Expr) -> int | None:
 
 
 def _names(e: Pred) -> list[str]:
-    """Return the names E mentions, left to right, with repeats."""
+    """Return the names E mentions, left to right, with repeats: the
+    functions it calls too.
+    """
     match e:
         case Name(name=n):
             return [n]
@@ -468,8 +478,8 @@ def _names(e: Pred) -> list[str]:
             return [n for i in ix for n in _names(i)]
         case ArrayRef(inner=inner, indices=ix):
             return _names(inner) + [n for i in ix for n in _names(i)]
-        case Call(args=args):
-            return [n for a in args for n in _names(a)]
+        case Call(name=c, args=args):
+            return [c, *(n for a in args for n in _names(a))]
         case Neg(e=x) | Abs(e=x) | Not(e=x):
             return _names(x)
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
@@ -479,4 +489,25 @@ def _names(e: Pred) -> list[str]:
         case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
             return _names(lhs) + _names(rhs)
         case Num() | Address() | Flag():
+            return []
+
+
+def calls_in(e: Expr) -> list[str]:
+    """Return the names of the functions E calls."""
+    match e:
+        case Call(name=n, args=args):
+            return [n] + [c for a in args for c in calls_in(a)]
+        case Neg(e=x) | Abs(e=x) | Not(e=x):
+            return calls_in(x)
+        case BinOp(left=lhs, right=rhs):
+            return calls_in(lhs) + calls_in(rhs)
+        case Power(base=b, exponent=x):
+            return calls_in(b) + calls_in(x)
+        case Sub(indices=ix):
+            return [c for i in ix for c in calls_in(i)]
+        case Rel(left=lhs, right=rhs):
+            return calls_in(lhs) + calls_in(rhs)
+        case ArrayRef(inner=inner, indices=ix):
+            return calls_in(inner) + [c for i in ix for c in calls_in(i)]
+        case Num() | Name() | Address():
             return []

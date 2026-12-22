@@ -26,7 +26,7 @@ from .analyse import (
     Symbol,
     rearrange_in,
 )
-from .commands import Commands, _Loop
+from .commands import Commands, _Loop, calls_in
 from .dialect import GenieError
 from .emit import REGISTER_TEXT, Mark, absolute, negated
 from .library import LibraryFunction, Shape, Type
@@ -112,9 +112,8 @@ class Generator(Commands):
     """The code of one program, statement by statement.
 
     A dialect's subclass gives the hooks named in `HOOKS` and the class
-    attributes below.  FAST_CALLEES are the programs of the set whose
-    single parameter is a fast register (AP1 spelling); a call of one is
-    not generated yet.
+    attributes below.  FAST_CALLEES are the programs of the compile whose
+    single parameter is a fast register (AP1 spelling; `call`).
     """
 
     rules: Rules
@@ -849,7 +848,17 @@ class Generator(Commands):
 
     @override
     def call(self, c: Call) -> None:
-        """Execute a program or library function; its result is in U."""
+        """Execute a program or library function; its result is in U.
+
+        RECONSTRUCTION fast-call: how a program whose single parameter is
+        a fast register is called. Evidence: 1964 p.76-77 and 1967 p.83
+        give only the callee's side, which saves only PF, "assumes no
+        parameter addressing" and ends ``TRA Z``, not fetching T7 as the
+        other ENDs do; no caller survives. Ours: a one-argument call, the
+        argument the callee's own register (anything for ``Z``; analysis
+        checks it) with its value in T7; no preload or temporary in T4-T6
+        across it (`registers_in`); then ``CLA T7`` takes RESULT.
+        """
         key = ap2_name(c.name)
         target = self.call_target(c)
         outer, self.held = self.held, []
@@ -861,6 +870,8 @@ class Generator(Commands):
             self.tsr(target)
         self.release()
         self.held = outer
+        if key in self.fast_callees:  # reconstruction fast-call
+            self.emit("CLA", "T7")
 
     def hold(self, arg: Expr) -> str | None:
         """Leave a computed non-scalar ARG at ←Pn; return ←Pn, or None."""
@@ -909,7 +920,13 @@ class Generator(Commands):
 
     # -------------------------------------------------------- I/O calls
 
-    def io_calls(self, st: Io, op: int, matrices: int | None) -> None:
+    def io_calls(
+        self,
+        st: Io,
+        op: int,
+        matrices: int | None,
+        functions: int | None = None,
+    ) -> None:
         """Code the I/O program's calls for ST (1964 p.65 words 200-206).
 
         ``SB1 @op`` and ``TRA`` to the I/O program, then a parameter word
@@ -917,16 +934,19 @@ class Generator(Commands):
         the null.  A parameter word has no room for a shape (planner's
         call 8), so where MATRICES is given (DATA, and in 1967 INPUT and
         OUTPUT) a matrix is a call of its own with ``SB1 @matrices``; the
-        other names of the list keep their order around it.  The I/O
+        other names of the list keep their order around it; so is a
+        function, with ``SB1 @functions`` (1967 PUNCH and READ).  The I/O
         program's reference is taken before the names' (EXAMP's ←INOU
         at 77774, before X0 ... XE, 1967 p.70).
         """
         runs: list[tuple[int, list[str]]] = []
         for name in st.names:
             item = op
-            shape = self.symbol(name).shape
-            if matrices is not None and shape is Shape.MATRIX:
+            sym = self.symbol(name)
+            if matrices is not None and sym.shape is Shape.MATRIX:
                 item = matrices
+            if functions is not None and sym.function:
+                item = functions
             if runs and runs[-1][0] == item:
                 runs[-1][1].append(name)
             else:
@@ -959,22 +979,7 @@ class Generator(Commands):
         the name in its bits 1-30.
         """
         sym = self.symbol(name)
-        scalar = sym.shape is Shape.SCALAR
-        match sym.storage:
-            case Storage.PARAMETER if self.fast:
-                return self.not_yet(f"{verb} of a fast parameter")
-            case Storage.PARAMETER if self.single_store:
-                address = self.storage_label(sym)
-            case Storage.PARAMETER if scalar:
-                address = self.parameter_operand(sym)
-            case Storage.PARAMETER:
-                address = self.parameter_word(sym)
-            case Storage.EXTERNAL if sym.fixed is None:
-                address = self.ref(sym)
-            case Storage.INTERNAL | Storage.CONSTANT if scalar:
-                address = self.storage_label(sym)
-            case _:
-                return self.not_yet(f"{verb} of {name}")
+        address = self.io_address(verb, sym)
         # The name as AP1 spells it: in 1967, I. for the private I (call 42).
         setu, opn, aux, im = name_order_fields(self.label(sym.name))
         if im & 2:
@@ -984,6 +989,26 @@ class Generator(Commands):
         if im & 4:
             address = "@" + address
         return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
+
+    def io_address(self, verb: str, sym: Symbol) -> str:
+        """Return the address field of SYM's I/O parameter word (planner's
+        call 8; reconstruction io-parameter-word).  A function parameter's
+        is its word, which holds the function's ``*`` codeword address.
+        """
+        scalar = sym.shape is Shape.SCALAR and not sym.function
+        match sym.storage:
+            case Storage.PARAMETER if self.single_store:
+                return self.storage_label(sym)
+            case Storage.PARAMETER if scalar:
+                return self.parameter_operand(sym)
+            case Storage.PARAMETER:
+                return self.parameter_word(sym)
+            case Storage.EXTERNAL if sym.fixed is None:
+                return self.ref(sym)
+            case Storage.INTERNAL | Storage.CONSTANT if scalar:
+                return self.storage_label(sym)
+            case _:
+                return self.not_yet(f"{verb} of {sym.name}")
 
     def parameter_word(self, sym: Symbol) -> str:
         """Return the address of a parameter's word: what it is passed by,
@@ -1156,27 +1181,6 @@ def mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:
             return any(mentions(a, nonscalar) for a in args)
         case _:
             return False
-
-
-def calls_in(e: Expr) -> list[str]:
-    """Return the names of the functions E calls."""
-    match e:
-        case Call(name=n, args=args):
-            return [n] + [c for a in args for c in calls_in(a)]
-        case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return calls_in(x)
-        case BinOp(left=lhs, right=rhs):
-            return calls_in(lhs) + calls_in(rhs)
-        case Power(base=b, exponent=x):
-            return calls_in(b) + calls_in(x)
-        case Sub(indices=ix):
-            return [c for i in ix for c in calls_in(i)]
-        case Rel(left=lhs, right=rhs):
-            return calls_in(lhs) + calls_in(rhs)
-        case ArrayRef(inner=inner, indices=ix):
-            return calls_in(inner) + [c for i in ix for c in calls_in(i)]
-        case Num() | Name() | Address():
-            return []
 
 
 @dataclass(frozen=True)

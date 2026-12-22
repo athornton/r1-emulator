@@ -52,8 +52,9 @@ references for it are "1967 p.N".  Its choices where the manual is silent:
 - ``LET #NAME=+addr`` may also fix a declared external scalar: p.19 says
   the form "must be used for every numbered scalar".
 - PRINT and the other list commands refuse ARRAYs and fast registers
-  (p.38); a function in the list, which p.38 allows, is not implemented
-  yet.  ERASE takes vectors, matrices and arrays (p.35).
+  (p.38); a function, which p.38 allows, is PUNCHed and READ as its
+  program block, and refused by the others (planner's call 78).  ERASE
+  takes vectors, matrices and arrays (p.35).
 - Several elements of one non-scalar may be stored in one command
   (p.28), so only whole names must differ across ``=``.
 """
@@ -62,14 +63,15 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, override
 
 from .. import asm, isa
 from ..word import WORD_MASK, float_word, int_to_word
 from .analyse_expr import _SHORT_LOGICAL, ExpressionAnalyser, _octal_type
-from .dialect import Dialect, GenieError, not_yet
+from .dialect import Dialect, GenieError
 from .library import Shape, Storage, Type
 from .nodes import (
     Ap2,
@@ -139,6 +141,7 @@ _LET_REGISTERS = frozenset(
     {"T4", "T5", "T6", "B3", "B4", "B5", "CC", "SL", "IL"}
 )
 _LET_REGISTERS_1967 = _LET_REGISTERS - {"IL"}  # no IL in 1967 (p.8)
+_NONE: Mapping[str, str] = MappingProxyType({})
 _ZERO = "Z"  # the zero register: 1967 reads it, never stores it (call 42)
 
 
@@ -216,6 +219,9 @@ class ProgramInfo:
     """The shape analysis gave each ARRAY element in a formula, the INFER
     shape where it stands, keyed by the `Sub` node's ``id()`` (planner's
     call 76).  `rearrange_in` carries an entry to a node it rebuilds."""
+    io_copies: list[Symbol] = field(default_factory=list)
+    """An RSEQ's private words that an I/O list names, in order of first
+    I/O use: each is listed through a word ``←IOn`` (planner's call 78)."""
 
 
 # ------------------------------------------------------------ analysis
@@ -271,9 +277,17 @@ class _SetAnalyser:
     order as the set's programs are analysed.
     """
 
-    def __init__(self, dset: DefinitionSet, rules: Rules) -> None:
+    def __init__(
+        self,
+        dset: DefinitionSet,
+        rules: Rules,
+        fast_callees: Mapping[str, str] = _NONE,
+    ) -> None:
         self.dset = dset
         self.rules = rules
+        self.fast_callees = fast_callees
+        """The compile's programs whose single parameter is a fast
+        register: name -> register (planner's call 77)."""
         self.externals: dict[str, Symbol] = {}
         self.opcodes: dict[str, int] = {}
         self.infer_type = Type.FLOAT  # p.14: real, scalar, non-function
@@ -642,6 +656,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
             dialect=self.rules.dialect,
             declared_order=self.declared_order,
             element_shapes=self.element_shapes,
+            io_copies=self.io_copies(body),
         )
 
     def labels(self, body: Sequence[Stmt]) -> None:
@@ -1038,9 +1053,20 @@ class _ProgramAnalyser(ExpressionAnalyser):
     def io(self, st: Io) -> None:
         for name in st.names:
             sym = self.use(name, st.line)
+            if sym.storage is Storage.PARAMETER and sym.register:
+                raise self.error(
+                    st.line,
+                    f"{st.verb} {name}: fast registers may not be listed "
+                    f"({self.cite('76', '38')})",
+                )  # planner's call 78
             if self.is_1967:
                 self.io_1967(st, name, sym)
-            if sym.storage is Storage.LABEL or sym.function:
+            elif sym.function:
+                raise self.error(
+                    st.line,
+                    f"{st.verb} of a function is not 1964 GENIE (1964 p.31)",
+                )
+            if sym.storage is Storage.LABEL:
                 raise self.error(
                     st.line, f"{st.verb} {name}: not a variable (1964 p.31)"
                 )
@@ -1059,35 +1085,6 @@ class _ProgramAnalyser(ExpressionAnalyser):
                     f"{st.verb} applies only to names on the symbol table: "
                     f"externals and parameters ({self.cite('32', '39')})",
                 )
-
-    def io_1967(self, st: Io, name: str, sym: Symbol) -> None:
-        """Check a 1967 list item: a scalar other than a fast register, a
-        standard vector or matrix, or a function (1967 p.38).
-        """
-        if sym.storage is Storage.LABEL:
-            raise self.error(
-                st.line, f"{st.verb} {name}: not a variable (1967 p.38)"
-            )
-        if sym.function:
-            raise not_yet(st.line, f"{st.verb} of a function", milestone=3)
-        if sym.storage is Storage.REGISTER:
-            raise self.error(
-                st.line,
-                f"{st.verb} {name}: fast registers may not be listed "
-                "(1967 p.38)",
-            )
-        if sym.shape is Shape.ARRAY:
-            raise self.error(
-                st.line,
-                f"{st.verb} {name}: an array; a list holds scalars and "
-                "standard vectors and matrices (1967 p.38)",
-            )
-        if st.verb == "DPUNCH" and sym.storage is not Storage.EXTERNAL:
-            raise self.error(
-                st.line,
-                f"DPUNCH {name}: DPUNCH applies only to external variables "
-                "(1967 p.41)",
-            )
 
     def title(self, st: Title) -> None:
         """TITLE prints its text as it stands (1967 p.42): it compiles as a
@@ -1141,9 +1138,16 @@ class _ProgramAnalyser(ExpressionAnalyser):
             )
 
 
-def analyse_set(dset: DefinitionSet, dialect: Dialect) -> list[ProgramInfo]:
+def analyse_set(
+    dset: DefinitionSet,
+    dialect: Dialect,
+    *,
+    fast_callees: Mapping[str, str] = _NONE,
+) -> list[ProgramInfo]:
     """Analyse a definition set: one entry per one-line function and
-    program, in source order.
+    program, in source order.  FAST_CALLEES maps the compile's programs
+    whose single parameter is a fast register to that register, for the
+    check of their calls' arguments (planner's call 77).
 
     Raises
     ------
@@ -1151,4 +1155,4 @@ def analyse_set(dset: DefinitionSet, dialect: Dialect) -> list[ProgramInfo]:
         For a name, type or storage error, with its source line, or a 1967
         construct not implemented yet.
     """
-    return _SetAnalyser(dset, rules_for(dialect)).infos()
+    return _SetAnalyser(dset, rules_for(dialect), fast_callees).infos()

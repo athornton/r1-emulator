@@ -59,9 +59,10 @@ passed as an argument is its ``*`` codeword's word; a function parameter
 is called ``TSR *PF+k-1``.  An AP2 octal operand too long for an address
 becomes a constant.
 
-Not generated yet (``not implemented yet: ... (milestone 3)``): a call
-of a program whose parameter is fast; and PRINT, DATA, PUNCH and READ of
-a fast parameter or of an RSEQ's private word.
+A program whose single parameter is a fast register is called with the
+register as its argument (planner's call 77; `Generator.call`).  An
+RSEQ's private words are listed through ``←IOn`` (planner's call 78;
+`text67`).
 """
 
 from __future__ import annotations
@@ -305,7 +306,9 @@ class Generator1967(NonScalar1967, Text1967, Generator):
 
     @override
     def layout(self) -> tuple[list[str], list[str]]:
-        """``REF`` lines before word 1; storage after END (calls 43, 44)."""
+        """``REF`` lines before word 1; storage after END (calls 43, 44),
+        then an RSEQ's ``←IOn`` words (planner's call 78; `io_copy`).
+        """
         before = [
             f"{self.label(name)} REF {'*' if star else ''}{name}"
             for name, star in reversed(self.refs.items())
@@ -323,6 +326,10 @@ class Generator1967(NonScalar1967, Text1967, Generator):
             for label, data in self.storage.items()
             if label not in declared
         ]
+        if self.recursive:
+            after += [
+                f"←IO{k + 1} OCT 0" for k in range(len(self.info.io_copies))
+            ]
         return before, after + self.titles
 
     # -------------------------------------------------------- calls
@@ -351,8 +358,6 @@ class Generator1967(NonScalar1967, Text1967, Generator):
             ):
                 self.not_yet("vector and matrix arithmetic")
             return self.routine(key)
-        if key in self.fast_callees:
-            self.not_yet(f"a call of {c.name}, whose parameter is fast")
         sym = self.symbol(c.name)
         if sym.storage is Storage.PARAMETER:
             return "*" + self.function_word(sym)

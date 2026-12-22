@@ -93,7 +93,7 @@ Every routine called by TSR returns through PF.
 | MPOWE | LIB67 p.121; 1967 p.64; call 60 | codeword address in U (null: U\*), integer power in R → U\* |
 | SCRIB | LIB67 p.139-143; 1967 p.41, p.81 | A1 … AK, F, −(K+1) on the B6-list, dropped; counts lines in LINCT |
 | PRESC | LIB67 p.132-133; call 49 | A1 … AK, F, N, TITLE, LIMIT, −(K+4) on the B6-list, dropped; LINCT, PAGCT |
-| ←INOU | LIB67 p.164, p.95; 1967 p.38-41; call 30 | reached by `TRA`; (B1) the operation; the parameter words follow and end with a null word; returns after the null |
+| ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
 
@@ -102,7 +102,5 @@ Every routine called by TSR returns through PF.
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
   - complex numbers and their routines;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
-  - the library routines of the 1967 vocabulary not in the table above (planner's call 59);
-  - a call of a program whose single parameter is fast;
-  - PRINT, DATA, PUNCH and READ of a fast parameter or of an RSEQ's private word, and a function in an I/O list.
+  - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

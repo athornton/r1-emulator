@@ -393,10 +393,30 @@ def test_boolean_minus_and_erase() -> None:
         infos(wrap("A = 1.0", "ERASE A"))
 
 
-def test_not_yet_print_of_a_function() -> None:
-    # p.38 allows a function in an I/O list; it is milestone 3's.
+@pytest.mark.parametrize(
+    ("verb", "cite"),
+    [
+        ("PRINT", "1967 p.39"),
+        ("DATA", "1967 p.38"),
+        ("DPUNCH", "1967 p.41"),
+        ("INPUT", "LIB67 p.95"),
+        ("OUTPUT", "LIB67 p.95"),
+    ],
+)
+def test_function_in_io_list(verb: str, cite: str) -> None:
+    # Rewritten in Task 7 (planner's call 78): p.38 allows a function in
+    # a list, PUNCH and READ take its program block, and the others take
+    # scalars, vectors and matrices only.
     with pytest.raises(GenieError) as err:
-        infos(wrap("PRINT H", define=("FUNCTION H",)))
+        infos(wrap(f"{verb} H", define=("FUNCTION H",)))
     assert err.value.message == (
-        "not implemented yet: PRINT of a function (milestone 3)"
+        f"{verb} H: H is a function; {verb} takes scalars, vectors and "
+        f"matrices ({cite})"
+    )
+    for allowed in ("PUNCH", "READ"):
+        infos(wrap(f"{allowed} H", define=("FUNCTION H",)))
+    with pytest.raises(GenieError) as err:
+        infos(wrap("PUNCH H", define=("FUNCTION H",)), G64)
+    assert err.value.message == (
+        "PUNCH of a function is not 1964 GENIE (1964 p.31)"
     )

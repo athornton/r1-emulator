@@ -9,7 +9,7 @@ import pytest
 
 from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt, Machine
-from r1_emulator.devices import flex_frames
+from r1_emulator.devices import FLEX_CR, flex_frames
 from r1_emulator.genie import GenieError
 from r1_emulator.genie.analyse import FALSE_WORD, TRUE_WORD
 from r1_emulator.genie.compiler import CompiledSet
@@ -547,3 +547,132 @@ def test_stand_ins_are_listed() -> None:
         assert vt is not None, name
         assert m.mem[vt] == 0
         assert name not in STAND_INS_67
+
+
+# ------------------------------- Task 7: PUNCH and READ of a function
+
+
+def _block_tape(frames: list[int]) -> tuple[int, int, list[int]]:
+    """Return the control word, name and words of a function's tape
+    (reconstruction function-punch; `runtime.punch_words`'s layout).
+    """
+    assert frames[0] == FLEX_CR
+    control = int("".join(str(f) for f in frames[1:19]), 8)
+    assert frames[19] == FLEX_CR
+    name = 0
+    for frame in frames[20:25]:
+        name = name << 6 | frame
+    assert frames[25] == FLEX_CR
+    n = control >> 39 & SHORT_MASK
+    words = []
+    for k in range(n):
+        at = 26 + 10 * k
+        word = 0
+        for frame in frames[at : at + 9]:
+            word = word << 6 | frame
+        words.append(word)
+    return control, name << 24, words
+
+
+_PUNCH_F = wrap(
+    "F(X).=SEQ",
+    "    RESULT = X*2.0",
+    "END",
+    "TP(Z).=SEQ",
+    "    PUNCH F",
+    "END",
+    define=("FUNCTION F",),
+)
+
+
+def test_punch_then_read_a_function() -> None:
+    # Planner's call 78: PUNCH F punches F's block; READ F, in another
+    # run, replaces the compiled F and links it, so F(5.0) is 10.0.
+    first = run_1967(compile67(_PUNCH_F).programs, entry="TP")
+    ok(first)
+    control, name, words = _block_tape(first.punch)
+    f = program(compile67(_PUNCH_F), "F")
+    k = len(f.prefix)
+    assert control == (k + len(f.words)) << 39 | 0o0140 << 27 | k << 15
+    assert name == name_word("F")
+    assert words[k:] == list(f.words)
+    assert "function-punch" in first.reconstructions
+    second = run_1967(
+        compile67(
+            wrap(
+                "F(X).=SEQ",
+                "    RESULT = X*3.0",
+                "END",
+                "TP(Z).=SEQ",
+                "    READ F",
+                "    Y = F(5.0)",
+                "    PRINT Y",
+                "END",
+                define=("FUNCTION F",),
+            )
+        ).programs,
+        entry="TP",
+        data_frames=tuple(first.punch),
+    )
+    ok(second)
+    assert second.printer == ["Y     +1.000000000000e+01"]
+    assert "function-punch" in second.reconstructions
+
+
+def test_punch_function_reference_words_unlinked() -> None:
+    # The reference words go out in the compiler's form (planner's call
+    # 43): SQR's name and its * bit, not the address it was linked to.
+    text = _PUNCH_F.replace("X*2.0", "SQR(X)*2.0")
+    result = run_1967(compile67(text).programs, entry="TP")
+    ok(result)
+    control, _, words = _block_tape(result.punch)
+    assert control >> 15 & 0o7777 == 1
+    assert words[0] == name_word("SQR", star=True)
+    s = result.spirel
+    vt = s.lookup("F")
+    assert vt is not None
+    linked = s.machine.mem[s.block(vt)[0]]
+    assert linked != words[0]
+    assert linked & ~SHORT_MASK == words[0]
+
+
+def test_read_function_twice_and_across_a_reorganization() -> None:
+    # A block READ made is freed through STEX by the next READ, and STEX's
+    # reorganization moves it with its codeword; through a parameter the
+    # function passed is the one read (planner's calls 46 and 78).
+    text = _PUNCH_F.replace("X*2.0", "SQR(X)*2.0")
+    tape = run_1967(compile67(text).programs, entry="TP").punch
+    second = run_1967(
+        compile67(
+            wrap(
+                "F(X).=SEQ",
+                "    RESULT = X*3.0",
+                "END",
+                "P(H,Q).=SEQ",
+                "    READ H",
+                "END",
+                "TP(Z).=SEQ",
+                "    EXECUTE VSPACE(W,4000)",
+                "    EXECUTE P(F,1.0)",
+                "    ERASE W",
+                "    INTEGER J",
+                "    FOR J = 1,1,8",
+                "    EXECUTE VSPACE(V,4000)",
+                "    ERASE V",
+                "    REPEAT",
+                "    Y = F(25.0)",
+                "    READ F",
+                "    Z1 = F(16.0)",
+                "    PRINT Y, Z1",
+                "END",
+                define=("FUNCTIONS F,P,H", "VECTORS V,W"),
+            )
+        ).programs,
+        entry="TP",
+        data_frames=(*tape, *tape),
+    )
+    ok(second)
+    assert "REORGANIZATION" in second.printer
+    assert second.printer[-1] == (
+        "Y     +1.000000000000e+01  Z1    +8.000000000000e+00"
+    )
