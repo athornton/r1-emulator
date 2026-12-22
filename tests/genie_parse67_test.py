@@ -24,6 +24,7 @@ from r1_emulator.genie.nodes import (
     Assign,
     BinOp,
     Call,
+    Complex,
     CondAssign,
     Declare,
     Equation,
@@ -34,6 +35,7 @@ from r1_emulator.genie.nodes import (
     Infer,
     Io,
     Jump,
+    Let,
     Name,
     Neg,
     Not,
@@ -414,24 +416,22 @@ def test_il_parses_in_1967() -> None:
     assert expr("IL^3") == Power(n("IL"), Num(3))
 
 
-@pytest.mark.parametrize(
-    ("line", "construct"),
-    [
-        ("COMPLEX G", "COMPLEX"),
-        ("INTEGER COMPLEX G", "COMPLEX"),
-        ("INFER COMPLEX", "COMPLEX"),
-        ("A = 1.0+/2.0", "+/"),
-        ("A = 1.0-/2.0", "-/"),
-        ("LET CVAL=-3.2+/5.19", "complex LET"),
-    ],
-)
-def test_complex_is_milestone_3(line: str, construct: str) -> None:
-    with pytest.raises(GenieError) as info:
-        stmt(line)
-    assert (
-        info.value.message == f"not implemented yet: {construct} (milestone 3)"
+def test_complex_parses() -> None:
+    # Milestone 3's Task 11: the complex constructs milestone 2 refused
+    # parse (planner's calls 105, 106); code generation refuses them until
+    # later tasks (tests/genie_complex_test.py).
+    assert stmt("COMPLEX G") == Declare(("COMPLEX",), ("G",), line=3)
+    assert stmt("INFER COMPLEX") == Infer(Type.COMPLEX, None, line=3)
+    one, two = Num(1.0, "float"), Num(2.0, "float")
+    assert expr("1.0+/2.0") == Complex(one, two)
+    assert expr("1.0-/2.0") == Complex(one, Neg(two))
+    let = stmt("LET CVAL=-3.2+/5.19")
+    assert isinstance(let, Let)
+    assert let.items[0].value == Complex(
+        Num(-3.2, "float"), Num(5.19, "float")
     )
-    assert info.value.line == 3
+    with pytest.raises(GenieError, match=r"1967 p\.14"):
+        stmt("INTEGER COMPLEX G")
 
 
 def test_sixteen_equations_are_refused() -> None:

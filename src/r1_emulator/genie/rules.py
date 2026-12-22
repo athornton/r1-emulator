@@ -147,11 +147,12 @@ RULES_1967 = Rules(
     library=LIBRARY_1967,
     recognised=RECOGNISED_1967,
     special=SPECIAL_1967 | {"CALL"},
-    # "either singular or plural" (1967 p.13); COMPLEX is milestone 3.
+    # "either singular or plural" (1967 p.13); p.13 prints COMPLEX alone.
     type_words={
         **_TYPES_1964,
         "REAL": Type.FLOAT,
         "REALS": Type.FLOAT,
+        "COMPLEX": Type.COMPLEX,
     },
     shape_words={
         **_SHAPES_1964,

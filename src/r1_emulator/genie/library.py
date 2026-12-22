@@ -19,9 +19,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ARRAY_MARK",
+    "COMPLEX_FORMS_1967",
+    "COMPLEX_PARTS_1967",
     "FAST_PARAMETERS_1964",
     "FAST_PARAMETERS_1967",
     "FLOATING_RESULT_1967",
+    "GENERIC_COMPLEX",
+    "GENERIC_NONSCALAR",
     "LIBRARY_1964",
     "LIBRARY_1967",
     "PRIVATE_REFUSED",
@@ -50,12 +54,14 @@ and `matrices` reads it (planner's call 47).
 class Type(Enum):
     """The type of a GENIE value (1964 p.10-11; 1967 p.13).
 
-    1967's COMPLEX is milestone 3 and has no member yet.
+    COMPLEX is 1967's only: a pair of real floating point words, in
+    Cartesian form (1967 p.13).
     """
 
     INTEGER = "integer"
     FLOAT = "floating point"
     BOOLEAN = "Boolean"
+    COMPLEX = "complex"
 
 
 class Shape(Enum):
@@ -517,3 +523,107 @@ FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
 """The registers a 1967 program's single "fast" parameter may be
 (planner's call 41): 1964's, and Z, which EXAMPLE3(Z) uses (1967 p.68,
 p.70 word 1)."""
+
+
+GENERIC_COMPLEX: dict[str, str] = {
+    # The software routines (LIB67 p.8-9) and the matrix routines (p.4-5)
+    # marked with a dagger, "if argument is complex, corresponding complex
+    # routine will be used", and CCONTROL, "application of SPIREL to
+    # complex item" (p.9).
+    "LENGT": "CLENG",
+    "ROW": "CROW",
+    "COL": "CCOL",
+    "VSPAC": "CVSPA",
+    "MSPAC": "CMSPA",
+    "MTAKE": "CMTAK",
+    "ATAKE": "CATAK",
+    "CONTR": "CCONT",
+    "INV": "CINV",
+    "TRAN": "CTRAN",
+    "DET": "CDET",
+    "SOLN": "CSOLN",
+    # The scalar routines with a complex routine (LIB67 p.1-3.1).
+    "SQR": "CSQR",
+    "EXP": "CEXP",
+    "LOG": "CLOG",
+    "SIN": "CSIN",
+    "COS": "CCOS",
+    "TAN": "CTAN",
+    "COT": "CCOT",
+    "ASIN": "CASN",
+    "ATAN": "CATN",
+    "SINH": "CSNH",
+    "COSH": "CCSH",
+    "TANH": "CTNH",
+    "ASINH": "CASNH",
+    "ACOSH": "CACSH",
+    "ATANH": "CATNH",
+}
+"""The generic library names a complex argument switches to their complex
+form, in AP1 spelling (planner's call 110; LIB67 p.1-9).  Analysis
+rewrites the call; a complex argument to any other library routine but
+SCRIBE and PRESCRIBE is an error."""
+
+GENERIC_NONSCALAR: dict[str, str] = {
+    "RE": "MRE",
+    "IM": "MIM",
+    "CONJ": "MCONJ",
+    "POLAR": "MPOLA",
+    "CARTN": "MCART",
+    "ITIME": "MITIM",
+}
+"""The complex scalar routines a vector or matrix argument switches to
+their complex matrix form: "if argument is vector or matrix,
+corresponding complex matrix routine will be used" (LIB67 p.3.1, p.7;
+planner's call 110).  MOD has none."""
+
+
+def _complex_forms() -> dict[str, LibraryFunction]:
+    s, v, m = Shape.SCALAR, Shape.VECTOR, Shape.MATRIX
+    c, f = Type.COMPLEX, Type.FLOAT
+    entries = [
+        LibraryFunction(GENERIC_COMPLEX[name], None, (s,), c)
+        for name in [
+            *("SQR", "EXP", "LOG", "SIN", "COS", "TAN", "COT", "ASIN"),
+            *("ATAN", "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH"),
+        ]
+    ]
+    entries += [
+        LibraryFunction("CLENG", None, (v,), Type.INTEGER),
+        LibraryFunction("CROW", None, (m,), Type.INTEGER),
+        LibraryFunction("CCOL", None, (m,), Type.INTEGER),
+        LibraryFunction("CVSPA", None, (v, s), v, explicit_only=True),
+        LibraryFunction("CMSPA", None, (m, s, s), m, explicit_only=True),
+        LibraryFunction("CCONT", None, (s, s, s, s), s, explicit_only=True),
+        LibraryFunction("CINV", None, (m,), m),
+        LibraryFunction("CTRAN", None, (m,), m),
+        LibraryFunction("CDET", None, (m,), c),
+        LibraryFunction("CSOLN", None, (m, v), v),
+        # CMTAKE and CATAKE take MTAKE's and ATAKE's arguments, checked by
+        # `VARIABLE_ARGS_1967`.
+        LibraryFunction("CMTAK", None, (), s, explicit_only=True),
+        LibraryFunction("CATAK", None, (), s, explicit_only=True),
+        # The complex scalar routines (LIB67 p.3), whose result is real for
+        # RE, IM and MOD, and their matrix forms (p.7).
+        *(LibraryFunction(n, None, (s,), f) for n in ("RE", "IM", "MOD")),
+        *(
+            LibraryFunction(n, None, (s,), c)
+            for n in ("CONJ", "POLAR", "CARTN", "ITIME")
+        ),
+    ]
+    return {e.name: e for e in entries}
+
+
+COMPLEX_FORMS_1967: dict[str, LibraryFunction] = _complex_forms()
+"""The complex routines analysis switches a generic call to, and the
+complex scalar routines RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES (LIB67
+p.3-9), keyed by AP1 spelling.  A non-scalar result is complex; a scalar
+result has its entry's type.  The matrix forms of `GENERIC_NONSCALAR`
+keep their argument's shape, real for MRE and MIM and complex for the
+others."""
+
+COMPLEX_PARTS_1967 = frozenset(
+    {"RE", "IM", "MOD", "CONJ", "POLAR", "CARTN", "ITIME"}
+)
+"""The complex scalar routines, "functions of a single complex argument"
+(LIB67 p.3), which a program names itself."""

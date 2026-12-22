@@ -35,6 +35,7 @@ from .nodes import (
     ArrayRef,
     BinOp,
     Call,
+    Complex,
     Equation,
     Expr,
     Flag,
@@ -80,7 +81,7 @@ def _names(e: Expr | Pred, key: Callable[[str], str] = _key) -> set[str]:
             return _names(x, key)
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
             return _names(lhs, key) | _names(rhs, key)
-        case Power(base=b, exponent=x):
+        case Power(base=b, exponent=x) | Complex(re=b, im=x):
             return _names(b, key) | _names(x, key)
         case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
             return _names(lhs, key) | _names(rhs, key)
@@ -157,7 +158,7 @@ def temporaries(expr: Expr) -> int:
             return temporaries(x)
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
             return _pair(temporaries(lhs), temporaries(rhs))
-        case Power(base=b, exponent=x):
+        case Power(base=b, exponent=x) | Complex(re=b, im=x):
             return _pair(temporaries(b), temporaries(x))
         case ArrayRef(inner=inner, indices=ix):
             return max(temporaries(i) for i in (inner, *ix))
@@ -314,6 +315,10 @@ def _walk(  # noqa: C901 (one case a node)
             return Call(n, tuple(_walk(a, keep, shapes) for a in args))
         case Rel(op=op, left=lhs, right=rhs):
             return Rel(op, _walk(lhs, keep, shapes), _walk(rhs, keep, shapes))
+        case Complex(re=re, im=im, minus=minus):
+            return Complex(
+                _walk(re, keep, shapes), _walk(im, keep, shapes), minus=minus
+            )
         case ArrayRef(inner=inner, indices=ix):
             sub = Sub(
                 inner.base,

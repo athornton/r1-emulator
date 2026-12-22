@@ -27,6 +27,7 @@ from .nodes import (
     Bcd,
     BinOp,
     Call,
+    Complex,
     CondAssign,
     Declare,
     Equation,
@@ -484,7 +485,7 @@ def _names(e: Pred) -> list[str]:
             return _names(x)
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
             return _names(lhs) + _names(rhs)
-        case Power(base=b, exponent=x):
+        case Power(base=b, exponent=x) | Complex(re=b, im=x):
             return _names(b) + _names(x)
         case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
             return _names(lhs) + _names(rhs)
@@ -501,7 +502,7 @@ def calls_in(e: Expr) -> list[str]:
             return calls_in(x)
         case BinOp(left=lhs, right=rhs):
             return calls_in(lhs) + calls_in(rhs)
-        case Power(base=b, exponent=x):
+        case Power(base=b, exponent=x) | Complex(re=b, im=x):
             return calls_in(b) + calls_in(x)
         case Sub(indices=ix):
             return [c for i in ix for c in calls_in(i)]

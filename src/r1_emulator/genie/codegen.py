@@ -39,6 +39,7 @@ from .nodes import (
     Bcd,
     BinOp,
     Call,
+    Complex,
     Expr,
     Flag,
     Io,
@@ -366,7 +367,7 @@ class Generator(Commands):
                 return None if inner is None else absolute(inner)
             case (
                 Not() | BinOp() | Power() | Sub() | Call() | Rel() | ArrayRef()
-            ):
+            ) | Complex():
                 return None
 
     def scalar(self, sym: Symbol) -> None:
@@ -400,6 +401,8 @@ class Generator(Commands):
                 return Type.BOOLEAN
             case ArrayRef(inner=inner):
                 return self.symbol(inner.base).type
+            case Complex():  # refused before code (`complex67`)
+                return Type.COMPLEX
 
     def result_type(self, name: str) -> Type:
         """Return the type of a call's result (a non-scalar's is FLOAT)."""
@@ -472,7 +475,9 @@ class Generator(Commands):
                 self.load(self.element(e, store=False), top=False)
             case ArrayRef():
                 self.load(self.array_element(e), top=False)
-            case Num() | Address() | Not() | Rel():  # pragma: no cover
+            case (
+                Num() | Address() | Not() | Rel() | Complex()
+            ):  # pragma: no cover
                 self.not_yet(type(e).__name__)
 
     def floated(self, e: Expr) -> None:

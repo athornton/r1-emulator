@@ -5,8 +5,9 @@ coding conventions (1967 p.83-103) and PFIT's compile listing and
 back-translation (p.59-64), under the 1968 SPIREL (`spirel.Spirel1968`).
 The walk is `codegen.Generator`'s; this module gives the 1967 hooks.
 Non-scalars are the mixin `nonscalar67.NonScalar1967`'s, and the text and
-input-output commands the mixin `text67.Text1967`'s; each module
-describes its own templates and choices.
+input-output commands the mixin `text67.Text1967`'s, and complex values
+the mixin `complex67.Complex1967`'s; each module describes its own
+templates and choices.
 
 Layout (planner's calls 43 and 44): the reference words before word 1,
 as AP1 ``REF`` lines after ``NAME ORG`` (AL p.38), so the k words sit at
@@ -75,6 +76,7 @@ from ..asm import ap2_name, is_operation
 from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol
 from .codegen import Generator
+from .complex67 import Complex1967
 from .emit import Order, negated, pf
 from .library import ARRAY_MARK, Shape, Type
 from .nodes import (
@@ -137,7 +139,7 @@ _AP1_REGISTERS = frozenset(
 )
 
 
-class Generator1967(NonScalar1967, Text1967, Generator):
+class Generator1967(NonScalar1967, Text1967, Complex1967, Generator):
     """The code of one 1967 GENIE program (1967 p.83-103)."""
 
     rules = RULES_1967

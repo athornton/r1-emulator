@@ -199,3 +199,22 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     The argument counts are checked against N when N is a constant, otherwise at run time.
     Amended (user's ruling, 2026-12-22): a MATRIX takes N ≥ 2, not only N = 2, so it may be made 3-D or higher; its elements are reached with N subscripts (1967 p.93, p.26 rule 12), and PRINT refuses it as not standard (call 93).
     The plan's example, `ARRAY C; MTAKE(C,2,3,4,3); C_(2,3,4)=5.0`, cannot work, as an ARRAY's elements are non-scalars (calls 47 and 76).
+102. **Mixed stores** (1967 p.96).
+    A real or integer value stored into a complex name gets p.96's comment, `equating unlike types: G is complex, right side is floating point`; it is made complex, with a zero imaginary part.
+    A complex value stored into any other name is the error `X is floating point; a complex value cannot be stored in it (1967 p.96)`, since a two-word store over one word would overwrite the next word.
+    A register is one word whatever its type, so `T4 = G` is the same error, and `LET G=T4` with G complex is an error; a complex function's RESULT is CMPLX (1967 p.87).
+    The elements of FOR may not be complex: "All elements must be scalars, either integer or floating point" (1967 p.33).
+105. **`+/` and `-/` grammar** (1967 p.23).
+    An operand of `+/` is a primary (a name, a number, an element, a call) or a parenthesised expression, or a minus and a number, as LET's `-3.2+/5.19` (1967 p.18).
+    Any other operand, or `x+/y` as one term of a larger formula, is the error `x+/y in a larger formula must be in parentheses (1967 p.23)`; `x+/y` may stand alone as a whole right side or a whole argument.
+    `-/` is `x+/(-y)` for scalars only, and the parser joins `-` directly followed by `/`.
+    In LET, `[-]num +/ [-]num` and `-/` are constants, whose parts are integer or floating point numbers.
+106. **Complex results.**
+    `COMPLEX FUNCTION F` and `COMPLEX MATRIX FUNCTION F` are declarations: 1967 p.14 allows one word of each group, as "BOOLEAN MATRIX FUNCTION F is a legal statement", so INVERT's caller declares it so.
+110. **Generic names switch by argument type in analysis** (LIB67 p.1-9).
+    A complex argument switches LENGTH, ROW, COL, VSPACE, MSPACE, MTAKE, ATAKE, CONTROL, INV, TRAN, DET, SOLN and SQR … ATANH to their C-forms; a vector or matrix argument switches RE, IM, CONJ, POLAR, CARTN and ITIMES to their M-forms.
+    Any complex argument switches the call, not only the first.
+    A complex argument to another library routine is `NAME has no complex form (LIB67 p.8)`; SCRIBE and PRESCRIBE take any value.
+    RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
+    A C- or M-form the program names itself, such as CSQR, is still refused as not implemented until the task that implements it.
+    Until milestone 3 generates complex code, a program that needs a complex value is refused at the first line needing one with `not implemented yet: complex code generation (milestone 3)`.

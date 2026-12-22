@@ -25,7 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from .. import asm
-from .dialect import Dialect, GenieError, not_yet, refused_1967
+from .dialect import Dialect, GenieError, refused_1967
 from .expressions import (
     ExpressionParser,
     _cite,
@@ -38,6 +38,7 @@ from .nodes import (
     Assign,
     Bcd,
     Call,
+    Complex,
     CondAssign,
     Declare,
     DefinitionSet,
@@ -301,16 +302,8 @@ class _Reader:
                 raise
             raise GenieError(st.line, err.message) from None
 
-    def tokens(
-        self, text: str, line: int, *, complex_construct: str = "+/"
-    ) -> ExpressionParser:
-        return ExpressionParser(
-            text,
-            line,
-            self.functions,
-            self.rules,
-            complex_construct=complex_construct,
-        )
+    def tokens(self, text: str, line: int) -> ExpressionParser:
+        return ExpressionParser(text, line, self.functions, self.rules)
 
     def declaration_words(self) -> Mapping[str, str]:
         """Return each declaration word with the singular it stands for."""
@@ -340,7 +333,7 @@ class _Reader:
         rest = f"{more} {rest}".strip()
         assigns = rest.startswith("=")
         if self.is_1967:
-            if first in ("INFER", "COMPLEX") and not assigns:
+            if first == "INFER" and not assigns:
                 return self.infer(st, rest, first)
         else:
             self.refuse_1967(st, first, assigns=assigns)
@@ -499,8 +492,6 @@ class _Reader:
         words = [known[st.text.split()[0]]]
         while True:
             word, _, more = rest.partition(" ")
-            if self.is_1967 and word == "COMPLEX":
-                raise not_yet(st.line, "COMPLEX", milestone=3)
             if not self.is_1967 and word in _DECLARATIONS_1967:
                 raise refused_1967(st.line, _DECLARATIONS_1967[word])
             if word not in known:
@@ -529,17 +520,10 @@ class _Reader:
                 )
 
     def infer(self, st: Statement, rest: str, first: str) -> Infer:
-        """``INFER`` a type, a shape, or both in either order (1967 p.14).
-
-        A COMPLEX declaration (FIRST) is milestone 3.
-        """
-        if first == "COMPLEX":
-            raise not_yet(st.line, "COMPLEX", milestone=3)
+        """``INFER`` a type, a shape, or both in either order (1967 p.14)."""
         type_ = shape = None
         words = rest.split()
         for word in words:
-            if word == "COMPLEX":
-                raise not_yet(st.line, "COMPLEX", milestone=3)
             if word in self.rules.type_words and type_ is None:
                 type_ = self.rules.type_words[word]
             elif word in self.rules.shape_words and shape is None:
@@ -556,7 +540,7 @@ class _Reader:
         return Infer(type_, shape, line=st.line, label=st.label)
 
     def let(self, st: Statement, rest: str) -> Let:
-        toks = self.tokens(rest, st.line, complex_construct="complex LET")
+        toks = self.tokens(rest, st.line)
         items: list[LetItem] = []
         while True:
             tok = toks.next()
@@ -585,10 +569,26 @@ class _Reader:
         return Let(tuple(items), line=st.line, label=st.label)
 
     @staticmethod
-    def let_value(toks: ExpressionParser) -> Num | Name:
+    def let_value(toks: ExpressionParser) -> Num | Name | Complex:
+        """Read a LET's value; in 1967 also ``[-]num+/[-]num`` or ``-/``,
+        a complex constant (1967 p.18; planner's call 105).
+        """
         if toks.peek().kind is TokenKind.NAME:
             return Name(toks.next().text)
-        return _signed_number(toks)
+        re = _signed_number(toks)
+        op = toks.complex_op()
+        if not op:
+            return re
+        toks.take_complex_op(op)
+        im = _signed_number(toks)
+        if "octal" in (re.kind, im.kind):
+            raise toks.error(
+                "the parts of a complex constant are integer or floating "
+                "point numbers (1967 p.18)"
+            )
+        if op == "-/":
+            im = Num(-im.value, im.kind)
+        return Complex(re, im, minus=op == "-/")
 
     def function_def(self, st: Statement, m: re.Match[str]) -> FunctionDef:
         name = _private(self.rules, st.line, m["name"])
@@ -760,9 +760,7 @@ def parse(text: str, dialect: Dialect) -> list[DefinitionSet]:
     GenieError
         For anything that is not GENIE of the dialect, with the source
         line.  A construct of the other dialect is refused naming it
-        (``"<construct> is 1967 GENIE"``); a 1967 construct this milestone
-        does not implement is ``"not implemented yet: <construct>
-        (milestone 3)"``.
+        (``"<construct> is 1967 GENIE"``).
     """
     rules = rules_for(dialect)
     return _Reader(statements(text, dialect=dialect), rules).sets()

@@ -21,16 +21,19 @@ followed by arguments, is the function itself, parsed as a `Name`
 (planner's call 46); analysis knows it is a function from its
 declaration.  Anywhere else a function name needs arguments.  A function
 name followed by arguments is a `Call`, as in 1964.
+
+1967's ``x+/y`` and ``x-/y`` (1967 p.23 rule 2) are a `Complex`, read at
+the level of ``+``: each operand is a primary or in parentheses, and
+``x+/y`` is a whole formula (planner's call 105; `cartesian`).
 """
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Collection
 from typing import cast
 
 from .. import asm
-from .dialect import Dialect, GenieError, not_yet, refused_1967
+from .dialect import Dialect, GenieError, refused_1967
 from .lexer import Token, TokenKind, tokenize
 from .library import PRIVATE_REFUSED
 from .nodes import (
@@ -41,6 +44,7 @@ from .nodes import (
     ArrayRef,
     BinOp,
     Call,
+    Complex,
     Equation,
     Expr,
     Flag,
@@ -104,8 +108,6 @@ class ExpressionParser:
         line: int,
         functions: Collection[str],
         rules: Rules,
-        *,
-        complex_construct: str = "+/",
     ) -> None:
         self.tokens = tokenize(text)
         self.line = line
@@ -113,14 +115,14 @@ class ExpressionParser:
         self.rules = rules
         self.k = 0
         self.power_end = -1  # the cursor after the last A^B read
-        if any(t.text == "+/" for t in self.tokens):
-            if rules.dialect is Dialect.GENIE_1964:
-                raise refused_1967(line, "+/")
-            raise not_yet(line, complex_construct, milestone=3)
-        if rules.dialect is Dialect.GENIE_1967:
-            for a, b in itertools.pairwise(self.tokens):
-                if (a.text, b.text) == ("-", "/") and b.pos == a.pos + 1:
-                    raise not_yet(line, "-/", milestone=3)
+        self.primary_span = (-1, -1)
+        """The cursor before and after the last primary read: a primary
+        or a parenthesised expression, which may be an operand of ``+/``
+        (1967 p.23; planner's call 105)."""
+        if rules.dialect is Dialect.GENIE_1964 and any(
+            t.text == "+/" for t in self.tokens
+        ):
+            raise refused_1967(line, "+/")
 
     # -- cursor
 
@@ -255,12 +257,95 @@ class ExpressionParser:
         return e
 
     def sum(self, *, pred: bool) -> Pred:
+        start = self.k
         e = self.term(pred=pred)
-        while self.at("+") or self.at("-"):
+        if op := self.complex_op():
+            return self.cartesian(e, start, op)
+        while (self.at("+") or self.at("-")) and not self.complex_op():
             op = cast("ArithOp", self.next().text)
             left = self.operand(e)
             e = BinOp(op, left, self.operand(self.term(pred=pred)))
+        if self.complex_op():
+            raise self.larger_formula()
         return e
+
+    # -- complex values (1967 p.23 rule 2; planner's call 105)
+
+    def complex_op(self) -> str:
+        """Return ``+/`` or ``-/`` if one is next, else ``""``.
+
+        In 1967 a ``-`` directly followed by ``/`` is ``-/`` (call 105).
+        """
+        if self.rules.dialect is not Dialect.GENIE_1967:
+            return ""
+        tok, after = self.peek(), self.peek(1)
+        if tok.kind is TokenKind.OP and tok.text == "+/":
+            return "+/"
+        if (
+            tok.kind is TokenKind.OP
+            and tok.text == "-"
+            and after.kind is TokenKind.OP
+            and after.text == "/"
+            and after.pos == tok.pos + 1
+        ):
+            return "-/"
+        return ""
+
+    def take_complex_op(self, op: str) -> None:
+        """Step over OP, ``+/`` (one token) or ``-/`` (two)."""
+        self.k += 1 if op == "+/" else 2
+
+    def larger_formula(self) -> GenieError:
+        return self.error(
+            "x+/y in a larger formula must be in parentheses (1967 p.23)"
+        )
+
+    def cartesian(self, re: Pred, start: int, op: str) -> Complex:
+        """Read ``x+/y`` or ``x-/y`` after X, read from START.
+
+        "If the operands joined by +/ are expressions, they must be
+        enclosed in parentheses.  If the operand x+/y is combined
+        arithmetically with other terms, it must be enclosed in
+        parentheses" (1967 p.23).  So each operand is a primary, a
+        parenthesised expression, or a signed number, as LET's
+        ``-3.2+/5.19`` (p.18), and nothing may follow ``x+/y`` in the
+        same formula.  ``x-/y`` is ``x+/(-y)`` (p.23).
+        """
+        if not self.cartesian_operand(re, start):
+            raise self.larger_formula()
+        self.take_complex_op(op)
+        signed = self.accept("-")
+        if signed and self.peek().kind not in (TokenKind.INT, TokenKind.FLOAT):
+            raise self.larger_formula()
+        im: Expr = self.operand(self.primary(pred=False))
+        if signed:
+            im = Neg(im)
+        if self.continues():
+            raise self.larger_formula()
+        re = self.operand(re)
+        if op == "-/":
+            return Complex(re, Neg(im), minus=True)
+        return Complex(re, im)
+
+    def cartesian_operand(self, e: Pred, start: int) -> bool:
+        """Say whether E, read from START, may be the x of ``x+/y``: a
+        primary, or a minus and a number.
+        """
+        if self.primary_span == (start, self.k):
+            return True
+        return (
+            isinstance(e, Neg)
+            and isinstance(e.e, Num)
+            and self.primary_span == (start + 1, self.k)
+        )
+
+    def continues(self) -> bool:
+        """Say whether a formula goes on after ``x+/y``."""
+        return (
+            any(self.at(op) for op in ("+", "-", "*", "/", "^", "_"))
+            or bool(self.complex_op())
+            or self.starts_operand()
+        )
 
     def starts_operand(self) -> bool:
         tok = self.peek()
@@ -350,6 +435,12 @@ class ExpressionParser:
         )
 
     def primary(self, *, pred: bool) -> Pred:
+        start = self.k
+        e = self.read_primary(pred=pred)
+        self.primary_span = (start, self.k)
+        return e
+
+    def read_primary(self, *, pred: bool) -> Pred:
         tok = self.next()
         match tok.kind:
             case TokenKind.INT:

@@ -32,11 +32,13 @@ Choices where the manual is silent (each is also noted where it is made):
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from ..word import WORD_MASK
+from .analyse_complex import ComplexAnalyser
 from .dialect import GenieError, not_yet, refused_1964
 from .library import (
+    COMPLEX_PARTS_1967,
     FLOATING_RESULT_1967,
     VARIABLE_ARGS_1967,
     Z_ARGUMENTS_1967,
@@ -52,6 +54,7 @@ from .nodes import (
     ArrayRef,
     BinOp,
     Call,
+    Complex,
     Expr,
     Flag,
     FunctionDef,
@@ -115,8 +118,9 @@ def _describe(e: Expr, otherwise: str) -> str:
     return e.name if isinstance(e, Name) else otherwise
 
 
-class ExpressionAnalyser:
-    """The expression checks of `analyse._ProgramAnalyser`.
+class ExpressionAnalyser(ComplexAnalyser):
+    """The expression checks of `analyse._ProgramAnalyser`; its complex
+    checks are `ComplexAnalyser`'s.
 
     A mixin: the attributes and methods declared here are the analyser's.
     """
@@ -136,6 +140,7 @@ class ExpressionAnalyser:
 
     if TYPE_CHECKING:
 
+        @override
         def error(self, line: int, message: str) -> GenieError: ...
         def cite(self, p64: str, p67: str) -> str: ...
         def name_key(self, src: str) -> str: ...
@@ -190,7 +195,7 @@ class ExpressionAnalyser:
         """
         lt, ls = self.expr(e.left, line)
         rt, rs = self.expr(e.right, line)
-        if Type.BOOLEAN in (lt, rt):
+        if {lt, rt} & {Type.BOOLEAN, Type.COMPLEX}:
             raise self.error(
                 line,
                 "relations compare integer and floating point values "
@@ -232,10 +237,14 @@ class ExpressionAnalyser:
             raise self.error(line, f"{rule} applies to scalars only")
         return type_
 
-    def expr(  # noqa: C901, PLR0912 (one case a node)
+    @override
+    def typed(  # noqa: C901, PLR0912 (one case a node)
         self, e: Expr, line: int
     ) -> tuple[Type, Shape]:
-        """Return the type and shape of E (1964 p.20-23; 1967 p.22-27)."""
+        """Return the type and shape of E (1964 p.20-23; 1967 p.22-27).
+
+        Analysis calls `expr`, which notes complex values.
+        """
         match e:
             case Num():
                 return _num_type(e), Shape.SCALAR
@@ -278,6 +287,8 @@ class ExpressionAnalyser:
             case Rel():
                 self.relation(e, line)
                 return Type.BOOLEAN, Shape.SCALAR
+            case Complex():
+                return self.complex_value(e, line)
             case ArrayRef(inner=inner, indices=ix):
                 sym = self.use(inner.base, line)
                 if sym.shape is not Shape.ARRAY:
@@ -305,6 +316,13 @@ class ExpressionAnalyser:
             return Type.BOOLEAN
         rule = f"unary - and |...| ({self.cite('22', '27')})"
         type_ = self.scalar(e.e, line, rule)
+        if type_ is Type.COMPLEX and isinstance(e, Abs):
+            # Rule 15: |...| of an integer or real floating point operand.
+            raise self.error(
+                line,
+                "|...| applies to integer or floating point operands "
+                "(1967 p.27)",
+            )
         if type_ is Type.BOOLEAN:
             if self.is_1967 and isinstance(e, Neg):
                 return Type.BOOLEAN  # the complement (1967 p.27 rule 16)
@@ -324,12 +342,7 @@ class ExpressionAnalyser:
                 "Boolean operands combine only with Boolean operands "
                 f"({self.cite('20', '97')})",
             )
-        if lt is Type.BOOLEAN:
-            type_ = Type.BOOLEAN
-        elif Type.FLOAT in (lt, rt):
-            type_ = Type.FLOAT
-        else:
-            type_ = Type.INTEGER
+        type_ = Type.BOOLEAN if lt is Type.BOOLEAN else self.join(lt, rt)
         shape = self.shape(e.op, ls, rs, line)
         if type_ is Type.BOOLEAN or {ls, rs, shape} != {Shape.SCALAR}:
             self.as_written.add(e)  # not rearranged (p.88-89)
@@ -385,6 +398,12 @@ class ExpressionAnalyser:
         if self.is_1967 and shape is Shape.MATRIX:
             # A square matrix to an integer power: always a floating
             # point matrix (1967 p.25-26 rule 10).
+            if base is Type.COMPLEX:
+                raise self.error(
+                    line,
+                    "a matrix raised to a power is integer or floating "
+                    "point (1967 p.25)",
+                )
             if self.expr(e.exponent, line) != (Type.INTEGER, Shape.SCALAR):
                 raise self.error(
                     line,
@@ -424,15 +443,17 @@ class ExpressionAnalyser:
             raise self.error(
                 line, f"a Boolean exponent ({self.cite('21', '25')})"
             )
-        float_ = Type.FLOAT in (base, exp)
-        return (Type.FLOAT if float_ else Type.INTEGER), Shape.SCALAR
+        # Rule 8: complex if either operand is (1967 p.25).
+        return self.join(base, exp), Shape.SCALAR
 
     def call(
         self, call: Call, line: int, *, explicit: bool
     ) -> tuple[Type, Shape]:
-        key = _key(call.name)
+        key = _key(self.switched.get(id(call), call.name))
         if key == self.own:
             self.own_call(call, line)
+        if self.is_1967 and key in COMPLEX_PARTS_1967:
+            return self.complex_part(call, line)
         self.not_a_function(key, call.name, line)
         if lib := self.rules.library.get(key):
             return self.library_call(lib, call, line, explicit=explicit)
@@ -504,18 +525,10 @@ class ExpressionAnalyser:
         may be used only implicitly (1964 p.14), so ``EXECUTE SIN(X)`` is
         an error (planner's call 72); 1967's execution types are LIB67's.
         INV's result is floating whatever its argument's type, and TRAN's
-        has its argument's (call 71).
+        has its argument's (call 71).  A complex argument switches the
+        call to its complex form (planner's call 110; `complex_form`).
         """
-        if lib.explicit_only and not explicit:
-            raise self.error(
-                line,
-                f"{call.name} may be used only with EXECUTE "
-                f"({self.cite('14', '37')})",
-            )
-        if explicit and not lib.explicit_only and not self.is_1967:
-            raise self.error(
-                line, f"{call.name} may be used only implicitly (1964 p.14)"
-            )
+        self.execution(lib, call, line, explicit=explicit)
         if self.is_1967 and self.counted_apart(lib.name, call, line):
             return Type.FLOAT, Shape.SCALAR
         where = "1964 p.14" if not self.is_1967 else "LIB67"
@@ -524,13 +537,9 @@ class ExpressionAnalyser:
                 line,
                 f"{call.name} takes {len(lib.args)} arguments ({where})",
             )
-        got = [
-            self.control_f(a, line)
-            if lib.name == "CONTR" and k == 3
-            else self.expr(a, line)
-            for k, a in enumerate(call.args)
-        ]
-        got = self.z_arguments(lib, call, got)
+        got = self.arguments(lib, call, line)
+        if any(t is Type.COMPLEX for t, _ in got):
+            return self.complex_form(lib, call, got, line)
         if lib.name != "CONTR":
             self.library_shapes(lib.name, call.name, got, line)
         if lib.name == "MODUL":
@@ -542,6 +551,36 @@ class ExpressionAnalyser:
         if lib.name in FLOATING_RESULT_1967 and self.is_1967:
             return Type.FLOAT, lib.result
         return got[0][0], lib.result
+
+    def execution(
+        self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
+    ) -> None:
+        """Check that LIB is executed as it may be (1964 p.14; LIB67)."""
+        if lib.explicit_only and not explicit:
+            raise self.error(
+                line,
+                f"{call.name} may be used only with EXECUTE "
+                f"({self.cite('14', '37')})",
+            )
+        if explicit and not lib.explicit_only and not self.is_1967:
+            raise self.error(
+                line, f"{call.name} may be used only implicitly (1964 p.14)"
+            )
+
+    def arguments(
+        self, lib: LibraryFunction, call: Call, line: int
+    ) -> list[tuple[Type, Shape]]:
+        """Return the type and shape of each argument of a call of LIB:
+        CONTROL's f may be a label, and a Z stands for a vector or matrix
+        where LIB takes one (`z_arguments`).
+        """
+        got = [
+            self.control_f(a, line)
+            if lib.name == "CONTR" and k == 3
+            else self.expr(a, line)
+            for k, a in enumerate(call.args)
+        ]
+        return self.z_arguments(lib, call, got)
 
     def counted_apart(self, key: str, call: Call, line: int) -> bool:
         """Check the arguments of a 1967 routine whose number of arguments
@@ -569,6 +608,9 @@ class ExpressionAnalyser:
         text = VARIABLE_ARGS_1967[key]([s for _, s in got])
         if text is not None:
             raise self.error(line, text)
+        if any(t is Type.COMPLEX for t, _ in got):
+            # Planner's call 110: MTAKE -> CMTAKE, ATAKE -> CATAKE.
+            self.complex_form(self.rules.library[key], call, got, line)
         take = key in ("MTAKE", "ATAKE")
         out = args[0] if take else args[-1]
         if not isinstance(out, Name):
@@ -733,6 +775,7 @@ class ExpressionAnalyser:
             return Type.INTEGER, Shape.SCALAR
         return self.expr(e, line)
 
+    @override
     def library_shapes(
         self,
         key: str,

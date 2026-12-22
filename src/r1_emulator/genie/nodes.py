@@ -23,6 +23,7 @@ __all__ = [
     "Bcd",
     "BinOp",
     "Call",
+    "Complex",
     "CondAssign",
     "Declare",
     "DefinitionSet",
@@ -169,6 +170,21 @@ class Call:
 
 
 @dataclass(frozen=True)
+class Complex:
+    """``re+/im``: a complex value in Cartesian form, 1967 only (1967 p.23
+    rule 2).
+
+    ``re-/im`` is ``re+/(-im)`` (p.23), so it parses as ``Complex(re,
+    Neg(im))`` with ``minus`` True: analysis refuses it for non-scalar
+    parts.  ``minus`` does not take part in comparisons.
+    """
+
+    re: Expr
+    im: Expr
+    minus: bool = field(default=False, compare=False)
+
+
+@dataclass(frozen=True)
 class ArrayRef:
     """``(A_J)_K``: an element of an element of an ARRAY (1967 p.26 rule
     12).  INNER selects the non-scalar; INDICES subscript it.
@@ -202,6 +218,7 @@ Expr = (
     | Call
     | ArrayRef
     | Rel
+    | Complex
 )
 
 # ------------------------------------------------------------ predicates
@@ -255,12 +272,14 @@ class LetItem:
 
     ``address`` is True for ``#NAME=+n``, and ``opcode`` is True when
     that ``n`` has five octal digits, an operation code for AP2 lines
-    (planner's call 16).  The value is a number (a minus sign folded in) or
-    a name: TRUE, FALSE, another name, or a register.
+    (planner's call 16).  The value is a number (a minus sign folded in),
+    a name (TRUE, FALSE, another name, or a register), or in 1967 a
+    complex constant ``[-]num+/[-]num`` or ``-/``: a `Complex` of two
+    numbers, each sign folded in (1967 p.18; planner's call 105).
     """
 
     name: str
-    value: Num | Name
+    value: Num | Name | Complex
     address: bool = False
     opcode: bool = False
 

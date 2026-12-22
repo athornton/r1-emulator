@@ -442,13 +442,15 @@ def test_genie_not_yet_message(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     src = tmp_path / "x.genie"
+    # Milestone 3's Task 11: COMPLEX compiles, so the sample is FFTC,
+    # refused until Task 19 (which switches it to a deferred case).
     src.write_text(
-        "    DEFINE\nP(Z).=SEQ\n    COMPLEX G\n    G = 1.0\nEND\n"
+        "    DEFINE\n    VECTOR V\nP(Z).=SEQ\n    EXECUTE FFTC(V,1)\nEND\n"
         "    DEFINE\nLEAVE\n"
     )
     assert main(["genie", str(src)]) == 1
     assert capsys.readouterr().err.strip() == (
-        f"{src}: line 3: not implemented yet: COMPLEX (milestone 3)"
+        f"{src}: line 4: not implemented yet: FFTC (milestone 3)"
     )
     assert not src.with_suffix(".oct").exists()
 

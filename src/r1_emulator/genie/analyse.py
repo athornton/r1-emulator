@@ -77,6 +77,7 @@ from .nodes import (
     Ap2,
     Assign,
     BinOp,
+    Complex,
     CondAssign,
     Declare,
     DefinitionSet,
@@ -186,6 +187,7 @@ class Symbol:
     param_index: int = 0  # k (1-based) for PARAMETER
     register: str = ""  # T4-T6, B3-B5, CC, SL, IL; a fast parameter
     constant: int | None = None  # word value of a LET constant
+    pair: tuple[float, float] | None = None  # a complex LET constant
     fixed: int | None = None  # LET #NAME=+addr
 
 
@@ -219,6 +221,9 @@ class ProgramInfo:
     """The shape analysis gave each ARRAY element in a formula, the INFER
     shape where it stands, keyed by the `Sub` node's ``id()`` (planner's
     call 76).  `rearrange_in` carries an entry to a node it rebuilds."""
+    complex_line: int | None = None
+    """The first line that needs a complex value, or None: the 1967 code
+    generator refuses complex values until milestone 3 generates them."""
     io_copies: list[Symbol] = field(default_factory=list)
     """An RSEQ's private words that an I/O list names, in order of first
     I/O use: each is listed through a word ``←IOn`` (planner's call 78)."""
@@ -436,6 +441,8 @@ class _ProgramAnalyser(ExpressionAnalyser):
         self.loops: list[tuple[str, int]] = []
         self.formats: set[str] = set()  # labels of FORMAT statements
         self.declared_order: list[str] = []
+        self.complex_line: int | None = None
+        self.switched: dict[int, str] = {}
         # 1967 parameters whose type and shape come from their first use.
         self.pending: set[str] = set()
         self.params: list[Symbol] = []
@@ -643,6 +650,8 @@ class _ProgramAnalyser(ExpressionAnalyser):
             if target not in self.symbols:
                 self.use(target, unit.line)
             self.symbols[alias] = self.symbols[target]
+        if any(s.type is Type.COMPLEX for s in self.symbols.values()):
+            self.complex_line = self.complex_line or unit.line
         return ProgramInfo(
             self.own,
             self.params,
@@ -656,6 +665,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
             dialect=self.rules.dialect,
             declared_order=self.declared_order,
             element_shapes=self.element_shapes,
+            complex_line=self.complex_line,
             io_copies=self.io_copies(body),
         )
 
@@ -764,6 +774,11 @@ class _ProgramAnalyser(ExpressionAnalyser):
         sym: Symbol | None
         if isinstance(item.value, Num):
             sym = self.let_number(key, item.name, item.value, declared, line)
+        elif isinstance(item.value, Complex):
+            pair = self.complex_constant(item, declared, line)
+            sym = Symbol(
+                key, Type.COMPLEX, Shape.SCALAR, Storage.CONSTANT, pair=pair
+            )
         else:
             sym = self.let_name_value(
                 key, item.name, item.value, declared, line
@@ -862,6 +877,10 @@ class _ProgramAnalyser(ExpressionAnalyser):
         if other in registers:
             # LET COUNT=B5: the register is used for the name (p.16).
             type_ = declared or Type.FLOAT
+            if type_ is Type.COMPLEX:  # a register is one word (call 102)
+                raise self.error(
+                    line, f"LET {name}={src}: {name} is complex (1967 p.96)"
+                )
             if other[0] in "BC" or other in _SHORT_LOGICAL:
                 type_ = Type.INTEGER
             return Symbol(
@@ -962,6 +981,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
                 f"{src} is {_article(shape.value)}, right side is "
                 f"{_article(value[1].value)}",
             )
+        self.store_complex(sym, src, value, line)
         if value[0] is not sym.type and not typeless:
             self.comments.append(
                 f"line {line}: equating unlike types: {src} is "
@@ -1005,13 +1025,22 @@ class _ProgramAnalyser(ExpressionAnalyser):
                 f"({self.cite('28', '33')})",
             )
         self.store_value(Name(st.param), st.first, st.line)
+        types = [self.symbols[self.name_key(st.param)].type]
         for e in (st.step, st.last):
-            if self.expr(e, st.line)[1] is not Shape.SCALAR:
+            type_, shape = self.expr(e, st.line)
+            types.append(type_)
+            if shape is not Shape.SCALAR:
                 raise self.error(
                     st.line,
                     "the elements of FOR are scalars "
                     f"({self.cite('28', '33')})",
                 )
+        if Type.COMPLEX in types:
+            raise self.error(
+                st.line,
+                "the elements of FOR are integer or floating point (1967 "
+                "p.33)",
+            )
         self.loops.append((_key(st.param), st.line))
 
     def execute(self, st: Execute) -> list[Stmt]:
