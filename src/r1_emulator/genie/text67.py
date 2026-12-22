@@ -80,6 +80,7 @@ class Text1967(Generator):
         one word.  PRESCRIBE's count includes F, as SCRIBE's does (see
         `scribe`).
         """
+        outer, self.held = self.held, []
         for arg in c.args:
             if isinstance(arg, Name) and (
                 self.symbol(arg.name).storage is Storage.LABEL
@@ -90,6 +91,8 @@ class Text1967(Generator):
                 self.push(arg)
         self.emit("CLA+2", f"-@d{len(c.args)}", "B6+1")
         self.tsr(self.routine(ap2_name(c.name)))
+        self.release()
+        self.held = outer
 
     def erase(self, st: Erase) -> None:
         """``ERASE A,B``: STEX frees each one's storage (1967 p.35, p.95):

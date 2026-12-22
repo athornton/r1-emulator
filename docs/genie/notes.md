@@ -122,6 +122,10 @@ Both dialects:
 - **INV and TRAN** (\*224, \*225; call 71) take the argument's `*` codeword address in T7 (`CLA A,U->T7`, p.80) and leave the result in U\* (p.78); a formula argument is computed into U\* and passed as `CLA @240,U->T7`.
   INV's result is floating; TRAN's has its argument's type, and `T = TRAN(K)`, like `T = K`, stores it unconverted, so T holds K's integers.
 - **A program's vector or matrix result** is left in U\*, as `RESULT = ...` of a non-scalar leaves it (p.78), and the caller takes it from there as it takes INV's (call 74).
+- **A computed vector or matrix argument** of a program, or of VSPACE or MSPACE, is made in U\*, moved to a new `←Pn` by the store template, and `*←Pn`, ←Pn's address, goes on the B6-list (p.80-81).
+  A single one goes in T7 the same way, our choice: p.80-81 name only an expression among a group, and the called program reads its parameter through T7 while it uses U\* for its own work, so the value cannot be left in U\* as INV's is.
+  After the call each such ←Pn is freed by STEX, as 1967 p.91 frees it; 1964 does not say, and freeing it is our choice.
+  A scalar result waits on the B6-list meanwhile.
 - **Implicit-only names** (call 72): `EXECUTE` of a library function that 1964 p.14 lists for implicit use (the eight functions, LENGTH, ROW, COL, FIX, INV, TRAN and EVEN) is the error `NAME may be used only implicitly (1964 p.14)`.
 
 1967 GENIE (the module docstring of `genie.codegen67` has them too):
@@ -131,6 +135,8 @@ Both dialects:
 - **AP2 operands.** In an AP2 line a parameter's name stands for its word, `PF+k-1` (PFIT line 14, `XDATA`, is `PF` at p.61 word 30), so a scalar parameter's value is `*PF+k-1`; an external is its reference word.
   An SPF may carry the AUX that saves a call's result.
 - **Boolean templates** follow 1967 p.98, with `*` as AND (p.98's ORU there is a misprint): `not A` and −A of an operand are `-I ORU -A`; of a value computed into U, `-U ORU -@d1`, the same or of −1 and −A; A/B is `-U SYD B`.
+- **Computed vector and matrix arguments** (p.91) are named ←Pn as in 1964, a single one too, and passed by `*←Pn`; each is freed by STEX when the call returns ("A non-scalar at ←Pn is freed upon return").
+  The library's single-argument functions, DET, TRAN and the rest, take theirs the same way.
 - **RSEQ** (1967 p.84-86): the private words are the internal scalars, a single scalar parameter, ←Pn, ←INCk and ←FINk, kept on the B6-list at PF+1 … PF+i in order of first use; parameters are at PF−p … PF−1.
   I/O of an RSEQ's private words is refused as not implemented yet, since a parameter word cannot address them.
 - **Calls** go through the program's reference word, `TSR *REF`, for the library and for programs alike; only STEX, SAVE and UNSAVE keep their numbers.

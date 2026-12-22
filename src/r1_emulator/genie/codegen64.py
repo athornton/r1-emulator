@@ -222,12 +222,15 @@ class Generator1964(NonScalarWalk):
 
     @override
     def single(self, arg: Expr, key: str, target: str) -> None:
-        """Pass a vector or matrix formula, such as ``INV(A+B)``'s, by
-        computing it into U* and passing ``@240``, U*'s codeword address
-        (p.80, p.82; planner's call 71); the rest as `Generator.single`.
+        """Pass a vector or matrix formula to a library function, such as
+        ``INV(A+B)``'s, by computing it into U* and passing ``@240``,
+        U*'s codeword address (p.80, p.82; planner's call 71); the rest,
+        a program's computed argument too, as `NonScalarWalk.single`.
         """
-        if not isinstance(arg, Name) and self.shape_of(arg) is not (
-            Shape.SCALAR
+        if (
+            key in self.library
+            and not isinstance(arg, Name)
+            and self.shape_of(arg) is not Shape.SCALAR
         ):
             self.accumulate(rearrange_in(self.info, arg), self.type_of(arg))
             self.emit("CLA", f"@{self.accumulator:o}", "U->T7")

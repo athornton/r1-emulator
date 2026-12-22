@@ -49,6 +49,9 @@ Choices where the manual is silent (each is also noted where it is made):
 - Register names used as private names, ``B6 I PF R S U X``, are spelled
   with a trailing ``.`` in AP1 (planner's call 42); in AP2 lines they
   stay registers.
+- A single computed vector or matrix argument is named ←Pn, as p.91
+  names one of a group, and freed after the call
+  (`nonscalar.NonScalarWalk.single`).
 
 Commands (planner's calls 20, 46, 53): ``A^k`` of SL or a Boolean is
 p.99's LUR template; SET, PAGE and ERASE are `text67`'s.  A function

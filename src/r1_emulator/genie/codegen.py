@@ -152,6 +152,9 @@ class Generator(Commands):
         """Registers held all through the program, never temporaries."""
         self.into_accumulator = False
         """The next call's non-scalar result goes to U* (`accumulating`)."""
+        self.held: list[str] = []
+        """The ←Pn holding the computed non-scalar arguments of the call
+        being coded, freed when it returns (`hold`, `release`)."""
         self.frame()
 
     # -------------------------------------------------------- hooks
@@ -849,12 +852,23 @@ class Generator(Commands):
         """Execute a program or library function; its result is in U."""
         key = ap2_name(c.name)
         target = self.call_target(c)
+        outer, self.held = self.held, []
         if len(c.args) == 1:
             self.single(c.args[0], key, target)
-            return
-        for arg in c.args:
-            self.push(arg)
-        self.tsr(target)
+        else:
+            for arg in c.args:
+                self.push(arg)
+            self.tsr(target)
+        self.release()
+        self.held = outer
+
+    def hold(self, arg: Expr) -> str | None:
+        """Leave a computed non-scalar ARG at ←Pn; return ←Pn, or None."""
+        del arg
+        return None
+
+    def release(self) -> None:
+        """Free the ←Pn `hold` filled for the call just made."""
 
     def call_into_accumulator(self, c: Call) -> None:
         """Execute C, whose result is a vector or matrix: the callee
@@ -1013,7 +1027,10 @@ class Generator(Commands):
         return name
 
     def push(self, arg: Expr) -> None:
-        """Push an argument's address on the B6-list (p.80-81)."""
+        """Push an argument's address on the B6-list (p.80-81): a number
+        or a scalar expression is stored at ←Pn and ←Pn's address pushed,
+        a computed vector or matrix is left at ←Pn by `hold`.
+        """
         sym = self.symbol(arg.name) if isinstance(arg, Name) else None
         if sym is not None and not sym.function:
             if sym.storage is Storage.PARAMETER and not (
@@ -1029,6 +1046,9 @@ class Generator(Commands):
                 return
             if sym.shape is not Shape.SCALAR:
                 self.not_yet("this non-scalar as an argument")
+        if self.hold(arg) is not None:
+            self.emit("BNA+2", "@Z", "B6+1", setu="B1")
+            return
         self.p_count += 1
         name = self.scratch(f"←P{self.p_count}")
         self.gen(arg, self.type_of(arg), top=True)

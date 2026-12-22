@@ -759,3 +759,85 @@ def test_det_of_null_operand() -> None:
     assert s.machine.halt is not Halt.HANG
     assert (s.machine.a[1], s.machine.a[7]) == (float_word(7.0), 0o500)
     assert s.machine.printer.lines == ["ERROR IN DET OPERAND"]
+
+
+# ------------------------------------------- computed non-scalar arguments
+#
+# 1967 p.91: an expression among a group of arguments is stored at ←Pn,
+# *←Pn goes on the B6-list, and a non-scalar at ←Pn is freed upon return.
+# A single computed argument is named the same way and passed in T7.
+
+_PROGRAMS = (
+    "F(G,H,K).=SEQ",
+    "    K = G - H",
+    "END",
+    "G1(Q).=SEQ",
+    "    H = Q + Q",
+    "    K = Q",
+    "END",
+)
+
+
+def _run_programs(*body: str, data: str) -> RunResult[Spirel1968]:
+    """Run TP(Z) with BODY after F(G,H,K) and G1(Q)."""
+    cs = compile67(
+        wrap(
+            *_PROGRAMS,
+            "TP(Z).=SEQ",
+            *body,
+            "END",
+            define=(
+                "VECTORS A,C,G,H,K,Q,V,W",
+                "MATRICES M,T",
+                "FUNCTION F,G1",
+            ),
+        )
+    )
+    return run_1967(cs.programs, data=data, entry="TP")
+
+
+def test_computed_arguments() -> None:
+    result = _run_programs(
+        "    DATA A,M,V",
+        "    EXECUTE F(A+A+A,A+A,C)",
+        "    EXECUTE G1(A+A)",
+        "    D = DET(M+M)",
+        "    T = TRAN(M+M)",
+        "    W = SOLN(M+M,V+V)",
+        "    PRINT D",
+        data=vdata([1.0, 2.0, 3.0])
+        + mdata([[1.0, 2.0], [3.0, 4.0]])
+        + vdata([1.0, 1.0]),
+    )
+    ok(result)
+    assert value(result, "C") == vector([1.0, 2.0, 3.0])
+    assert value(result, "H") == vector([4.0, 8.0, 12.0])
+    assert value(result, "K") == vector([2.0, 4.0, 6.0])
+    assert value(result, "T") == matrix([[2.0, 6.0], [4.0, 8.0]])
+    assert value(result, "W") == vector([-1.0, 1.0])
+    assert result.printer[-1] == "D     -8.000000000000e+00"
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_computed_arguments_do_not_leak() -> None:
+    # Review Focus 3: each ←Pn is freed when its call returns.
+    results = []
+    for passes in (1, 300):
+        result = _run_programs(
+            "    INTEGER N",
+            "    DATA A,M,V",
+            f"    FOR N = 1,1,{passes}",
+            "    EXECUTE F(A+A+A,A+A,C)",
+            "    EXECUTE G1(A+A)",
+            "    D = DET(M+M)",
+            "    REPEAT",
+            data=vdata([1.0, 2.0, 3.0])
+            + mdata([[1.0, 2.0], [3.0, 4.0]])
+            + vdata([1.0, 1.0]),
+        )
+        ok(result)
+        assert value(result, "C") == vector([1.0, 2.0, 3.0])
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+        results.append(result)
+    once, many = results
+    assert free_words(many) == free_words(once)

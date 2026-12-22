@@ -469,6 +469,136 @@ def test_matrix_result_of_a_user_program() -> None:
     assert lines[at + 1 :][:2] == ["SPF @*END+1", "END TRA @*137"]
 
 
+# --------------------------------------- computed non-scalar arguments
+
+
+def _program_run(*lines: str, data: str = "3, 1.0, 2.0, 3.0\n") -> RunResult:
+    """Run P of a set with F(G,H,K), G1(Q) and the program LINES."""
+    cs = compile64(
+        wrap(
+            "F(G,H,K).=SEQ",
+            "    K = G - H",
+            "END",
+            "G1(Q).=SEQ",
+            "    H = Q + Q",
+            "    K = Q",
+            "END",
+            "P(D).=SEQ",
+            *lines,
+            "END",
+            define=("VECTORS A,C,G,H,K,Q", "FUNCTION F,G1"),
+        )
+    )
+    return run_1964(cs.programs, data=data, entry="P")
+
+
+def test_computed_argument_of_a_program() -> None:
+    # 1964 p.80-81: an expression among a group of arguments is stored
+    # at ←Pn and *←Pn goes on the B6-list.  Both survive the second
+    # computed argument, and are freed after the call.
+    cs = compile64(
+        wrap(
+            "F(G,H).=SEQ",
+            "    H = G",
+            "END",
+            "P(D).=SEQ",
+            "    DATA A",
+            "    EXECUTE F(A+A,C)",
+            "    PRINT C",
+            "END",
+            define=("VECTORS A,B,C,G,H", "FUNCTION F"),
+        )
+    )
+    result = run_1964(cs.programs, data="3, 1.0, 2.0, 3.0\n", entry="P")
+    ok(result)
+    assert_printout(result.printer, ["DATA A", *vector("C", 2.0, 4.0, 6.0)])
+    p = next(p for p in cs.programs if p.name == "P")
+    lines = [line.split(";")[0].strip() for line in p.ap1.splitlines()]
+    at = lines.index("TSR @*221")
+    assert lines[at + 1 : at + 13] == [
+        "CLA @←P1,U->B1",
+        "Z LDR-> 240,R->B2",
+        "R STO @B1",
+        "B1 RPA,WTG B2",
+        "B1 BNA+2 @Z,B6+1",
+        "CLA+2 C,B6+1",
+        "TSR @*F",
+        "STO B6,B6+1",
+        "CLA @←P1,U->B1",
+        "Z TSR @*135,U->B2",
+        "CLA B6-1,B6-1",
+        "SB1 @2",
+    ]
+
+    result = _program_run(
+        "    DATA A",
+        "    EXECUTE F(A+A+A,A+A,C)",
+        "    PRINT C",
+    )
+    ok(result)
+    assert_printout(result.printer, ["DATA A", *vector("C", 1.0, 2.0, 3.0)])
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_computed_argument_of_a_single_parameter_program() -> None:
+    # G1 uses U* for Q + Q while Q is its parameter, so the argument is
+    # named ←P1 and passed in T7, not left in U* as INV's is.
+    result = _program_run(
+        "    DATA A",
+        "    EXECUTE G1(A+A)",
+        "    PRINT H,K",
+    )
+    ok(result)
+    assert_printout(
+        result.printer,
+        ["DATA A", *vector("H", 4.0, 8.0, 12.0), *vector("K", 2.0, 4.0, 6.0)],
+    )
+
+
+def test_computed_arguments_do_not_leak() -> None:
+    # Review Focus 3: each ←Pn is freed when its call returns.
+    results = []
+    for passes in (1, 300):
+        result = _program_run(
+            "    INTEGER N",  # I is 1964 vocabulary (p.7)
+            "    DATA A",
+            f"    FOR N = 1,1,{passes}",
+            "    EXECUTE F(A+A+A,A+A,C)",
+            "    EXECUTE G1(A+A)",
+            "    REPEAT",
+            "    PRINT C,K",
+        )
+        ok(result)
+        assert result.printer[-4:] == [
+            *vector("C", 1.0, 2.0, 3.0),
+            *vector("K", 2.0, 4.0, 6.0),
+        ]
+        results.append(result)
+    once, many = results
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_vspace_of_a_computed_vector() -> None:
+    # A library function of several arguments names a computed vector
+    # as a program's does; VSPACE respaces ←P1, which is then freed,
+    # and A is left as it was.
+    results = []
+    for line in ("    EXECUTE VSPACE(A+A,4)", "    C = A+A"):
+        result = _program_run("    DATA A", line, "    PRINT A")
+        ok(result)
+        assert_printout(
+            result.printer, ["DATA A", *vector("A", 1.0, 2.0, 3.0)]
+        )
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+        results.append(result)
+    respaced, stored = results
+    # C keeps its block, three words and a back-reference; the respaced
+    # ←P1 keeps nothing.
+    assert active_words(respaced.spirel) == active_words(stored.spirel) - 4
+
+
 # ------------------------------------------- PUNCH and READ (Task 5)
 
 

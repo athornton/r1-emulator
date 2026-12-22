@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import override
 
 from ..asm import ap2_name
-from .analyse import Symbol
+from .analyse import Symbol, rearrange_in
 from .codegen import Generator
 from .library import Shape, Type
 from .nodes import Abs, BinOp, Call, Expr, Name, Neg, Power, Sub
@@ -160,6 +160,72 @@ class NonScalarWalk(Generator):
                     self.shape_of(x) is Shape.VECTOR for x in (left, right)
                 )
                 self.pop_temporary(keep_u=dot)
+
+    @override
+    def hold(self, arg: Expr) -> str | None:
+        """Leave a computed vector or matrix argument at a new ←Pn: the
+        value is made in U*, and U*'s codeword moves to ←Pn by the store
+        template less its STEX (``CLA @←Pn,U->B1``, ``Z LDR-> U*,R->B2``,
+        ``R STO @B1``, ``B1 RPA,WTG B2``).  B1 is left holding ←Pn's
+        address, its ``*`` codeword address, which the caller pushes or
+        puts in T7.  ←Pn is null here, since `release` frees it after
+        every call, so the template's STEX is not needed.
+
+        1964 p.80-81 and 1967 p.91: "If one of a group of parameters is
+        given by a number or an expression, then the quantity must be
+        given a name ... The quantity is stored at ←Pn, and then ←Pn for
+        a scalar or *←Pn for a non-scalar is stored on the B6-list."  The
+        pages say this of a group; a single argument is named the same
+        way, our choice (see `single`).  A named non-scalar and an
+        ARRAY's element are passed as they are, so they are not held.
+        """
+        if isinstance(arg, Name | Sub) or self.shape_of(arg) is Shape.SCALAR:
+            return None
+        self.accumulate(rearrange_in(self.info, arg), self.type_of(arg))
+        self.p_count += 1
+        name = self.scratch(f"←P{self.p_count}")
+        self.emit("CLA", "@" + name, "U->B1")
+        self.move_accumulator_to_b1()
+        self.held.append(name)
+        return name
+
+    @override
+    def release(self) -> None:
+        """Free the non-scalars `hold` left at ←Pn for the call just made,
+        as ERASE frees (1967 p.91: "A non-scalar at ←Pn is freed upon
+        return from the program for which it was stored"; p.95): ``CLA
+        @←Pn,U->B1``, ``Z TSR @*135,U->B2`` for each.  STEX uses U and
+        T7, so a scalar result in U waits on the B6-list (``STO
+        B6,B6+1`` ... ``CLA B6-1,B6-1``).  1964 is silent on freeing; it
+        is done the same way there, our choice.
+        """
+        if not self.held:
+            return
+        self.emit("STO", "B6", "B6+1")
+        for name in self.held:
+            self.emit("CLA", "@" + name, "U->B1")
+            self.tsr(self.routine("stex"), "U->B2", setu="Z")
+        self.emit("CLA", "B6-1", "B6-1")
+
+    @override
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """Pass a computed vector or matrix as the one argument by its
+        ←Pn (`hold`): ``CLA @←Pn,U->T7``, freed after the call.
+
+        The manuals give a single non-scalar argument as ``*NSP->T7``
+        (1964 p.80; 1967 p.91) and name an expression only among a group
+        of arguments.  A program's single non-scalar parameter addresses
+        it through T7 for the whole run of the program, which may use
+        U* for its own work, so the value cannot be left in U*; it is
+        named as a group's would be (our choice).  1964's INV, TRAN and
+        the other library functions take it in U* instead (planner's
+        call 71; `codegen64.Generator1964.single`).
+        """
+        if (name := self.hold(arg)) is not None:
+            self.emit("CLA", "@" + name, "U->T7")
+            self.tsr(target)
+            return
+        super().single(arg, key, target)
 
     def push_accumulator(self) -> None:
         """Save U* in a non-scalar temporary on the B6-list (1964 p.82;
