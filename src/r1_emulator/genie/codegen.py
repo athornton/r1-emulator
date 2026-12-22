@@ -911,6 +911,19 @@ class Generator(Commands):
         """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
         word (planner's call 8): the name in bits 1-30, and an address
         field in bits 31-54.
+
+        RECONSTRUCTION io-parameter-word: how an I/O command's parameter
+        word addresses its item. Evidence: SUBR's listing (1964 p.65,
+        words 202-206) shows five parameter words after the call of the
+        I/O program, each a name in printer hexads followed by an
+        address field; LIB67 p.164 says each holds "name in BCD and
+        addressing information"; no page says how the I/O program reads
+        the field. Ours: the name in bits 1-30, blank 25 filling it;
+        bits 31-54 read as an order's address field: ``*PF+(k-1)`` for
+        a scalar parameter, ``PF+(k-1)`` for a non-scalar one, the
+        CC-relative label of an internal scalar, and for an external the
+        address of its reference word, which the I/O program knows by
+        the name in its bits 1-30.
         """
         sym = self.symbol(name)
         scalar = sym.shape is Shape.SCALAR

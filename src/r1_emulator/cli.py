@@ -20,6 +20,7 @@ from .devices import MagTape, self_loading_tape
 from .era import Era
 from .genie import Dialect, GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
+from .genie.reconstruction import note
 from .genie.run import default_entry, entry_name
 from .genie.run import run as run_genie
 from .panel.runner import QueueFull, Runner
@@ -277,7 +278,9 @@ def _genie_run(
 
     Each error is labelled by what failed: ``--entry NAME`` for a name
     that is no program's, the data path for the data.  A run that ends
-    normally but leaves some of the data unread fails too.
+    normally but leaves some of the data unread fails too.  A run that
+    used reconstructed parts ends with `genie.reconstruction.note`'s line
+    on standard error, after everything else (planner's call 114).
     """
     try:
         name = (
@@ -299,19 +302,22 @@ def _genie_run(
         return 1
     for line in result.printer:
         print(line)
+    status = 0
     if result.halt is not Halt.HTR or result.detail:
         print(
             f"halted: {result.halt.value} {result.detail}".rstrip(),
             file=sys.stderr,
         )
-        return 1
-    if result.unread_data:
+        status = 1
+    elif result.unread_data:
         print(
             f"{data}: the run ended before reading all of the data",
             file=sys.stderr,
         )
-        return 1
-    return 0
+        status = 1
+    if result.reconstructions:  # planner's call 114
+        print(note(result.reconstructions), file=sys.stderr)
+    return status
 
 
 def parse_listen(spec: str) -> tuple[str, int]:

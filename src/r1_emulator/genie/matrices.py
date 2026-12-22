@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING
 from ..cpu import Halt, Machine
 from ..word import SHORT_MASK, float_word, int_to_word, mant_to_int
 from .library import ARRAY_MARK, Shape
+from .reconstruction import used, used_by
 from .runtime import (
     STAR,
     accumulator_or,
@@ -149,7 +150,16 @@ def error_line(m: Machine, name: str, what: str) -> None:
     """Print the library's error line ``ERROR IN NAME WHAT`` and go on
     (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
     ``DIMENSIONS``, ``SINGULAR`` or ``ARGUMENT x``.
+
+    RECONSTRUCTION library-error-line: what the 1967 library prints for
+    an error. Evidence: LIB67 p.4-5 and the routines' pages (p.88 FIX,
+    p.96 INV, p.103 MADD and others) say that a routine "prints error
+    message" and give the result; the message's text, ←ERPR's, is lost
+    (planner's call 32). Ours: the printer line ``ERROR IN NAME WHAT``,
+    WHAT being ``ARGUMENT x`` with x as PRINT prints it, ``OPERAND``,
+    ``DIMENSIONS`` or ``SINGULAR``, and the run goes on.
     """
+    used_by(m, "library-error-line")
     m.printer.lines.append(f"ERROR IN {name} {what}")
 
 
@@ -522,16 +532,30 @@ _SINGULAR = 2.0**-44  # a pivot this small, relative to the matrix, is 0
 
 
 def _eliminate(
+    s: GenieSpirel,
     a: list[list[float]],
 ) -> tuple[list[list[float]], float] | None:
     """Gauss-Jordan elimination with partial pivoting of the n x m
-    matrix A, m >= n (LIB67 p.96).
+    matrix A, m >= n (LIB67 p.96), for the run on S.
 
     Return the n x m matrix whose left square is the inverse of A's
     left square and whose column n+p is the solution of the p-th system
     ``A_i,1 X_1 + ... + A_i,n X_n = A_i,n+p``, with the determinant of
     A's left square; None if that square is singular.
+
+    RECONSTRUCTION singular-stops: when INV, DET, SOLN and MPOWE find a
+    matrix singular, and what they then give. Evidence: LIB67 p.96
+    (INV), p.80 (DET), p.148 (SOLN) and p.121 (MPOWE) each say what a
+    singular matrix gives (planner's call 60), but none gives a test
+    for one, or the method. Ours: Gauss-Jordan elimination with partial
+    pivoting in Python floats, rounded to R1 words at the end; a pivot
+    no larger than 2^-44 of the matrix's largest element, times its
+    order, makes the matrix singular; INV and MPOWE to a negative power
+    then print the error line with ``SINGULAR`` and leave U* null, INV
+    with 0.0 in T7; SOLN prints it and does nothing; DET gives 0 with
+    no error line.
     """
+    used(s, "singular-stops")
     n = len(a)
     work = [
         [float(x) for x in row[:n]]
@@ -615,7 +639,7 @@ def inv(s: GenieSpirel, m: Machine) -> None:
         error_line(m, "INV", "DIMENSIONS")
         return_via_pf(m)
         return
-    solved = _eliminate([[float(x) for x in row] for row in a])
+    solved = _eliminate(s, [[float(x) for x in row] for row in a])
     if solved is None:
 
         def zero(m: Machine) -> None:
@@ -654,7 +678,7 @@ def det(s: GenieSpirel, m: Machine) -> None:
     if len(a) != len(a[0]):
         error_line(m, "DET", "DIMENSIONS")
     elif (
-        solved := _eliminate([[float(x) for x in r] for r in a])
+        solved := _eliminate(s, [[float(x) for x in r] for r in a])
     ) is not None:
         determinant = solved[1]
     words = _float_words(m, "DET", [[determinant]])
@@ -697,7 +721,11 @@ def soln(s: GenieSpirel, m: Machine) -> None:
         return_via_pf(m)
         return
     solved = _eliminate(
-        [[float(x) for x in row] + [float(b[0][i])] for i, row in enumerate(a)]
+        s,
+        [
+            [float(x) for x in row] + [float(b[0][i])]
+            for i, row in enumerate(a)
+        ],
     )
     if solved is None:
         error_line(m, "SOLN", "SINGULAR")
@@ -750,7 +778,7 @@ def mpowe(s: GenieSpirel, m: Machine) -> None:
             return
     square = [[float(x) for x in row[:order]] for row in a[:order]]
     if power < 0:
-        solved = _eliminate(square)
+        solved = _eliminate(s, square)
         if solved is None:
             _no_result(s, m, "MPOWE")
             return

@@ -52,6 +52,7 @@ from ..word import (
     oc_add,
 )
 from .library import Shape
+from .reconstruction import used, used_by
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -116,6 +117,16 @@ class StandIn:
     name: str  # e.g. "SIN"
     routine: Callable[[GenieSpirel, Machine], None]
     source: str  # e.g. "1964 p.14, p.54"
+    reconstruction: str | None = None
+    """The id of the reconstruction the routine is as a whole, if it is
+    one (planner's call 114); running it records the id.
+    """
+
+    def run(self, s: GenieSpirel, m: Machine) -> None:
+        """Run the routine on S, recording its reconstruction if any."""
+        if self.reconstruction is not None:
+            used(s, self.reconstruction)
+        self.routine(s, m)
 
 
 @dataclass(frozen=True)
@@ -132,7 +143,19 @@ class Operand:
 
 
 def fail(m: Machine, message: str) -> None:
-    """Stop the run with ``"GENIE: <message>"`` (planner's call 13)."""
+    """Stop the run with ``"GENIE: <message>"`` (planner's call 13).
+
+    RECONSTRUCTION error-halts: what a runtime routine does with an
+    error that no page covers. Evidence: the 1964 notes name the Genie
+    SPIREL routines and what they compute (1964 p.14, p.54-55) but not
+    what they did on an error; LIB67 p.4-5 and the routines' pages give
+    the 1967 library's listed errors, which print a line and go on
+    (reconstruction library-error-line), and say nothing of others,
+    such as a result too large for a word. Ours: the run stops,
+    `Halt.HANG` with the detail ``GENIE: <message>``, the message our
+    own unless it cites a page; the printed lines are kept.
+    """
+    used_by(m, "error-halts")
     m.halt = Halt.HANG
     m.halt_detail = f"GENIE: {message}"
 
@@ -213,6 +236,19 @@ def format_lines(
     vector, a row per matrix row.  None is a null codeword, which prints
     the name line only.  NAME is as the parameter word holds it, in its
     AP1 spelling: ``h`` prints as ``.H`` (call 8).
+
+    RECONSTRUCTION print-layout-1964: the lines PRINT makes in 1964
+    GENIE. Evidence: 1964 p.32 has PRINT put named scalars and
+    non-scalars on the line printer, labelled by their names, but gives
+    no layout; SP64 p.21 gives SPIREL's decimal print forms, and BMO
+    XI-5 makes a word with exponent field +0 an integer; the parameter
+    word has no room for a type (planner's call 8). Ours: the name in
+    six columns, then ``+4.690000000000e+01`` for a float and ``+d...``
+    for an integer (``-0`` for minus zero); a vector or matrix is a line
+    with its name, then lines of up to five numbers, each right-aligned
+    in 19 columns, led by the octal index of the first (``i,j`` for a
+    matrix); a null codeword prints the name line only; Booleans print
+    as integers (TRUE ``-0``, FALSE ``-1``); names in their AP1 spelling.
     """
     if shape is Shape.SCALAR:
         if rows is None:
@@ -239,6 +275,7 @@ def print_lines(s: GenieSpirel, operand: Operand) -> list[str]:
     A vector or matrix is read through its codeword; its ``*`` bit tells
     a matrix (1964 p.82).  A null codeword prints the name only.
     """
+    used(s, "print-layout-1964")
     mem = s.machine.mem
     if operand.kind == "scalar":
         return format_lines(

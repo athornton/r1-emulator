@@ -123,6 +123,14 @@ class Text1967(Generator):
         other argument (planner's call 35; 1967 p.42).  The FORMAT's words
         are kept after the storage, under ``←TLn``, so no branch is
         needed around them; analysis has refused dummies in the text.
+
+        RECONSTRUCTION title-as-scribe: what TITLE compiles to. Evidence:
+        1967 p.42: TITLE prints "a string of literal symbols for labeling
+        pages like SCRIBE only with greater ease", with two examples of
+        what it prints; no listing shows its code. Ours: a FORMAT of the
+        text (reconstruction format-storage) kept after the storage, and
+        a SCRIBE call with it as the only argument; a dummy character
+        (``a``-``f``) in the text is an error, since the text is literal.
         """
         self.title_count += 1  # numbered by TITLE, not by text length
         label = f"←TL{self.title_count:02d}"
@@ -136,6 +144,14 @@ class Text1967(Generator):
     def page(self, st: Page) -> None:
         """``PAGE k``: the printer order for k, in order; no k is 7
         (planner's call 36; 1967 p.42).
+
+        RECONSTRUCTION page-orders: what PAGE compiles to. Evidence: 1967
+        p.42 gives what PAGE 1-7 and a blank list do to the page (one
+        space, 1/22, 1/11, 1/6, 1/3 and 1/2 of a page, a page restore);
+        AL p.14-15 give the printer's spacing orders; no listing shows
+        PAGE's code. Ours: ``SPA`` for 1, ``SP2``-``SP6`` for 2-6, and
+        ``PAG`` for 7 or no list; several numbers give several orders,
+        in order.
         """
         for k in st.numbers or (7,):
             self.emit(_PRINTER_SPACING[k])

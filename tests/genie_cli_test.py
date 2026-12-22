@@ -15,6 +15,7 @@ from r1_emulator.era import Era
 from r1_emulator.genie.compiler import split_ap1
 from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
+from r1_emulator.genie.reconstruction import note
 from r1_emulator.genie.run import run
 
 from .genie_programs_test import subr_printout
@@ -120,7 +121,9 @@ def test_genie_1967_runs(
         argv = ["genie", str(driver), *era, "--run", "--data", str(data)]
         assert main(argv) == 0
         out = capsys.readouterr()
-        assert out.err == ""
+        # The run's note on reconstructions is all (planner's call 114).
+        used = ["fix-1967-range", "print-layout-1967", "run-tape-reader"]
+        assert out.err.splitlines() == [note(used)]
         assert_printout(out.out.splitlines(), SCALARS_LINES)
 
 
@@ -248,7 +251,9 @@ def test_genie_entry_in_source_spelling(
     argv = ["genie", str(src), "--era", "1963", "--run"]
     for spelling in ("Px", "P.X"):
         assert main([*argv, "--entry", spelling]) == 0
-        assert capsys.readouterr().err == ""
+        # PRINT's 1964 layout is a reconstruction (call 113), so the run
+        # ends with its note (call 114); the user ruled this edit.
+        assert capsys.readouterr().err == note(["print-layout-1964"]) + "\n"
 
 
 def test_genie_default_entry_takes_one_parameter(
@@ -305,8 +310,9 @@ def test_genie_1967_pfit(
         == 0
     )
     out = capsys.readouterr()
-    assert out.err == ""
-    assert out.out.splitlines() == run_pfit("1967-pfit.data").printer
+    pfit_run = run_pfit("1967-pfit.data")
+    assert out.err.splitlines() == [note(pfit_run.reconstructions)]
+    assert out.out.splitlines() == pfit_run.printer
     header = pfit.with_suffix(".oct").read_text().splitlines()[0]
     assert header.split()[-1] == "prefix=10"
 
@@ -358,9 +364,19 @@ def test_genie_run_keeps_output_on_abnormal_halt(
         "                       0.21000          0.10000          0.00000",
         "",
     ]
-    assert out.err.splitlines()[-1] == (
-        "halted: hang up (unassigned order) GENIE: DATA: the data tape ended"
-    )
+    assert out.err.splitlines()[-2:] == [
+        "halted: hang up (unassigned order) GENIE: DATA: the data tape ended",
+        note(
+            [
+                "error-halts",
+                "fix-1967-range",
+                "format-rules",
+                "format-storage",
+                "run-tape-reader",
+                "save-frame-1968",
+            ]
+        ),
+    ]
 
 
 def test_genie_1964_file_without_era(
@@ -377,7 +393,17 @@ def test_genie_1964_file_without_era(
     assert main(argv) == 0
     out = capsys.readouterr()
     comment = "equating unlike types: VPRIME is floating point, right side"
-    assert out.err.splitlines() == [f"{subr}: line 29: {comment} is integer"]
+    assert out.err.splitlines() == [
+        f"{subr}: line 29: {comment} is integer",
+        note(
+            [
+                "fix-1967-range",
+                "print-layout-1967",
+                "run-tape-reader",
+                "save-frame-1968",
+            ]
+        ),
+    ]
     assert out.out.splitlines() == [
         # SUBR's values in the 1967 layout (1967 p.38)
         "DATA SC",

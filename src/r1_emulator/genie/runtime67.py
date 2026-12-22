@@ -63,6 +63,7 @@ from .matrices import (
     tran,
     vspace,
 )
+from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
     NAME_BITS,
@@ -117,7 +118,22 @@ _DEFERRED = {  # planner's call 65
     _ACCEPT: ("ACCEPT", "the console typewriter model"),
     _DISPLAY: ("DISPLAY", "the storage scope model"),
 }
+# RECONSTRUCTION inou-matrix-op: how ←INOU is told that DATA, INPUT or
+# OUTPUT names a matrix. Evidence: LIB67 p.164 gives the operations in
+# (B1) as 0-7 and 10 octal, DPUNCH to ACCEPT, and says only that each
+# parameter word holds "name in BCD and addressing information"; the
+# parameter word (planner's call 8) has no room for a shape, a null
+# codeword does not tell a matrix, and DATA of a matrix reads two
+# dimensions (1967 p.39) where a vector's reads one. Ours: a declared
+# matrix's DATA, INPUT and OUTPUT are calls of their own, with (B1) = 14,
+# 15 and 16 octal (planner's call 30).
 _DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
+_RECONSTRUCTED = {  # what an operation's run uses (planner's call 114)
+    _PRINT: "print-layout-1967",
+    _DATA_MATRICES: "inou-matrix-op",
+    _INPUT_MATRICES: "inou-matrix-op",
+    _OUTPUT_MATRICES: "inou-matrix-op",
+}
 _USERS = {  # INPUT and OUTPUT: op -> T7's shape (LIB67 p.95; call 48)
     _INPUT: 2,
     _OUTPUT: 2,
@@ -148,6 +164,16 @@ class NamedStandIn:
     routine: Callable[[Spirel1968, Machine], None]
     source: str  # e.g. "LIB67 p.149"
     registers: str  # one line for docs/genie/stand-ins.md
+    reconstruction: str | None = None
+    """The id of the reconstruction the routine is as a whole, if it is
+    one (planner's call 114); running it records the id.
+    """
+
+    def run(self, s: Spirel1968, m: Machine) -> None:
+        """Run the routine on S, recording its reconstruction if any."""
+        if self.reconstruction is not None:
+            used(s, self.reconstruction)
+        self.routine(s, m)
 
 
 # ------------------------------------------------ elementary functions
@@ -295,7 +321,18 @@ def _fix(s: Spirel1968, m: Machine) -> None:
     """FIX: the integer closest to T7, halves rounded up in absolute value
     (LIB67 p.88; planner's call 62); |x| >= 16383.5 gives 0 and the
     error line.
+
+    RECONSTRUCTION fix-1967-range: how 1967's FIX rounds, and what its
+    range error gives. Evidence: LIB67 p.88: "result is integer closest
+    to A, rounded up in absolute value"; "If |A| >= 16383.5, FIX gives
+    result = 0 and prints error message"; A is a floating point scalar.
+    Ours: "rounded up in absolute value" is read as the rule for halves,
+    which go away from zero, as 1964's FIX does here; an argument of
+    16383.5 or more in size gives the integer 0 and the error line of
+    reconstruction library-error-line; an integer argument is taken at
+    its value.
     """
+    used(s, "fix-1967-range")
     argument = m.a[7]
     x = float(number(argument))
     if abs(x) >= _FIX_LIMIT:
@@ -405,6 +442,21 @@ def format_print_1967(
     ``f"{name:<6}{format_number(w):<19}"``, the fields joined by two
     spaces and the line right-stripped.  A vector or matrix breaks the
     run of scalars and prints as in 1964 GENIE (planner's call 9).
+
+    RECONSTRUCTION print-layout-1967: the lines PRINT makes in 1967
+    GENIE. Evidence: 1967 p.39: PRINT labels each item by its name;
+    "Scalars are printed four per line. Vectors are printed five
+    elements per line, the leading element index in octal at the left
+    of each line. Matrices are printed by row, five elements per line,
+    the leading column index in octal at the left of each line"; no
+    printout survives. Ours: each scalar is a field of its name in six
+    columns and its number in 19, as the 1964 layout prints them
+    (reconstruction print-layout-1964), four fields to a line joined by
+    two spaces, the line right-stripped; a vector or matrix ends the
+    line of scalars and prints as in 1964, a matrix's lines led by
+    ``i,j`` in octal, read as holding p.39's leading column index; names
+    in their AP1 spelling.  ←INOU records the id when it runs a PRINT,
+    so that this stays a pure function.
     """
     lines: list[str] = []
     fields: list[str] = []
@@ -463,6 +515,8 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     of a null vector or matrix stops the run (the manual is silent).
     """
     op = m.b[1]
+    if op in _RECONSTRUCTED:
+        used(s, _RECONSTRUCTED[op])
     if op in _DEFERRED:
         # Deferred until the emulator models the device (planner's calls
         # 52, 64 and 65).
@@ -573,7 +627,7 @@ def _array(
     else:
         lengths = [n for n in dims if n is not None]
         return _dpunch(
-            m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
+            s, m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
         )
     return None
 
@@ -621,7 +675,7 @@ def _scalar(
     PRINT is done by the caller, for the whole list (call 31).
     """
     if op == _DPUNCH:
-        return _dpunch(m, [m.mem[operand.address]])
+        return _dpunch(s, m, [m.mem[operand.address]])
     if op == _READ:
         return read_scalar(m, operand, name_bits)
     elif op == _PUNCH:
@@ -638,14 +692,27 @@ def _scalar(
     return None
 
 
-def _dpunch(m: Machine, words: Sequence[int]) -> str | None:
+def _dpunch(s: Spirel1968, m: Machine, words: Sequence[int]) -> str | None:
     """Punch numbers as DATA reads them, each then a CR (planner's call
     51): an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*``
     for ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
 
     An integer DATA cannot read, 2^14 or more in size (1967 p.38), stops
     the run before anything is punched: return the error.
+
+    RECONSTRUCTION dpunch-format: the characters DPUNCH punches.
+    Evidence: 1967 p.41: DPUNCH "provides standard decimally formatted
+    punched tape to be later read by a DATA command only"; p.39 gives
+    the numbers a vector or matrix is punched as, and p.38 the forms
+    DATA reads (a number ends at a CR, tab or comma, ``*`` starts an
+    exponent, integers of 2^14 or more are "meaningless"); no page gives
+    the digits. Ours: each number then a CR; an integer as
+    ``f"{n:+d}"``, a float as ``f"{x:+.13e}"`` with ``*`` for ``e``; a
+    vector its length then its elements, a matrix its rows and columns
+    then the rows; an integer of 2^14 or more in size stops the run
+    before anything is punched.
     """
+    used(s, "dpunch-format")
     texts = []
     for word in words:
         if word >> 48 == 0:
@@ -675,7 +742,22 @@ def _call_user_program(
     scalar, 2 for a vector, 4 for a matrix) and the address, a
     non-scalar's codeword address, in bits 40-54.  A null vector or
     matrix is passed as it is: an INPUT program may make it.
+
+    RECONSTRUCTION input-output-word: how ←INOU runs the user's INPUT
+    and OUTPUT programs. Evidence: LIB67 p.95 (the manual's p.54.1): the
+    user's program INPUT "is entered once for each named variable in
+    the list", with T7 holding the name in BCD in bits 1-30, octal 0, 2
+    or 4 for a scalar, vector or matrix in bits 34-36, and the address
+    or codeword address in bits 40-54 (its "39-41 not used" overlaps
+    them); LIB67 p.164 names INPUT and OUTPUT as ←INOU's support; no
+    page says how ←INOU finds the program or what happens when there is
+    none. Ours: ←INOU enters the program named INPUT or OUTPUT through
+    its Value Table entry, once per item, with T7 as p.95 gives it and
+    PF set to a resume word of ours; a missing program stops the run
+    with ``GENIE: INPUT: no program named INPUT``; a null vector or
+    matrix is passed as it is.
     """
+    used(s, "input-output-word")
     verb = _VERBS[op]
     vt = s.lookup(verb)
     if vt is None or m.mem[vt] == 0:
@@ -869,7 +951,7 @@ def install67(s: Spirel1968) -> None:
     return to, which must be done before STEX is activated.
     """
     for name, stand_in in STAND_INS_67.items():
-        s.native(s.define(name), functools.partial(stand_in.routine, s))
+        s.native(s.define(name), functools.partial(stand_in.run, s))
         s.stand_ins_named[name] = f"{stand_in.registers} ({stand_in.source})"
     for name in _LIBRARY_CONSTANTS:
         s.define(name)

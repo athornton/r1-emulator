@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib.resources
 import math
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -81,6 +82,7 @@ __all__ = [
     "Spirel",
     "Spirel1968",
     "codeword",
+    "genie_spirel",
     "name_word",
     "program_codeword",
     "run_tape",
@@ -583,6 +585,9 @@ class GenieSpirel(Spirel):
         self._pending: list[_Return] = []
         self.stand_ins_named: dict[str, str] = {}
         """Python stand-ins of the layout, by program, with a description."""
+        self.reconstructions_used: set[str] = set()
+        """The reconstructions the run has used (planner's call 114)."""
+        _BY_MACHINE[id(self.machine)] = self
         m = self.machine
         for table in (SYMBOL_TABLE, VALUE_TABLE):
             m.mem[table] = self._table_codeword(st_size, self.take(st_size))
@@ -865,6 +870,10 @@ class GenieSpirel(Spirel):
     # ------------------------------------------------- the reader
 
     def _fail(self, message: str) -> None:
+        """Stop the run with ``"GENIE: <message>"``, as `runtime.fail`
+        does (reconstruction error-halts).
+        """
+        self.reconstructions_used.add("error-halts")
         self.machine.halt = Halt.HANG
         self.machine.halt_detail = f"GENIE: {message}"
 
@@ -937,6 +946,22 @@ class GenieSpirel(Spirel):
         m.a[7] = 0
         m.b[7] = self.reader
         m.b[0] = self.word_one(vt)
+
+
+_BY_MACHINE: weakref.WeakValueDictionary[int, GenieSpirel] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def genie_spirel(m: Machine) -> GenieSpirel | None:
+    """Return the GENIE layout set up on M, or None if there is none.
+
+    For run-time code that is handed only the machine and must record a
+    reconstruction it used (planner's call 114).  A layout keeps its
+    machine alive, so the machine's id is not reused while it is listed.
+    """
+    s = _BY_MACHINE.get(id(m))
+    return s if s is not None and s.machine is m else None
 
 
 class GenieSpirel1964(GenieSpirel):
@@ -1142,6 +1167,25 @@ class Spirel1968(GenieSpirel):
         self.link(start, k)
         return start + k
 
+    # ------------------------------------------------------- the reader
+
+    @override
+    def _read_run_tape(self, m: Machine) -> None:
+        """Read the run tape at 21, stopping at 22 (planner's calls 25 and
+        58).
+
+        RECONSTRUCTION run-tape-reader: where the 1968 run-tape reader
+        and its stop are, and how the entry program is entered. Evidence:
+        SP68 p.13 marks 21 and 22 "not used" and p.14 makes 20 the CHECK
+        codeword and 11-20 traps; SP68 p.24 describes the run tape but
+        not the registers the entry program gets; the 1964 reader is at
+        20 (1964 p.57). Ours: the reader is a native at 21 and its HTR at
+        22; the entry program gets T7 = 0 and PF = 21, and returns to the
+        reader through PF, as in 1964.
+        """
+        self.reconstructions_used.add("run-tape-reader")
+        super()._read_run_tape(m)
+
     # --------------------------------------------------- SAVE, UNSAVE
 
     def _save(self, m: Machine) -> None:
@@ -1152,7 +1196,21 @@ class Spirel1968(GenieSpirel):
         B6 moves on by 12 octal; return through P2.  SP68 does not say
         what SAVE did when the B6-list was full: here the run stops
         (planner's call 27).
+
+        RECONSTRUCTION save-frame-1968: where SAVE puts what it saves,
+        and SAVE and UNSAVE at the ends of the B6-list. Evidence: SP68
+        p.89 gives SAVE 12 (octal) words of the B6-list, the registers
+        stored "in the order shown from right to left (i.e., PF saved
+        first)", then (R); p.90 has UNSAVE restore them, decrement B6 by
+        12 (octal) and clear the T-flags. Neither page says where each
+        register goes when not all are selected, nor what happens when
+        the B6-list (*112) is full or empty. Ours: PF, B5, B4, B3, B2,
+        B1, T6, T5, T4 at B6+0 ... B6+8 when selected (an unselected
+        slot is skipped, not written) and (R) at B6+9; a frame that
+        would pass the block's end stops the run, one that ends exactly
+        there is saved, and UNSAVE with no frame below B6 stops the run.
         """
+        self.reconstructions_used.add("save-frame-1968")
         base = m.b[6]
         first, length = self.block(LISTB6)
         if base + SAVE_FRAME_1968 > first + length:
@@ -1172,8 +1230,9 @@ class Spirel1968(GenieSpirel):
         B6 goes back by 12 octal, the T-flags are cleared, and the return
         is through P2.  SP68 does not say what UNSAVE did with no frame on
         the B6-list: here the run stops, as SAVE's does when it is full
-        (planner's call 27).
+        (planner's call 27; reconstruction save-frame-1968).
         """
+        self.reconstructions_used.add("save-frame-1968")
         first, _ = self.block(LISTB6)
         if m.b[6] < first + SAVE_FRAME_1968:
             self._fail("UNSAVE: the B6-list (*112) is empty")

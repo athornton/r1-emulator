@@ -66,6 +66,8 @@ class RunResult[S: GenieSpirel = GenieSpirel1964]:
 
     Feeds, case shifts and blank space do not count.
     """
+    reconstructions: frozenset[str] = frozenset()
+    """The reconstructions the run used (planner's call 114)."""
 
 
 _BLANK = frozenset(
@@ -264,4 +266,5 @@ def _run[S: GenieSpirel](
         list(m.punch.frames),
         s,
         unread,
+        frozenset(s.reconstructions_used),
     )

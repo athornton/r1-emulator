@@ -187,11 +187,12 @@ M        H             X0               Y0               Z0
 
 ```
 
-and on standard error, the compiler's comment on ADAMS's listing line 105, line 68 of the file (planner's call 23), and the stop:
+and on standard error, the compiler's comment on ADAMS's listing line 105, line 68 of the file (planner's call 23), the stop, and the [reconstructions](reconstructions.md) the run used:
 
 ```text
 programs/genie/1967-example3.genie: line 68: comparing unlike shapes: J is a scalar, C is a vector; the relation is FALSE
 halted: hang up (unassigned order) GENIE: DATA: the data tape ended
+r1 genie: this run used reconstructed parts: error-halts, fix-1967-range, format-rules, format-storage, run-tape-reader, save-frame-1968 (see docs/genie/reconstructions.md)
 ```
 
 The exit status is 1, and the lines printed before the stop are kept (planner's call 50).
@@ -240,6 +241,8 @@ A construct not implemented yet is such an error: `x.genie: line 3: not implemen
 `--run` with no programs to run (a file of definition sets with no programs) says `no programs to run`.
 A run that does not end normally prints `halted: REASON DETAIL` on standard error and exits with status 1; the printer lines before it are printed.
 An error found by a runtime routine that stops the run has a detail that starts `GENIE:`, such as `GENIE: DATA: the data tape ended`.
+A run that used reconstructed parts, behaviour built where no source says what the original did, ends with a line on standard error naming them, after everything else: `r1 genie: this run used reconstructed parts: print-layout-1964 (see docs/genie/reconstructions.md)`.
+See [Reconstructions](reconstructions.md).
 In 1964 GENIE, so does a load that would make more than 64 external names, the size of the Symbol Table (1964 p.38): `GENIE: loading P64: more than 64 external names (1964 p.38)`, before any program runs.
 
 ### The `.ap1` and `.oct` files
@@ -310,6 +313,7 @@ The data running out stops the run with `GENIE: DATA: the data tape ended`, in b
 :hidden:
 
 stand-ins
+reconstructions
 choices
 notes
 differences

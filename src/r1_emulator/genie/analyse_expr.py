@@ -151,6 +151,18 @@ class ExpressionAnalyser:
         A scalar related to a non-scalar gets a comment, and ``=`` is
         FALSE and ``/=`` TRUE, since values of different shapes are never
         equal; ordering them is an error (planner's call 23).
+
+        RECONSTRUCTION unlike-shape-relation: what a relation between a
+        scalar and a non-scalar compiles to. Evidence: ADAMS line 105,
+        ``CC=#NSHIFT if J=C`` (1967 p.69), relates the scalar J to the
+        vector C, and the listing goes on to END (p.72-74), so the 1966
+        compiler accepted it; mismatches are commented and compiled
+        (1967 p.29, p.96); relations compare scalars (p.26). Ours: the
+        comment ``comparing unlike shapes: ...; the relation is FALSE``
+        (or TRUE); ``=`` compiles as FALSE and ``/=`` as TRUE, values of
+        different shapes never being equal, as ``CLA @Z`` and a test
+        that always fails or always succeeds; ``<``, ``!<``, ``<=`` and
+        ``!<=`` between shapes are errors.
         """
         lt, ls = self.expr(e.left, line)
         rt, rs = self.expr(e.right, line)

@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Literal
 
 from ..devices import PRINTER_CHARS
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
+from .reconstruction import used
 from .runtime import STAR, return_via_pf, rows
 
 if TYPE_CHECKING:
@@ -169,6 +170,18 @@ def format_words(text: str) -> list[int]:
     The header's OPN field is ``0o100 x`` the number of dummies that take
     an argument, and its address the number of text words.
 
+    RECONSTRUCTION format-storage: how a FORMAT is stored. Evidence:
+    EXAMPLE3's back-translation (1967 p.70) shows its formats HEADER, IN
+    and OUT in place as the words ``00 00000 00 0000 00007``, ``00 00500
+    00 0000 00010`` and ``00 00300 00 0000 00010`` followed by text, and
+    INVERT's MESS stands in place too (1967 p.80); LIB67 p.139 uses the
+    lower-case letters as dummy characters; no page explains the header
+    word. Ours: the header's OPN field is 0o100 times the number of
+    dummies that take an argument and its address the number of text
+    words; the text follows in printer hexads, nine to a word, the last
+    word blank-filled; ``a``-``f`` are printer codes 12-17. SCRIBE reads
+    a format's text by the header's address field.
+
     Raises
     ------
     ValueError
@@ -190,8 +203,12 @@ def _hexads(words: Sequence[int]) -> str:
     )
 
 
-def format_text(m: Machine, at: int) -> str:
-    """Return the text of the FORMAT stored at AT (planner's call 33)."""
+def format_text(s: GenieSpirel, at: int) -> str:
+    """Return the text of the FORMAT stored at AT in the run on S
+    (planner's call 33; reconstruction format-storage).
+    """
+    used(s, "format-storage")
+    m = s.machine
     n = m.mem[at] & SHORT_MASK
     return _hexads([m.mem[at + 1 + k] for k in range(n)]).rstrip()
 
@@ -340,6 +357,21 @@ def scribe_lines(text: str, values: Sequence[tuple[int, bool]]) -> list[str]:
     than dummies restart the format on a new line, and fewer stop at the
     first dummy left unfilled; ``fnf`` moves to position n and ``f0f``
     starts a new line (p.140, p.142).
+
+    RECONSTRUCTION format-rules: how SCRIBE reads a format and prints
+    values in it where LIB67's rules and examples stop. Evidence: LIB67
+    p.139-143 give the dummy characters, the conversions with examples,
+    the 108-position line and the restart of the format for more
+    values; 1967 p.41 and p.46 give FORMAT and SCRIBE; the design spec
+    records that the rules beyond the manual's examples are lost. Ours:
+    the choices listed in this module's docstring: which runs of
+    special characters are dummies (the comma is not special), the sign
+    of a dummy with no sign position, rounding half away from zero,
+    zero in ``e`` form, an overflowed exponent, an integer part of 0,
+    leading octal zeros, long hexad dummies, codes with no character,
+    the end of the line, where a format restarts and stops, and a
+    format with no argument dummy printing once.  The callers record
+    the id, so that this stays a pure function.
     """
     items = parse_format(text)
     takes = any(isinstance(d, Dummy) and d.words for d in items)
@@ -429,7 +461,8 @@ def _print(s: GenieSpirel, m: Machine, at: int, words: Sequence[int]) -> int:
     """Print WORDS' values in the FORMAT at AT; count the lines in LINCT;
     return how many were printed.
     """
-    text = format_text(m, at)
+    text = format_text(s, at)
+    used(s, "format-rules")
     lines = scribe_lines(text, _values(s, parse_format(text), words))
     m.printer.lines.extend(lines)
     _add(s, "LINCT", len(lines))
@@ -458,7 +491,8 @@ def _title(s: GenieSpirel, m: Machine, word: int) -> list[str]:
         by_row = rows(s, word & SHORT_MASK) or []
         text = _hexads([w for row in by_row for w in row]).rstrip()
         return [text[k : k + LINE].rstrip() for k in range(0, len(text), LINE)]
-    return scribe_lines(format_text(m, word & SHORT_MASK), [])
+    used(s, "format-rules")
+    return scribe_lines(format_text(s, word & SHORT_MASK), [])
 
 
 def prescribe(s: GenieSpirel, m: Machine) -> None:
@@ -470,6 +504,18 @@ def prescribe(s: GenieSpirel, m: Machine) -> None:
     right-aligned to position 108, the title lines and a blank line; then
     LINCT is 5 plus the title's lines.  Then SCRIBE(A1,...,AK,F), then N
     blank lines; LINCT counts them all.
+
+    RECONSTRUCTION prescribe-heading: the heading PRESCRIBE prints.
+    Evidence: LIB67 p.132: a heading, after PAGCT is incremented, is a
+    1/2 inch margin (3 blank lines), a line with "date and time" at the
+    left and "page no" at the right, the title, and a blank line, and
+    LINCT is then 5 plus the title's lines; p.133: "Setting LINCTR = 0
+    forces a new page on the next entry to PRESCRIBE". The words of the
+    page-number line are not shown. Ours: the line is ``PAGE n``
+    right-aligned to position 108, with no date and time, since the
+    emulator has no calendar clock (SP68's DATIME *131 is not
+    modelled); a heading is printed when LINCT is 0 or exceeds LIMIT;
+    the page break itself is not recorded.
     """
     words = _arguments(m)
     mem = m.mem
@@ -477,6 +523,7 @@ def prescribe(s: GenieSpirel, m: Machine) -> None:
     limit = mant_to_int(mem[words[-1] & SHORT_MASK])
     linct = mant_to_int(mem[_counter(s, "LINCT")])
     if linct == 0 or linct > limit:
+        used(s, "prescribe-heading")
         page = _add(s, "PAGCT", 1)
         title = _title(s, m, words[-2])
         m.printer.lines.extend(

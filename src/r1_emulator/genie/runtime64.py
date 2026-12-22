@@ -499,7 +499,7 @@ def install(s: GenieSpirel1964) -> None:
     done before STEX is activated.
     """
     for address, stand_in in STAND_INS.items():
-        s.native(address, functools.partial(stand_in.routine, s))
+        s.native(address, functools.partial(stand_in.run, s))
         s.stand_ins_named[f"*{address:o}"] = (
             f"{stand_in.name} ({stand_in.source})"
         )
