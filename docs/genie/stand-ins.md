@@ -114,6 +114,13 @@ Every routine called by TSR returns through PF.
 | CADD, CSUB, CMPY, CDIV | LIB67 p.30, p.74, p.55, p.44; calls 98 and 103 | the addresses of the operands' real parts in B1 and B2 → U (real part), R (imaginary part) and CMPLX; CDIV by zero stops the run (`genie.complexes`) |
 | CXEXP, CFEXP, CCEXP | LIB67 p.79, p.46, p.37; call 98 | the base's address in U's address part; R the integer power, the floating power, or the complex power's address → U, R and CMPLX; a zero base gives 0 and the error line (not CXEXP to a positive power) |
 | MOD | LIB67 p.117, p.17-19 | the addresses of A's real and imaginary parts on the B6-list, dropped → U, T7 (floating point) |
+| CMCPY | LIB67 p.53; 1967 p.95 | B1 the copy's real codeword address (null: CSTAR), B2 the original's; both halves copied |
+| CVSPA, CMSPA | LIB67 p.78, p.56, p.17 | A's reference word and ditto's, then N or R, C on the B6-list, dropped; both halves of A made anew of zeros |
+| CLENG, CROW, CCOL | LIB67 p.49, p.67, p.38, p.17 | A's reference word and ditto's on the B6-list, dropped → U, T7 (integer) |
+| CMADD, CMSUB, CMMPY | LIB67 p.51, p.57, p.54 | the real parts' codeword addresses in B1 and B2 (null: CSTAR) → CSTAR; CMMPY of two vectors → Σ A·conj(B) in U, R and CMPLX (`genie.complexes`) |
+| CSMMP, CSMDV | LIB67 p.71, p.70 | B1 the non-scalar's real codeword address (null: CSTAR), U the scalar's real part's address → CSTAR; CSMDV by zero is the error line |
+| MCMPL | LIB67 p.106 | B1 a real non-scalar's codeword address (null: U\*, then freed) → CSTAR, zero imaginary parts |
+| CMCON | LIB67 p.52 | B1 the real part's codeword address, B2 the imaginary part's (null: U\*, then freed) → CSTAR |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
@@ -121,7 +128,7 @@ Every routine called by TSR returns through PF.
 ## Not here yet
 
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
-  - complex vectors and matrices; complex parameters, results and calls; complex input and output; and the complex routines not in the table above;
+  - complex ARRAYs; complex parameters, results and calls, and a computed complex argument of a library routine; complex input and output; and the complex routines not in the table above;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

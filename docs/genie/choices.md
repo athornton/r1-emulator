@@ -234,6 +234,17 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     In LET, `[-]num +/ [-]num` and `-/` are constants, whose parts are integer or floating point numbers.
 106. **Complex results.**
     `COMPLEX FUNCTION F` and `COMPLEX MATRIX FUNCTION F` are declarations: 1967 p.14 allows one word of each group, as "BOOLEAN MATRIX FUNCTION F is a legal statement", so INVERT's caller declares it so.
+109. **The complex store template is inline,** 1967 p.95 as printed (Task 14): `CLA A,U->B2`, `Z TSR *CMCPY,U->B1` unless the value is already in CSTAR; `CLA,DBL B,R->B1`, `Z TSR *+135,U->B2`, `NOP Z,B1-1`, `Z TSR *+135,U->B2` to free both halves of B, with no `SPF *END+1` after the two STEX calls, as printed; then `CLA CSTAR,U->PF`, `CLA,DBL PF,U->B2`, `STO,DBL B1`, `B1 RPA B2,R->B2`, `NOP Z,B1+1`, `B1 RPA B2,R->Z`, `Z STO,DBL PF`, and `SPF *END+1` in a program that addresses through PF.
+    Complex vectors and matrices (Task 14; `genie.complexns67`, `genie.complexes`):
+    - A value is made in CSTAR: a named one by CMCPY; `R+/J` by CMCON of the real parts made by the real walk; `+ - *` of two non-scalars by CMADD, CMSUB and CMMPY with B1 or B2 null for the one in CSTAR; a scalar and a non-scalar by CSMMP or CSMDV, the scalar's real part's address in U; a real non-scalar, or a real formula, by MCMPL, floated first by MFLT if integer (1967 p.97).
+    - The product of two complex vectors, or of a complex and a real one, is the complex scalar Σ A·conj(B) in CMPLX (LIB67 p.54), in a complex formula as a complex operation's result.
+    - When both operands are computed, the left is kept on the B6-list as two codewords, CSTAR's codewords moved there by the template's second half (1967 p.94: "a word or pair of words on the B6-list are taken as codewords"), and freed after by the template's two STEX calls (call 70's protocol; our template).
+    - A scalar operand of CSMMP or CSMDV is made first, and kept in a `←Qn` if the non-scalar's code may change CMPLX (our choice).
+    - LENGTH, ROW, COL, VSPACE and MSPACE of a complex argument push it as two words, its reference word and ditto's (LIB67 p.17); CLENG, CROW and CCOL read the real part's codeword.
+    - ERASE frees both halves as the template does.
+    - CMADD, CMSUB and CMMPY use the parts of unlike dimensions that correspond, with `ERROR IN NAME DIMENSIONS`; CMCON's unlike operands are that line and no operation (LIB67 p.52); a missing operand is `ERROR IN NAME OPERAND` and no operation; CSMDV by zero is `ERROR IN CSMDV ARGUMENT x`, x the scalar's real part, and no operation.
+    - MCMPL and CMCON free an operand in U\*, as the real routines use it up (call 10): LIB67 p.106 and p.52 say only that an operand which is not \*10 is kept, and a result in CSTAR makes no new U\* (our choice).
+    - A complex ARRAY, and a computed complex argument of a library routine, are refused as `not implemented yet`.
 110. **Generic names switch by argument type in analysis** (LIB67 p.1-9).
     A complex argument switches LENGTH, ROW, COL, VSPACE, MSPACE, MTAKE, ATAKE, CONTROL, INV, TRAN, DET, SOLN and SQR … ATANH to their C-forms; a vector or matrix argument switches RE, IM, CONJ, POLAR, CARTN and ITIMES to their M-forms.
     Any complex argument switches the call, not only the first.
@@ -241,4 +252,4 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
     A C- or M-form the program names itself, such as CSQR, is still refused as not implemented until the task that implements it.
     RE and IM of a complex scalar are a load of its real or imaginary part, with no call; MOD pushes the addresses of its argument's two parts.
-    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex vectors and matrices`, `complex parameters, results and calls` (a complex parameter or RESULT, or a program called with a complex argument or giving a complex result), `complex input and output` (SCRIBE of a complex argument too), and `the complex routine NAME` for the other complex routines.
+    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, `complex parameters, results and calls` (a complex parameter or RESULT, or a program called with a complex argument or giving a complex result), `complex input and output` (SCRIBE of a complex argument too), and `the complex routine NAME` for the other complex routines.

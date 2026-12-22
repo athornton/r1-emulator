@@ -532,6 +532,8 @@ def test_stand_ins_are_listed() -> None:
         *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
         *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),
         *("CADD", "CSUB", "CMPY", "CDIV", "CXEXP", "CFEXP", "CCEXP", "MOD"),
+        *("CMCPY", "CMSPA", "CVSPA", "CLENG", "CROW", "CCOL", "CMADD"),
+        *("CMSUB", "CMMPY", "CSMMP", "CSMDV", "MCMPL", "CMCON"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

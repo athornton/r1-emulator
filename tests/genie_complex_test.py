@@ -11,7 +11,6 @@ import pytest
 from r1_emulator.asm import assemble
 from r1_emulator.cpu import Halt, Machine
 from r1_emulator.genie import Dialect, GenieError, parse
-from r1_emulator.genie import run as run_module
 from r1_emulator.genie.analyse import (
     ProgramInfo,
     Shape,
@@ -20,7 +19,7 @@ from r1_emulator.genie.analyse import (
     analyse_set,
 )
 from r1_emulator.genie.compiler import CompiledSet, compile_source
-from r1_emulator.genie.complexes import read_pair
+from r1_emulator.genie.complexes import complex_rows, read_pair
 from r1_emulator.genie.library import (
     COMPLEX_FORMS_1967,
     GENERIC_COMPLEX,
@@ -43,10 +42,10 @@ from r1_emulator.genie.nodes import (
     Sub,
 )
 from r1_emulator.genie.run import RunResult, run_1967
-from r1_emulator.genie.runtime import create, return_via_pf, rows
+from r1_emulator.genie.runtime import STAR, rows
 from r1_emulator.genie.runtime67 import install67
 from r1_emulator.spirel import Spirel1968
-from r1_emulator.word import float_value, float_word, int_to_word
+from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
 
 from .support.genie import active_words, call_targets
 
@@ -565,6 +564,7 @@ def test_a_part_out_of_range_stops() -> None:
 LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
 LATER_CALLS = "complex parameters, results and calls"  # Task 15
 LATER_IO = "complex input and output"  # Task 16
+ARRAYS = "complex ARRAYs"
 
 
 def program_set(*lines: str, define: tuple[str, ...] = ()) -> str:
@@ -758,7 +758,6 @@ def test_complex_externals_have_ditto_reference_words() -> None:
     assert "CMPY REF *CMPY" in refs
 
 
-@pytest.mark.xfail(strict=True, reason="CMSPA is Task 14")
 def test_complex_element_load_and_store() -> None:
     _, result = run13(
         *tp(
@@ -771,39 +770,12 @@ def test_complex_element_load_and_store() -> None:
     close(pair(result, "G"), 2j)
 
 
-def _with_complex_matrix(
-    monkeypatch: pytest.MonkeyPatch, rows_: int, cols: int
-) -> None:
-    """Install a test routine MKCX that makes the complex external matrix
-    A, ROWS_ x COLS of zeros in both halves, through STEX, until Task 14
-    brings CMSPA.
-    """
-
-    def installed(s: Spirel1968) -> None:
-        install67(s)
-        a = s.define_pair("A")
-
-        def mkcx(m: Machine) -> None:
-            create(
-                s,
-                m,
-                a,
-                (rows_, cols),
-                lambda m: create(s, m, a + 1, (rows_, cols), return_via_pf),
-            )
-
-        s.native(s.define("MKCX"), mkcx)
-
-    monkeypatch.setattr(run_module, "install67", installed)
-
-
-def test_complex_elements_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_complex_elements_run() -> None:
     # Planner's call 98: an element operand is copied to a ←Qn pair; an
     # element is stored through the name's reference word and ditto's.
-    _with_complex_matrix(monkeypatch, 2, 3)
     _, result = run13(
         *tp(
-            "X1 = MKCX(0.0)",
+            "EXECUTE MSPACE(A,2,3)",
             "K = 2",
             "A_(1,2) = 1.+/1.",
             "A_(2,1) = 2.-/3.",
@@ -818,8 +790,7 @@ def test_complex_elements_run(monkeypatch: pytest.MonkeyPatch) -> None:
         define=(
             "COMPLEX MATRIX A",
             "COMPLEX G,H",
-            "FUNCTION MKCX",
-            "SCALAR X1,Y1",
+            "SCALAR Y1",
             "INTEGER K",
         ),
     )
@@ -995,35 +966,26 @@ def test_declared_complex_externals_alone_compile() -> None:
 @pytest.mark.parametrize(
     ("lines", "define", "line", "construct"),
     [
-        # Task 14: complex vectors and matrices.
-        (tp("W = V+/V"), ("VECTOR V", "COMPLEX VECTOR W"), 5, LATER_NONSCALAR),
-        (tp("B = A"), ("COMPLEX MATRICES A,B",), 4, LATER_NONSCALAR),
-        (tp("ERASE A"), ("COMPLEX MATRIX A",), 4, LATER_NONSCALAR),
-        (
-            tp("G = (V+/V)*(V+/V)"),
-            ("VECTOR V", "COMPLEX G"),
-            5,
-            LATER_NONSCALAR,
-        ),
-        (
-            tp("EXECUTE MSPACE(A,2,2)"),
-            ("COMPLEX MATRIX A",),
-            4,
-            "the complex routine CMSPA",
-        ),
-        (
-            tp("K = LENGTH(V)"),
-            ("COMPLEX VECTOR V",),
-            4,
-            "the complex routine CLENG",
-        ),
+        # Complex ARRAYs (1967 p.13) wait for later work.
+        (tp("V = A_(1)"), ("COMPLEX ARRAY A", "COMPLEX VECTOR V"), 5, ARRAYS),
+        (tp("A_(1) = V"), ("COMPLEX ARRAY A", "COMPLEX VECTOR V"), 5, ARRAYS),
+        (tp("ERASE A"), ("COMPLEX ARRAY A",), 4, ARRAYS),
+        (tp("EXECUTE VSPACE(A,2)"), ("COMPLEX ARRAY A",), 4, ARRAYS),
+        # Tasks 18-19: the complex matrix forms of the scalar routines.
         (
             tp("W = RE(V)"),
             ("COMPLEX VECTOR V", "VECTOR W"),
             5,
             "the complex routine MRE",
         ),
-        # Task 15: complex parameters, results and calls.
+        # Task 15: complex parameters, results and calls; a computed
+        # complex argument of a library routine too.
+        (
+            tp("K = LENGTH(V+W)"),
+            ("COMPLEX VECTORS V,W", "INTEGER K"),
+            5,
+            LATER_CALLS,
+        ),
         (
             ("F(D).=SEQ", "    X = 1.0", "END"),
             ("COMPLEX D",),
@@ -1086,3 +1048,657 @@ def test_complex_externals_shared_by_programs() -> None:
         define=("COMPLEX G", "INTEGER N", "FUNCTION P"),
     )
     close(pair(result, "G"), (1 + 2j) * -1)
+
+
+# ------------------------------- Task 14: complex vectors and matrices
+
+
+class CM:
+    """A complex vector or matrix in Python, for the expected values:
+    LIB67's products (p.54, p.71), a vector by row.
+    """
+
+    def __init__(self, rows_: list[list[complex]], *, vector: bool) -> None:
+        self.rows = [[complex(x) for x in r] for r in rows_]
+        self.vector = vector
+
+    def _map(self, f: Any) -> CM:
+        return CM([[f(x) for x in r] for r in self.rows], vector=self.vector)
+
+    def _zip(self, other: CM, f: Any) -> CM:
+        return CM(
+            [
+                [f(x, y) for x, y in zip(a, b, strict=True)]
+                for a, b in zip(self.rows, other.rows, strict=True)
+            ],
+            vector=self.vector,
+        )
+
+    def __add__(self, other: CM) -> CM:
+        return self._zip(other, lambda x, y: x + y)
+
+    def __sub__(self, other: CM) -> CM:
+        return self._zip(other, lambda x, y: x - y)
+
+    def __truediv__(self, k: complex) -> CM:
+        return self._map(lambda x: x / k)
+
+    def __rmul__(self, k: complex) -> CM:
+        return self._map(lambda x: k * x)
+
+    def __mul__(self, other: Any) -> Any:
+        if not isinstance(other, CM):
+            return self._map(lambda x: x * other)
+        x, y = self.rows, other.rows
+        if self.vector and other.vector:  # Σ a·conj(b) (LIB67 p.54)
+            return sum(
+                (a * b.conjugate() for a, b in zip(x[0], y[0], strict=True)),
+                start=0j,
+            )
+        if other.vector:  # a column on the right
+            col = y[0]
+            return CM(
+                [
+                    [
+                        sum((r[t] * col[t] for t in range(len(col))), start=0j)
+                        for r in x
+                    ]
+                ],
+                vector=True,
+            )
+        product = [
+            [
+                sum((r[t] * y[t][j] for t in range(len(y))), start=0j)
+                for j in range(len(y[0]))
+            ]
+            for r in x
+        ]
+        return CM(product, vector=self.vector)
+
+
+def cm(result: RunResult[Spirel1968], name: str) -> CM:
+    """Return the complex external vector or matrix NAME: both halves."""
+    s = result.spirel
+    at = s.define_pair(name)
+    got = complex_rows(s, at)
+    assert got is not None, name
+    return CM(got, vector=not s.machine.mem[at] & STAR)
+
+
+def same(got: CM, want: CM) -> None:
+    assert got.vector == want.vector
+    assert len(got.rows) == len(want.rows)
+    for g, w in zip(got.rows, want.rows, strict=True):
+        assert len(g) == len(w)
+        for x, y in zip(g, w, strict=True):
+            close(x, y)
+
+
+def mdata(rows_: list[list[float]]) -> str:
+    """Return a matrix's DATA text: rows, columns, then the elements."""
+    flat = [x for r in rows_ for x in r]
+    return "".join(f"{x!r}\n" for x in [len(rows_), len(rows_[0]), *flat])
+
+
+def vdata(values: list[float]) -> str:
+    """Return a vector's DATA text: its length, then the elements."""
+    return "".join(f"{x!r}\n" for x in [len(values), *values])
+
+
+def run14(
+    *lines: str, define: tuple[str, ...] = (), data: str = ""
+) -> RunResult[Spirel1968]:
+    """Compile the programs LINES and run TP, which must end normally."""
+    cs = compile_source(program_set(*lines, define=define), G67)
+    result = run_1967(cs.programs, entry="TP", data=data)
+    assert result.halt is Halt.HTR, result.detail
+    assert result.detail == ""
+    return result
+
+
+_MATS = mdata([[1.0, 2.0], [3.0, 4.0]]) + mdata([[0.5, -1.0], [2.0, 0.25]])
+
+
+def test_complex_matrix_arithmetic() -> None:
+    # CMCON, CMMPY, CSMMP and CMADD.  PRINT of a complex value is Task
+    # 16's, so C is read from its two blocks.
+    result = run14(
+        *tp("DATA R,J", "A = R+/J", "B = A*A", "C = (2.+/1.)*A + B"),
+        define=("COMPLEX MATRICES A,B,C", "MATRICES R,J"),
+        data=mdata([[1.0, 0.0], [0.0, 1.0]]) + mdata([[0.0, 1.0], [1.0, 0.0]]),
+    )
+    a = CM([[1, 1j], [1j, 1]], vector=False)
+    same(cm(result, "A"), a)
+    same(cm(result, "B"), a * a)
+    same(cm(result, "C"), (2 + 1j) * a + a * a)
+
+
+def test_real_operand_made_complex() -> None:
+    # MCMPL (LIB67 p.106): a real operand of a complex operation.
+    result = run14(
+        *tp("DATA R,J", "A = R+/J", "C = A + R", "D = R", "E = R*A - A*R"),
+        define=("COMPLEX MATRICES A,C,D,E", "MATRICES R,J"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]])
+        + mdata([[0.5, -1.0], [2.0, 0.25]]),
+    )
+    r = CM([[1, 2], [3, 4]], vector=False)
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    same(cm(result, "C"), a + r)
+    same(cm(result, "D"), r)
+    same(cm(result, "E"), r * a - a * r)
+
+
+def test_complex_vector_dot_product() -> None:
+    # CMMPY of two vectors: Σ v·conj(w) in CMPLX (LIB67 p.54).
+    result = run14(
+        *tp("DATA P,Q", "V = P+/Q", "G = V*V", "H = V*(Q+/P)"),
+        define=("COMPLEX VECTOR V", "VECTORS P,Q", "COMPLEX G,H"),
+        data=vdata([1.0, 2.0]) + vdata([1.0, 0.0]),
+    )
+    close(pair(result, "G"), 6 + 0j)
+    close(pair(result, "H"), (1 + 1j) * (1 - 1j) + 2 * (0 - 2j))
+
+
+def test_complex_matrix_copy_keeps_each_imaginary_part() -> None:
+    # Review Focus 2: B = A copies A's two halves into B's own (CMCPY and
+    # p.95's template through B's and B's ditto's reference words); A's
+    # change after leaves B as it was.
+    result = run14(
+        *tp(
+            "DATA R,J,S",
+            "A = R+/J",
+            "B = S+/R",
+            "B = A",
+            "A = 2.0*A",
+        ),
+        define=("COMPLEX MATRICES A,B", "MATRICES R,J,S"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]])
+        + mdata([[5.0, 6.0], [7.0, 8.0]])
+        + mdata([[-1.0, -2.0], [-3.0, -4.0]]),
+    )
+    old = CM([[1 + 5j, 2 + 6j], [3 + 7j, 4 + 8j]], vector=False)
+    same(cm(result, "B"), old)
+    same(cm(result, "A"), 2.0 * old)
+
+
+def test_complex_temporaries_do_not_leak() -> None:
+    # Review Focus 3: the complex temporary of (A+B) is two codewords on
+    # the B6-list, freed on every pass; so are CSTAR, and the real U*
+    # that CMCON and MCMPL use up.
+    r = CM([[1, 2], [3, 4]], vector=False)
+    j = CM([[0.5, -1], [2, 0.25]], vector=False)
+    a, b = r + 1j * j, j + 1j * r
+    results = []
+    for passes in (1, 300):
+        result = run14(
+            *tp(
+                "INTEGER N",
+                "DATA R,J",
+                "A = R+/J",
+                "B = J+/R",
+                "EXECUTE VSPACE(V,2)",
+                "V_(1) = 1.0+/1.0",
+                "V_(2) = 2.0-/1.0",
+                f"FOR N = 1,1,{passes}",
+                "C = (A+B)*(A-B)",
+                "D = (R*2.0)+/(J-R)",
+                "E = (A*R)*(R*A) + R*J",
+                "G = ((A+B)*V)*(V*(A-B))",
+                "V = (A*V)/MOD(A_(1,1)*V_(1))",
+                "REPEAT",
+            ),
+            define=(
+                "COMPLEX MATRICES A,B,C,D,E",
+                "MATRICES R,J",
+                "COMPLEX VECTOR V",
+                "COMPLEX G",
+            ),
+            data=_MATS,
+        )
+        v = CM([[1 + 1j, 2 - 1j]], vector=True)
+        g = 0j
+        for _ in range(passes):
+            g = ((a + b) * v) * (v * (a - b))
+            v = (a * v) / abs(a.rows[0][0] * v.rows[0][0])
+        same(cm(result, "C"), (a + b) * (a - b))
+        same(cm(result, "D"), 2.0 * r + 1j * (j - r))
+        same(cm(result, "E"), (a * r) * (r * a) + r * j)
+        close(pair(result, "G"), g)
+        same(cm(result, "V"), v)
+        results.append(result)
+    once, many = results
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+_SET_UP14 = (
+    "DATA R,J,P,Q,M",
+    "A = R+/J",
+    "B = J+/R",
+    "V = P+/Q",
+    "W = Q+/P",
+    "G = 1.5-/0.5",
+    "H = -0.5+/2.0",
+    "X1 = 0.75",
+    "K = 3",
+)
+_DEFINE14 = (
+    "COMPLEX MATRICES A,B,C",
+    "COMPLEX VECTORS V,W,X",
+    "MATRICES R,J",
+    "VECTORS P,Q",
+    "INTEGER MATRIX M",
+    "COMPLEX G,H,F",
+    "SCALAR X1,Y1",
+    "INTEGER K",
+)
+_DATA14 = (
+    _MATS
+    + vdata([1.0, -2.0])
+    + vdata([0.5, 3.0])
+    + mdata([[2.0, 1.0], [-1.0, 3.0]])
+)
+
+
+def _env14() -> dict[str, Any]:
+    r = CM([[1, 2], [3, 4]], vector=False)
+    j = CM([[0.5, -1], [2, 0.25]], vector=False)
+    p, q = CM([[1, -2]], vector=True), CM([[0.5, 3]], vector=True)
+    return {
+        "R": r,
+        "J": j,
+        "P": p,
+        "Q": q,
+        "M": CM([[2, 1], [-1, 3]], vector=False),
+        "A": r + 1j * j,
+        "B": j + 1j * r,
+        "V": p + 1j * q,
+        "W": q + 1j * p,
+        "G": 1.5 - 0.5j,
+        "H": -0.5 + 2j,
+        "X1": 0.75,
+        "K": 3,
+        "CM": CM,
+    }
+
+
+@pytest.mark.parametrize(
+    ("statement", "want"),
+    [
+        # CMADD, CMSUB, CMMPY of named, computed and both computed.
+        ("C = A + B", "A + B"),
+        ("C = A - B", "A - B"),
+        ("C = A*B", "A * B"),
+        ("C = B*A", "B * A"),
+        ("C = (A+B)*(A-B)", "(A + B) * (A - B)"),
+        ("C = A*B - B*A", "A * B - B * A"),
+        ("C = A - (B - A*B)", "A - (B - A * B)"),
+        ("C = (A*B)*A + B", "A * B * A + B"),
+        # MCMPL: a real operand, named, integer or computed.
+        ("C = A + R", "A + R"),
+        ("C = R - A", "R - A"),
+        ("C = R*A", "R * A"),
+        ("C = A*(R*J)", "A * (R * J)"),
+        ("C = M", "M"),
+        ("C = A*M - M", "A * M - M"),
+        ("C = (R+J)*(A-B)", "(R + J) * (A - B)"),
+        # CMCON: x+/y of vectors and matrices (1967 p.23).
+        ("C = J+/R", "J + 1j * R"),
+        ("C = (R*2.0)+/(J-R)", "2.0 * R + 1j * (J - R)"),
+        ("C = R+/(J*R)", "R + 1j * (J * R)"),
+        ("C = (R*J)+/J", "R * J + 1j * J"),
+        ("C = M+/R", "M + 1j * R"),
+        ("C = A + (R+/R)", "A + (R + 1j * R)"),
+        # CSMMP and CSMDV: scalars named, constant, real, integer and
+        # computed, on either side.
+        ("C = G*A", "G * A"),
+        ("C = A*G", "A * G"),
+        ("C = A/G", "A / G"),
+        ("C = 2.0*A", "2.0 * A"),
+        ("C = A*X1", "A * X1"),
+        ("C = A/K", "A / K"),
+        ("C = (G*H)*A", "(G * H) * A"),
+        ("C = A*(G+1.0)", "A * (G + 1.0)"),
+        ("C = (A+B)/(G-H)", "(A + B) / (G - H)"),
+        ("C = (X1+/K)*(A*B)", "complex(X1, K) * (A * B)"),
+        ("C = R*G", "R * G"),
+        ("C = (R+J)/H", "(R + J) / H"),
+        ("C = A*RE(G)", "A * G.real"),
+        ("C = (V*W)*A", "(V * W) * A"),
+        ("C = A*(V*W) + B*MOD(G)", "A * (V * W) + B * abs(G)"),
+        ("C = A_(1,2)*B", "A.rows[0][1] * B"),
+        ("C = A*(A_(K-1,1) + B_(2,2))", "A * (A.rows[1][0] + B.rows[1][1])"),
+        # Vectors: CMMPY of a matrix and a vector, either way.
+        ("X = A*V", "A * V"),
+        (
+            "X = V*A",
+            "V * A",
+        ),
+        ("X = V + W", "V + W"),
+        ("X = (V+W)*G", "(V + W) * G"),
+        ("X = P+/Q", "P + 1j * Q"),
+        ("X = V - P", "V - P"),
+        ("X = (A+B)*(V-W)", "(A + B) * (V - W)"),
+        ("X = R*V", "R * V"),
+    ],
+)
+def test_complex_nonscalar_operations_run(statement: str, want: str) -> None:
+    result = run14(*tp(*_SET_UP14, statement), define=_DEFINE14, data=_DATA14)
+    target = statement.split(" ", 1)[0]
+    want_value = eval(want, {"complex": complex, "abs": abs}, _env14())  # noqa: S307
+    same(cm(result, target), want_value)
+
+
+@pytest.mark.parametrize(
+    ("statement", "want"),
+    [
+        # CMMPY of two vectors: Σ a·conj(b), in CMPLX (LIB67 p.54).
+        ("F = V*W", "V * W"),
+        ("F = W*V", "W * V"),
+        ("F = V*P", "V * P"),
+        ("F = P*V", "P * V"),
+        ("F = (V+W)*(V-W)", "(V + W) * (V - W)"),
+        ("F = (A*V)*W", "(A * V) * W"),
+        ("F = V*V + G", "V * V + G"),
+        ("F = (V*W)*(W*V) - G*(V*W)", "(V * W) * (W * V) - G * (V * W)"),
+        ("F = (V*W)/((A*V)*(B*W))", "(V * W) / ((A * V) * (B * W))"),
+        ("F = (V*(P+/P))^2", "(V * (P + 1j * P)) ** 2"),
+        ("Y1 = MOD(V*W) + RE((V+W)*V)", "abs(V * W) + ((V + W) * V).real"),
+    ],
+)
+def test_complex_dot_products_run(statement: str, want: str) -> None:
+    result = run14(*tp(*_SET_UP14, statement), define=_DEFINE14, data=_DATA14)
+    got = (
+        real(result, "Y1") if statement.startswith("Y1") else pair(result, "F")
+    )
+    close(got, eval(want, {"abs": abs}, _env14()))  # noqa: S307
+
+
+def test_complex_nonscalars_in_an_rseq() -> None:
+    # In an RSEQ, p.95's template changes PF and restores it (SPF
+    # *END+1), and ←Qn pairs are private words, kept across the
+    # recursive call.
+    result = run14(
+        "FN(N).=RSEQ",
+        "    COMPLEX S",
+        "    S = N+/1.0",
+        "    Y = FN(N-1) if 1 < N, 0.5",
+        "    C = C*A + S*B",
+        "    X = (C*V)/(S*S) - V",
+        "    RESULT = RE(X*W) + Y",
+        "END",
+        *tp(*_SET_UP14, "C = A - B", "Y1 = FN(4)"),
+        define=(*_DEFINE14, "FUNCTION FN", "INTEGER N"),
+        data=_DATA14,
+    )
+    env = _env14()
+    a, b, v, w = env["A"], env["B"], env["V"], env["W"]
+    c = a - b
+    x = v
+
+    def f(n: int) -> float:
+        nonlocal c, x
+        s = complex(n, 1)
+        y = f(n - 1) if n > 1 else 0.5
+        c = c * a + s * b
+        x = (c * v) / (s * s) - v
+        return (x * w).real + y
+
+    y1 = f(4)
+    same(cm(result, "C"), c)
+    same(cm(result, "X"), x)
+    close(real(result, "Y1"), y1)
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_conditional_complex_nonscalar_equations() -> None:
+    # 1967 p.30: each case makes its value in CSTAR (a named one by
+    # CMCPY, a real one by MCMPL), and the one store is p.95's template.
+    env = _env14()
+    a, b, r = env["A"], env["B"], env["R"]
+    for k, want in ((1, a), (2, r), (3, a * b - b), (4, None)):
+        result = run14(
+            *tp(
+                *_SET_UP14,
+                "C = B",
+                f"K = {k}",
+                "C = A if K = 1, R if K = 2, A*B - B if K = 3",
+            ),
+            define=_DEFINE14,
+            data=_DATA14,
+        )
+        same(cm(result, "C"), b if want is None else want)
+
+
+def _integer(result: RunResult[Spirel1968], name: str) -> int:
+    s = result.spirel
+    at = s.lookup(name)
+    assert at is not None
+    return mant_to_int(s.machine.mem[at])
+
+
+def test_complex_space_and_dimensions() -> None:
+    # VSPACE, MSPACE, LENGTH, ROW and COL of a complex argument are
+    # CVSPA, CMSPA, CLENG, CROW and CCOL (call 110), the argument two
+    # words on the B6-list (LIB67 p.17), dropped.
+    cs = compile_source(
+        program_set(
+            *tp(
+                "K = 2",
+                "EXECUTE VSPACE(V,K+2)",
+                "EXECUTE MSPACE(A,3,K)",
+                "N1 = LENGTH(V)",
+                "N2 = ROW(A)",
+                "N3 = COL(A) + ROW(A)*10",
+                "V_(K+2) = 1.0+/2.0",
+                "A_(3,K) = V_(K+2)*V_(K+2)",
+                "EXECUTE VSPACE(U,0)",
+                "N4 = LENGTH(U) + 7",
+            ),
+            define=(
+                "COMPLEX VECTORS U,V",
+                "COMPLEX MATRIX A",
+                "INTEGERS K,N1,N2,N3,N4",
+            ),
+        ),
+        G67,
+    )
+    (p,) = cs.programs
+    assert {"CVSPA", "CMSPA", "CLENG", "CROW", "CCOL"} <= set(call_targets(p))
+    assert " CLA+2 V,B6+1" in p.ap1
+    assert " CLA+2 V.,B6+1" in p.ap1
+    result = run_1967(cs.programs, entry="TP")
+    assert result.halt is Halt.HTR, result.detail
+    assert [_integer(result, n) for n in ("N1", "N2", "N3", "N4")] == [
+        4,
+        3,
+        32,
+        7,
+    ]
+    # LIB67 p.49: a missing A gives 0 and the error line.
+    assert result.printer == ["ERROR IN CLENG OPERAND"]
+    same(cm(result, "V"), CM([[0, 0, 0, 1 + 2j]], vector=True))
+    want = [[0j, 0j], [0j, 0j], [0j, (1 + 2j) ** 2]]
+    same(cm(result, "A"), CM(want, vector=False))
+    s = result.spirel
+    assert s.machine.mem[s.define_pair("U")] == 0
+    assert s.machine.mem[s.define_pair("U") + 1] == 0
+    assert s.machine.b[6] == s.b6_start
+
+
+def test_erase_complex_frees_both_halves() -> None:
+    # ERASE frees both codewords' storage, as p.95's template does.
+    counts = []
+    for erase in (False, True):
+        result = run14(
+            *tp(
+                "EXECUTE MSPACE(A,3,4)",
+                "EXECUTE VSPACE(V,5)",
+                "EXECUTE MSPACE(R,2,2)",
+                *(["ERASE A,R,V"] if erase else []),
+            ),
+            define=("COMPLEX MATRIX A", "COMPLEX VECTOR V", "MATRIX R"),
+        )
+        s = result.spirel
+        for name in ("A", "V"):
+            at = s.define_pair(name)
+            assert (s.machine.mem[at] == 0) is erase
+            assert (s.machine.mem[at + 1] == 0) is erase
+        counts.append(active_words(s))
+    # Each half of A is 3 row codewords and 3 rows of 4, and of V 5
+    # words, and R is 2 and 2 of 2; each block has a header word.
+    halves = 2 * ((3 + 1) + 3 * (4 + 1)) + 2 * (5 + 1)
+    assert counts[0] - counts[1] == halves + (2 + 1) + 2 * (2 + 1)
+
+
+def test_complex_store_template_as_printed() -> None:
+    # Planner's call 109: 1967 p.95's complex template, inline.  Its two
+    # STEX calls have no SPF *END+1 after them, as printed; the one at
+    # its end restores PF in a program that addresses through PF.
+    cs = compile_source(
+        wrap("C = A", define=("COMPLEX MATRICES A,C",), head="F(D,E)"), G67
+    )
+    (p,) = cs.programs
+    lines = [x.split(";")[0].rstrip() for x in p.ap1.splitlines()]
+    k = lines.index(" CLA A,U->B2")
+    assert lines[k : k + 15] == [
+        " CLA A,U->B2",
+        " Z TSR *CMCPY,U->B1",
+        " SPF @*END+1",
+        " CLA,DBL C,R->B1",
+        " Z TSR @*135,U->B2",
+        " NOP Z,B1-1",
+        " Z TSR @*135,U->B2",
+        " CLA CSTAR,U->PF",
+        " CLA,DBL PF,U->B2",
+        " STO,DBL @B1",
+        " B1 RPA B2,R->B2",
+        " NOP Z,B1+1",
+        " B1 RPA B2,R->Z",
+        " Z STO,DBL PF",
+        " SPF @*END+1",
+    ]
+
+
+def test_complex_library_errors() -> None:
+    # LIB67's error lines, and no operation (p.70, p.51, p.52, p.53).
+    result = run14(
+        *tp(
+            *_SET_UP14,
+            "C = A",
+            "C = A/(0.0+/0.0)",
+            "EXECUTE MSPACE(D,3,3)",
+            "E = A + D",
+            "EXECUTE VSPACE(S1,3)",
+            "X = V + S1",
+            "F = V*S1",
+            "E = D",
+        ),
+        define=(
+            *_DEFINE14,
+            "COMPLEX MATRICES D,E",
+            "COMPLEX VECTOR S1",
+        ),
+        data=_DATA14,
+    )
+    assert result.printer[-4:] == [
+        "ERROR IN CSMDV ARGUMENT +0",
+        "ERROR IN CMADD DIMENSIONS",
+        "ERROR IN CMADD DIMENSIONS",
+        "ERROR IN CMMPY DIMENSIONS",
+    ]
+
+
+def test_complex_nonscalar_sibling_forms() -> None:
+    # In a program addressing through PF, with library and ARRAY results
+    # as real operands, dot products into elements, and a name on both
+    # sides.
+    env = _env14()
+    a, b, v, w, p = env["A"], env["B"], env["V"], env["W"], env["P"]
+    result = run14(
+        "PG(D1,E1).=SEQ",
+        "    C = (A+B)*(A-B)",
+        "    X = (A*V)*D1 + V/E1",
+        "    F = (V+W)*(V-W)",
+        "END",
+        *tp(
+            *_SET_UP14,
+            "EXECUTE PG(2.0,4.0)",
+            "Y = MOD(F)",
+            "D = C - A*TRAN(R)",
+            "S1 = X + INV(R)*V",
+            "EXECUTE VSPACE(RA,2)",
+            "RA_(2) = P",
+            "T1 = V + RA_(2)*2.0",
+            "H = (RA_(2)+P)*V",
+            "E = A",
+            "E_(1,1) = (V+W)*(V-W)",
+            "E_(2,1) = V*W",
+            "A = A + B",
+            "B = B*B",
+            "E = E + A",
+            "E = E*E - E",
+        ),
+        define=(
+            *_DEFINE14,
+            "FUNCTION PG",
+            "SCALARS D1,E1,Y",
+            "COMPLEX MATRICES D,E",
+            "COMPLEX VECTORS S1,T1",
+            "ARRAY RA",
+        ),
+        data=_DATA14,
+    )
+    c = (a + b) * (a - b)
+    x = (a * v) * 2.0 + v / 4.0
+    same(cm(result, "C"), c)
+    same(cm(result, "X"), x)
+    close(pair(result, "F"), (v + w) * (v - w))
+    rt = CM([[1, 3], [2, 4]], vector=False)
+    same(cm(result, "D"), c - a * rt)
+    same(cm(result, "S1"), x + CM([[-2, 1], [1.5, -0.5]], vector=False) * v)
+    same(cm(result, "T1"), v + 2.0 * p)
+    close(pair(result, "H"), (p + p) * v)
+    e = CM([row[:] for row in a.rows], vector=False)
+    e.rows[0][0] = (v + w) * (v - w)
+    e.rows[1][0] = v * w
+    e = e + (a + b)
+    same(cm(result, "A"), a + b)
+    same(cm(result, "B"), b * b)
+    same(cm(result, "E"), e * e - e)
+
+
+def test_complex_storage_across_reorganizations() -> None:
+    # STEX moves blocks when it reorganizes (SP68 p.76-78): the
+    # back-references p.95's template sets with RPA keep both halves of
+    # each complex value found.
+    result = run14(
+        *tp(
+            "INTEGER N",
+            "EXECUTE MSPACE(A,2,2)",
+            "A_(1,1) = 1.0+/2.0",
+            "A_(1,2) = 0.5+/0.5",
+            "A_(2,1) = 1.5+/0.25",
+            "A_(2,2) = 3.0-/1.0",
+            "FOR N = 1,1,45",
+            "EXECUTE MSPACE(T,N,N)",
+            "EXECUTE MSPACE(W,N,3)",
+            "B = A*A - A",
+            "C = B + (A*(2.0+/1.0))*B",
+            "A = A + C*(0.001+/0.0)",
+            "D = A",
+            "REPEAT",
+        ),
+        define=("COMPLEX MATRICES A,B,C,D,W", "MATRIX T"),
+    )
+    assert result.printer.count("REORGANIZATION") >= 2
+    a = CM([[1 + 2j, 0.5 + 0.5j], [1.5 + 0.25j, 3 - 1j]], vector=False)
+    for _ in range(45):
+        b = a * a - a
+        c = b + ((2 + 1j) * a) * b
+        a = a + c * 0.001
+    # 45 passes of floating rounding.
+    for name in ("A", "D"):
+        for g, w in zip(cm(result, name).rows, a.rows, strict=True):
+            assert g == pytest.approx(w, rel=1e-8)

@@ -42,7 +42,29 @@ from ..devices import flex_frames
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
-from .complexes import cadd, ccexp, cdiv, cfexp, cmpy, csub, cxexp, mod
+from .complexes import (
+    cadd,
+    ccexp,
+    ccol,
+    cdiv,
+    cfexp,
+    cleng,
+    cmadd,
+    cmcon,
+    cmcpy,
+    cmmpy,
+    cmpy,
+    cmspa,
+    cmsub,
+    crow,
+    csmdv,
+    csmmp,
+    csub,
+    cvspa,
+    cxexp,
+    mcmpl,
+    mod,
+)
 from .dialect import not_yet
 from .forms import atake, mindex, minsert, mpatch, mtake, standard, ttake
 from .library import Shape
@@ -802,6 +824,88 @@ def _resume(s: Spirel1968, m: Machine) -> None:
 # ------------------------------------------------------------ registry
 
 
+# The complex vector and matrix routines: B1 and B2 hold the address of
+# the real part's codeword, a null one meaning CSTAR (LIB67 p.51); a
+# complex argument on the B6-list is two words (LIB67 p.17).
+_CSTAR = "-> CSTAR"
+_COMPLEX_NONSCALAR = (
+    NamedStandIn(
+        "CMCPY",
+        cmcpy,
+        "LIB67 p.53; 1967 p.95",
+        "B1 copy (null: CSTAR), B2 original",
+    ),
+    NamedStandIn(
+        "CMSPA",
+        cmspa,
+        "LIB67 p.56, p.17",
+        "B6-list A, A ditto, R, C (dropped); A of R x C zeros",
+    ),
+    NamedStandIn(
+        "CVSPA",
+        cvspa,
+        "LIB67 p.78, p.17",
+        "B6-list A, A ditto, N (dropped); A of N zeros",
+    ),
+    NamedStandIn(
+        "CLENG",
+        cleng,
+        "LIB67 p.49, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CROW",
+        crow,
+        "LIB67 p.67, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CCOL",
+        ccol,
+        "LIB67 p.38, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CMADD", cmadd, "LIB67 p.51", "B1 + B2 (null: CSTAR) " + _CSTAR
+    ),
+    NamedStandIn(
+        "CMSUB", cmsub, "LIB67 p.57", "B1 - B2 (null: CSTAR) " + _CSTAR
+    ),
+    NamedStandIn(
+        "CMMPY",
+        cmmpy,
+        "LIB67 p.54",
+        "B1 x B2 (null: CSTAR) "
+        + _CSTAR
+        + "; two vectors: sum of B1 x conj(B2) -> U, R, CMPLX",
+    ),
+    NamedStandIn(
+        "CSMMP",
+        csmmp,
+        "LIB67 p.71",
+        "B1 (null: CSTAR) x the pair at U " + _CSTAR,
+    ),
+    NamedStandIn(
+        "CSMDV",
+        csmdv,
+        "LIB67 p.70",
+        "B1 (null: CSTAR) / the pair at U " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MCMPL",
+        mcmpl,
+        "LIB67 p.106",
+        "B1 (null: U*) " + _CSTAR + ", zero imaginary parts",
+    ),
+    NamedStandIn(
+        "CMCON",
+        cmcon,
+        "LIB67 p.52",
+        "B1 real part, B2 imaginary part (null: U*) " + _CSTAR,
+    ),
+)
+
+
 def _registry() -> dict[str, NamedStandIn]:
     t7 = "T7 -> U, T7"
     table = "LIB67 p.4-5"
@@ -1097,6 +1201,7 @@ def _registry() -> dict[str, NamedStandIn]:
             "LIB67 p.117, p.17-19",
             "B6-list real and imaginary parts (dropped) -> U, T7 (float)",
         ),
+        *_COMPLEX_NONSCALAR,
         NamedStandIn(
             "←INOU",
             _inou,

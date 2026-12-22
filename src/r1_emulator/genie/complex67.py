@@ -45,12 +45,13 @@ made):
   ``STO,DBL`` through the name's reference word, which reaches the
   ditto's block too (AL68 p.9), not by two stores.
 
-What the later tasks of milestone 3 generate is refused with ``not
-implemented yet: ... (milestone 3)``: complex vectors and matrices
-(Task 14); complex parameters, results, and calls of programs with
-complex arguments or results (Task 15); complex input and output, and
-SCRIBE of a complex argument (Task 16); and the complex routines other
-than RE, IM and MOD (Tasks 14, 18 and 19).
+Complex vectors and matrices are `complexns67.ComplexNonScalar1967`'s,
+which extends this mixin.  What the later tasks of milestone 3 generate
+is refused with ``not implemented yet: ... (milestone 3)``: complex
+ARRAYs; complex parameters, results, and calls of programs with complex
+arguments or results (Task 15); complex input and output, and SCRIBE of
+a complex argument (Task 16); and the complex routines other than RE,
+IM, MOD and those of `complexns67` (Tasks 18 and 19).
 """
 
 from __future__ import annotations
@@ -67,7 +68,6 @@ from .nodes import (
     Call,
     Complex,
     Equation,
-    Erase,
     Expr,
     Io,
     Name,
@@ -87,7 +87,9 @@ DITTO_LABEL = "."
 label of G's ditto word is ``G.`` (no GENIE name has a ``.``, and only a
 register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
 
-LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
+LATER_ARRAYS = "complex ARRAYs"
+NOT_SCALAR = "a complex vector or matrix as a scalar operand"
+"""What `Complex1967.scalar_operands` refuses; analysis leaves none."""
 LATER_CALLS = "complex parameters, results and calls"  # Task 15
 LATER_IO = "complex input and output"  # Task 16
 
@@ -210,8 +212,10 @@ class Complex1967(NonScalarWalk, Text1967):
                 if Type.COMPLEX in (self.type_of(lhs), self.type_of(rhs)):
                     return Type.COMPLEX
             case Call(name=n) if (key := ap2_name(n)) in _COMPLEX_ROUTINES:
-                real = key in _REAL_PARTS or key in ("MRE", "MIM")
-                return Type.FLOAT if real else Type.COMPLEX
+                lib = COMPLEX_FORMS_1967.get(key)
+                if lib is not None and isinstance(lib.result, Type):
+                    return lib.result  # CLENG, CROW, CCOL: integer
+                return Type.FLOAT if key in ("MRE", "MIM") else Type.COMPLEX
             case _:
                 pass
         return super().type_of(e)
@@ -225,8 +229,11 @@ class Complex1967(NonScalarWalk, Text1967):
             case Complex(re=re):
                 return self.shape_of(re)
             case Call(name=n, args=(first, *_)) if (
-                ap2_name(n) in _COMPLEX_ROUTINES
-            ):
+                key := ap2_name(n)
+            ) in _COMPLEX_ROUTINES:
+                lib = COMPLEX_FORMS_1967.get(key)
+                if lib is not None and isinstance(lib.result, Type):
+                    return Shape.SCALAR
                 return self.shape_of(first)
             case _:
                 return super().shape_of(e)
@@ -236,11 +243,11 @@ class Complex1967(NonScalarWalk, Text1967):
         return sym.type is Type.COMPLEX
 
     def scalar_operands(self, *exprs: Expr) -> None:
-        """Refuse a complex operation with a vector or matrix operand
-        until Task 14.
+        """Refuse a vector or matrix operand of a scalar complex operation
+        (`complexns67` codes the products of two vectors).
         """
         if any(self.shape_of(e) is not Shape.SCALAR for e in exprs):
-            self.not_yet(LATER_NONSCALAR)
+            self.not_yet(NOT_SCALAR)
 
     # -------------------------------------------------------- values
 
@@ -312,7 +319,7 @@ class Complex1967(NonScalarWalk, Text1967):
                 if not self.is_complex(sym) or sym.function:
                     return None
                 if sym.shape is not Shape.SCALAR:
-                    return self.not_yet(LATER_NONSCALAR)
+                    return self.not_yet(NOT_SCALAR)
                 match sym.storage:
                     case Storage.INTERNAL | Storage.CONSTANT:
                         return self.storage_label(sym)
@@ -446,7 +453,7 @@ class Complex1967(NonScalarWalk, Text1967):
         """
         sym = self.symbol(sub.base)
         if sym.shape is Shape.ARRAY:
-            self.not_yet(LATER_NONSCALAR)
+            self.not_yet(LATER_ARRAYS)
         if sym.storage is Storage.PARAMETER:
             self.not_yet(LATER_CALLS)
         return self.element(sub, store=store)
@@ -506,16 +513,17 @@ class Complex1967(NonScalarWalk, Text1967):
         self.store_complex(eq.target)
 
     def complex_target(self, target: Name | Sub) -> bool:
-        """Say whether TARGET is a complex scalar or element, refusing a
-        complex vector or matrix (Task 14).
+        """Say whether TARGET is a complex scalar or element; a complex
+        vector or matrix is stored as a non-scalar (`store_nonscalar`),
+        and a complex ARRAY's element is refused.
         """
         name = target.base if isinstance(target, Sub) else target.name
         sym = self.symbol(name)
         if not self.is_complex(sym):
             return False
-        if isinstance(target, Name) and sym.shape is not Shape.SCALAR:
-            self.not_yet(LATER_NONSCALAR)
-        return True
+        if sym.shape is Shape.ARRAY:
+            self.not_yet(LATER_ARRAYS)
+        return isinstance(target, Sub) or sym.shape is Shape.SCALAR
 
     def store_complex(self, target: Name | Sub) -> None:
         """Store U and R in TARGET by ``STO,DBL`` (planner's call 98).
@@ -576,13 +584,6 @@ class Complex1967(NonScalarWalk, Text1967):
         if any(self.is_complex(self.symbol(n)) for n in st.names):
             self.not_yet(LATER_IO)
         super().io(st)
-
-    @override
-    def erase(self, st: Erase) -> None:
-        """ERASE of a complex vector or matrix waits for Task 14."""
-        if any(self.is_complex(self.symbol(n)) for n in st.names):
-            self.not_yet(LATER_NONSCALAR)
-        super().erase(st)
 
     @override
     def scribe(self, c: Call) -> None:
