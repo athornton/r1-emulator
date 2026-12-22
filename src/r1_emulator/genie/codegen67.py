@@ -73,10 +73,11 @@ from typing import NoReturn, override
 
 from .. import isa
 from ..asm import ap2_name, is_operation
+from ..spirel import DITTO
 from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol
 from .codegen import Generator
-from .complex67 import Complex1967
+from .complex67 import DITTO_LABEL, Complex1967
 from .emit import Order, negated, pf
 from .library import ARRAY_MARK, Shape, Type
 from .nodes import (
@@ -139,7 +140,7 @@ _AP1_REGISTERS = frozenset(
 )
 
 
-class Generator1967(NonScalar1967, Text1967, Complex1967, Generator):
+class Generator1967(Complex1967, NonScalar1967, Text1967, Generator):
     """The code of one 1967 GENIE program (1967 p.83-103)."""
 
     rules = RULES_1967
@@ -294,6 +295,18 @@ class Generator1967(NonScalar1967, Text1967, Complex1967, Generator):
         return f"PF+d{i}"
 
     @override
+    def pair_scratch(self, label: str) -> str:
+        """In an RSEQ, a pair the program writes is two private words,
+        PF+i and PF+i+1 (1967 p.85).
+        """
+        if not self.recursive:
+            return super().pair_scratch(label)
+        if label not in self.privates:
+            self.scratch(label)
+            self.scratch(label + "+1")
+        return self.scratch(label)
+
+    @override
     def label(self, name: str) -> str:
         """``B6 I PF R S U X`` as private names are ``B6.`` ... ``X.``
         (planner's call 42).
@@ -312,17 +325,24 @@ class Generator1967(NonScalar1967, Text1967, Complex1967, Generator):
         then an RSEQ's ``←IOn`` words (planner's call 78; `io_copy`).
         """
         before = [
-            f"{self.label(name)} REF {'*' if star else ''}{name}"
+            f"{name} REF {'*' if star else ''}{DITTO}"
+            if name.endswith(DITTO_LABEL)
+            else f"{self.label(name)} REF {'*' if star else ''}{name}"
             for name, star in reversed(self.refs.items())
         ]
-        declared = [
-            self.label(name)
+        internal = [
+            sym
             for name in self.info.declared_order
             if (sym := self.info.symbols.get(name)) is not None
             and sym.storage is Storage.INTERNAL
             and not self.recursive
         ]
-        after = [f"{name} OCT 0" for name in declared]
+        declared = [self.label(sym.name) for sym in internal]
+        after = [
+            f"{self.label(sym.name)} OCT 0"
+            + ("\n OCT 0" if sym.type is Type.COMPLEX else "")
+            for sym in internal
+        ]
         after += [
             f"{label} {data}"
             for label, data in self.storage.items()

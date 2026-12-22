@@ -1,31 +1,603 @@
 """The 1967 GENIE code generator's complex values.
 
 `Complex1967` is the mixin of `codegen67.Generator1967` for complex
-scalars and non-scalars (1967 p.23, p.95-96).  Until milestone 3's later
-tasks generate them, a program that needs a complex value anywhere (one
-of its names is complex, or a formula of its gives a complex value) is
-refused with ``not implemented yet: complex code generation (milestone
-3)`` at the line `ProgramInfo.complex_line` names, before any code is
-written, so no complex value is ever coded as a real one.
+scalars (1967 p.23-26, p.80, p.96; LIB67 p.3, p.30-79; planner's calls
+98, 102, 104 and 110).  It comes first in the generator's bases, so that
+each of its methods sees a complex value before the real walk does, and
+passes everything else on unchanged.
+
+A complex scalar is two words, the real part, then the imaginary part
+(LIB67 p.30).
+
+- An internal one is two words after END, or two private words of an
+  RSEQ (`pair_scratch`); a LET constant is its two words under its own
+  name, and any other constant a pair ``←Kn`` (call 98).
+- An external one has two reference words, its name's and then ditto's
+  (``REF ←←←←←``) at +1 (1967 p.80; call 95): ``CLA,DBL *G`` and
+  ``STO,DBL *G`` reach both parts, as a DBL order repeats for R "with
+  the original F4 address + 1" (AL68 p.9), here the ditto's reference
+  word.  An element of a complex vector or matrix is reached the same
+  way, through the name's and ditto's codewords with the same indices.
+- CMPLX, the complex scalar accumulator, is such an external (LIB67
+  p.16; 1967 p.80 lists CMPLX and ditto among INVERT's reference words).
+
+Operations (call 98): ``+ - * /`` are CADD, CSUB, CMPY and CDIV with the
+operands' real-part addresses in B1 and B2; ``A^K`` is CXEXP for an
+integer power, CFEXP for a floating one and CCEXP for a complex one, the
+base's address in U and the power, or its address, in R.  The result is
+in U, R and CMPLX.  An operand that is not a named scalar or a constant
+is first put in a fresh pair ``←Qn`` (``←Q1``, ``←Q2``, ... numbered as
+←Pn are), or left in CMPLX when nothing coded after it can change
+CMPLX.  Unary minus is inline, ``CLA -x``, ``LDR -x+1`` (call 104); RE
+and IM are a load of the part (call 110); MOD(A) pushes the addresses
+of A's two parts and calls MOD (LIB67 p.17-19, p.117).  A complex value
+is stored by ``STO,DBL`` (call 98).
+
+Choices where the manuals are silent (each is also noted where it is
+made):
+
+- A real or integer operand of a complex operation is made a pair with
+  a zero imaginary part, and the complex routine called (1967 p.25 rule
+  8 makes the result complex, and gives no mixed routine).
+- A real value stored into a complex name is ``LDR @Z``, then the store
+  (1967 p.96: "made complex, with a zero imaginary part"; call 102).
+- An element of a complex vector or matrix is stored by one
+  ``STO,DBL`` through the name's reference word, which reaches the
+  ditto's block too (AL68 p.9), not by two stores.
+
+What the later tasks of milestone 3 generate is refused with ``not
+implemented yet: ... (milestone 3)``: complex vectors and matrices
+(Task 14); complex parameters, results, and calls of programs with
+complex arguments or results (Task 15); complex input and output, and
+SCRIBE of a complex argument (Task 16); and the complex routines other
+than RE, IM and MOD (Tasks 14, 18 and 19).
 """
 
 from __future__ import annotations
 
-from .analyse import ProgramInfo
-from .codegen import Generator
+from typing import override
+
+from ..asm import ap2_name
+from ..word import float_word
+from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .dialect import not_yet
+from .library import COMPLEX_FORMS_1967, GENERIC_NONSCALAR, Shape, Type
+from .nodes import (
+    BinOp,
+    Call,
+    Complex,
+    Equation,
+    Erase,
+    Expr,
+    Io,
+    Name,
+    Neg,
+    Num,
+    Power,
+    Pred,
+    Sub,
+)
+from .nonscalar import NonScalarWalk
+from .text67 import Text1967
 
-__all__ = ["Complex1967"]
+__all__ = ["DITTO_LABEL", "Complex1967"]
+
+DITTO_LABEL = "."
+"""What a ditto reference word's label adds to its name's label: the
+label of G's ditto word is ``G.`` (no GENIE name has a ``.``, and only a
+register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
+
+LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
+LATER_CALLS = "complex parameters, results and calls"  # Task 15
+LATER_IO = "complex input and output"  # Task 16
+
+_CMPLX = "CMPLX"
+_CMPLX_AT = "*" + _CMPLX  # CMPLX's operand (`Complex1967.cmplx`)
+_ROUTINES = {"+": "CADD", "-": "CSUB", "*": "CMPY", "/": "CDIV"}
+_POWERS = {Type.INTEGER: "CXEXP", Type.FLOAT: "CFEXP", Type.COMPLEX: "CCEXP"}
+_REAL_PARTS = frozenset({"RE", "IM", "MOD"})  # LIB67 p.3: real results
+_COMPLEX_ROUTINES = frozenset(COMPLEX_FORMS_1967) | frozenset(
+    GENERIC_NONSCALAR.values()
+)
+"""The complex routines analysis switches a generic call to (planner's
+call 110), and the complex scalar routines (LIB67 p.3)."""
 
 
-class Complex1967(Generator):
+class Complex1967(NonScalarWalk, Text1967):
     """The complex values of `codegen67.Generator1967`."""
 
     def __init__(
         self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
     ) -> None:
-        if info.complex_line is not None:
-            raise not_yet(
-                info.complex_line, "complex code generation", milestone=3
-            )
+        self.q_count = 0
+        """The pairs ←Qn so far (planner's call 98)."""
+        self.constant_pairs: dict[tuple[int, int], str] = {}
+        """Each complex constant's two words -> its pair ←Kn (call 98)."""
+        resul = info.symbols.get("RESUL")
+        params = [p for p in info.params if p.type is Type.COMPLEX]
+        if params or (resul is not None and resul.type is Type.COMPLEX):
+            raise not_yet(info.complex_line or 0, LATER_CALLS, milestone=3)
         super().__init__(info, fast_callees)
+
+    # -------------------------------------------------------- storage
+
+    def pair_scratch(self, label: str) -> str:
+        """Return the operand of a two-word pair the program writes, kept
+        after END under LABEL (an RSEQ's: `codegen67`).
+        """
+        return self.keep(label, "OCT 0\n OCT 0")
+
+    def pair_ref(self, sym: Symbol) -> str:
+        """Return the label of a complex external's reference word, with
+        ditto's after it (1967 p.80; planner's call 95).
+
+        The reference words are laid out in the reverse of their first
+        use (`codegen67.Generator1967.layout`), so ditto's is taken
+        first: it then sits at the name's +1.
+        """
+        star = sym.function or sym.shape is not Shape.SCALAR
+        label = self.label(sym.name)
+        if sym.name not in self.refs:
+            self.refs[label + DITTO_LABEL] = star
+        return self.ref_name(sym.name, star=star)
+
+    @override
+    def ref(self, sym: Symbol) -> str:
+        """Give a complex external's reference word ditto's after it."""
+        if sym.type is Type.COMPLEX:
+            return self.pair_ref(sym)
+        return super().ref(sym)
+
+    @override
+    def storage_label(self, sym: Symbol) -> str:
+        """Keep a complex internal as two words, and a complex LET
+        constant as two DEC words, under its name.
+        """
+        if sym.type is Type.COMPLEX and sym.storage is Storage.INTERNAL:
+            return self.pair_scratch(self.label(sym.name))
+        if sym.pair is not None:
+            re, im = sym.pair
+            return self.keep(
+                self.label(sym.name), f"DEC {re + 0.0!r}\n DEC {im + 0.0!r}"
+            )
+        return super().storage_label(sym)
+
+    def constant_pair(self, re: float, im: float) -> str:
+        """Return the label of the two-word constant ``re+/im``, ←Kn
+        (planner's call 98).
+        """
+        re, im = re + 0.0, im + 0.0  # no minus zero
+        words = (float_word(re), float_word(im))
+        if words not in self.constant_pairs:
+            label = f"←K{len(self.constant_pairs) + 1}"
+            self.constant_pairs[words] = label
+            self.keep(label, f"DEC {re!r}\n DEC {im!r}")
+        return self.constant_pairs[words]
+
+    def new_pair(self) -> str:
+        """Return a fresh pair ←Qn (planner's call 98)."""
+        self.q_count += 1
+        return self.pair_scratch(f"←Q{self.q_count}")
+
+    def cmplx(self) -> str:
+        """Return CMPLX's operand, through its reference word."""
+        sym = Symbol(_CMPLX, Type.COMPLEX, Shape.SCALAR, Storage.EXTERNAL)
+        return "*" + self.pair_ref(sym)
+
+    @staticmethod
+    def imaginary(at: str) -> str:
+        """Return the operand of the imaginary part of the pair whose real
+        part is the operand AT: ditto's reference word for an external,
+        the next word otherwise.
+        """
+        if at.startswith("*"):
+            return at + DITTO_LABEL
+        if at.startswith("PF+d"):
+            return f"PF+d{int(at[4:]) + 1}"
+        return at + "+1"
+
+    # -------------------------------------------------------- types
+
+    @override
+    def type_of(self, e: Expr) -> Type:
+        """Complex if either operand is (1967 p.25 rule 8); RE, IM and MOD
+        are real (LIB67 p.3); the rest as `Generator.type_of`.
+        """
+        match e:
+            case Complex():
+                return Type.COMPLEX
+            case BinOp(left=lhs, right=rhs) | Power(base=lhs, exponent=rhs):
+                if Type.COMPLEX in (self.type_of(lhs), self.type_of(rhs)):
+                    return Type.COMPLEX
+            case Call(name=n) if (key := ap2_name(n)) in _COMPLEX_ROUTINES:
+                real = key in _REAL_PARTS or key in ("MRE", "MIM")
+                return Type.FLOAT if real else Type.COMPLEX
+            case _:
+                pass
+        return super().type_of(e)
+
+    @override
+    def shape_of(self, e: Expr) -> Shape:
+        """``x+/y`` has its parts' shape (1967 p.23), and a complex
+        routine its argument's; the rest as `NonScalarWalk.shape_of`.
+        """
+        match e:
+            case Complex(re=re):
+                return self.shape_of(re)
+            case Call(name=n, args=(first, *_)) if (
+                ap2_name(n) in _COMPLEX_ROUTINES
+            ):
+                return self.shape_of(first)
+            case _:
+                return super().shape_of(e)
+
+    def is_complex(self, sym: Symbol) -> bool:
+        """Say whether SYM is complex."""
+        return sym.type is Type.COMPLEX
+
+    def scalar_operands(self, *exprs: Expr) -> None:
+        """Refuse a complex operation with a vector or matrix operand
+        until Task 14.
+        """
+        if any(self.shape_of(e) is not Shape.SCALAR for e in exprs):
+            self.not_yet(LATER_NONSCALAR)
+
+    # -------------------------------------------------------- values
+
+    @override
+    def gen(self, e: Expr, want: Type, *, top: bool = False) -> None:
+        """Leave a complex value in U and R (`complex_value`); the rest as
+        `Generator.gen`.
+        """
+        if want is Type.COMPLEX or self.type_of(e) is Type.COMPLEX:
+            self.complex_value(e)
+            return
+        super().gen(e, want, top=top)
+
+    def complex_value(self, e: Expr) -> None:
+        """Leave E's value in U (real part) and R (imaginary part), and,
+        after an operation, in CMPLX (LIB67 p.30).  A real or integer E
+        is floated and gets a zero imaginary part (1967 p.96).
+        """
+        if self.type_of(e) is not Type.COMPLEX:
+            self.gen(e, Type.FLOAT, top=True)
+            self.emit("LDR", "@Z")
+            return
+        if (at := self.pair_at(e)) is not None:
+            self.emit("CLA,DBL", at)
+            return
+        self.computed(e)
+
+    def computed(self, e: Expr) -> bool:
+        """Leave the complex value E, which has no operand of its own, in
+        U and R; return whether CMPLX holds it too.
+        """
+        match e:
+            case BinOp(op=op, left=lhs, right=rhs):
+                self.scalar_operands(lhs, rhs)
+                self.operation(_ROUTINES[op], lhs, rhs)
+                return True
+            case Power():
+                self.complex_power(e)
+                return True
+            case Neg(e=x):
+                # Inline (planner's call 104): CLA -x, LDR -x+1.
+                at = self.complex_operand(x)
+                self.emit("CLA", "-" + at)
+                self.emit("LDR", "-" + self.imaginary(at))
+                return False
+            case Complex(re=re, im=im):
+                self.scalar_operands(re, im)
+                self.cartesian(re, im)
+                return False
+            case Sub():
+                self.emit("CLA,DBL", self.complex_element(e, store=False))
+                return False
+            case Call():
+                self.call(e)  # refuses it: a complex function, or routine
+                raise AssertionError(e)  # pragma: no cover
+            case Name():  # a complex function executed implicitly
+                return self.not_yet(LATER_CALLS)
+            case _:  # pragma: no cover - analysis types no other
+                return self.not_yet(f"the complex value {type(e).__name__}")
+
+    def pair_at(self, e: Expr) -> str | None:
+        """Return the operand of E's real part if E needs no code: a
+        named complex scalar, a complex LET constant, or a constant
+        ``x+/y``.  A complex function's name is a call (Task 15).
+        """
+        match e:
+            case Name(name=n):
+                sym = self.symbol(n)
+                if not self.is_complex(sym) or sym.function:
+                    return None
+                if sym.shape is not Shape.SCALAR:
+                    return self.not_yet(LATER_NONSCALAR)
+                match sym.storage:
+                    case Storage.INTERNAL | Storage.CONSTANT:
+                        return self.storage_label(sym)
+                    case Storage.EXTERNAL:
+                        return "*" + self.ref(sym)
+                    case _:
+                        return self.not_yet(LATER_CALLS)
+            case Complex(re=re, im=im):
+                parts = _constant(re), _constant(im)
+                if parts[0] is None or parts[1] is None:
+                    return None
+                return self.constant_pair(parts[0], parts[1])
+            case _:
+                return None
+
+    def complex_operand(self, e: Expr) -> str:
+        """Return the operand of the real part of a pair holding E's
+        value, the imaginary part at +1 (planner's call 98): a named
+        scalar, a constant, ←Qn, or CMPLX after an operation.  A real
+        or integer E is a pair with a zero imaginary part: a constant
+        ←Kn, or ←Qn.
+        """
+        if (at := self.pair_at(e)) is not None:
+            return at
+        if self.type_of(e) is not Type.COMPLEX:
+            if (x := _constant(e)) is not None:
+                return self.constant_pair(x, 0.0)
+            self.complex_value(e)
+        elif self.computed(e):
+            return self.cmplx()
+        pair = self.new_pair()
+        self.emit("STO,DBL", pair)
+        return pair
+
+    def kept(self, at: str, later: Expr) -> str:
+        """Return the operand AT, copied from CMPLX to a fresh ←Qn if the
+        code of LATER may change CMPLX (a call, a power, or a complex
+        operation); U and R still hold it.
+        """
+        if at != _CMPLX_AT or not self.changes_cmplx(later):
+            return at
+        pair = self.new_pair()
+        self.emit("STO,DBL", pair)
+        return pair
+
+    def changes_cmplx(self, e: Expr | Pred) -> bool:
+        """Say whether E's code may call a routine, which may change
+        CMPLX: a call, a function's name, a power or a complex operation.
+        """
+        match e:
+            case Call() | Power():
+                return True
+            case Name(name=n):
+                return self.symbol(n).function
+            case BinOp(left=lhs, right=rhs):
+                return (
+                    self.type_of(e) is Type.COMPLEX
+                    or self.changes_cmplx(lhs)
+                    or self.changes_cmplx(rhs)
+                )
+            case Complex(re=lhs, im=rhs):
+                return self.changes_cmplx(lhs) or self.changes_cmplx(rhs)
+            case Neg(e=x):
+                return self.changes_cmplx(x)
+            case Sub(indices=ix):
+                return any(self.changes_cmplx(i) for i in ix)
+            case _:
+                return not isinstance(e, Num)
+
+    def cartesian(self, re: Expr, im: Expr) -> None:
+        """Leave ``re+/im`` in U and R, each part floated (1967 p.23 rule
+        2): the real part, then ``LDR`` of the imaginary part's operand;
+        or the imaginary part brought to R by ``LDR U`` before the real
+        part's operand is loaded; or both computed, the imaginary part
+        kept in a temporary (`Generator.save`) meanwhile.
+        """
+        if (im_at := self.operand(im, Type.FLOAT)) is not None:
+            self.gen(re, Type.FLOAT, top=True)
+            self.emit("LDR", im_at)
+            return
+        self.gen(rearrange_in(self.info, im), Type.FLOAT, top=True)
+        if (re_at := self.operand(re, Type.FLOAT)) is not None:
+            self.emit("LDR", "U")
+            self.emit("CLA", re_at)
+            return
+        temp = self.save()
+        self.gen(rearrange_in(self.info, re), Type.FLOAT, top=True)
+        if temp == "B6":
+            self.emit("LDR", "B6-1", "B6-1")
+        else:
+            self.emit("LDR", temp)
+            self.free.append(temp)
+            self.free.sort()
+
+    def operation(self, routine: str, left: Expr, right: Expr) -> None:
+        """``left op right`` by ROUTINE, CADD, CSUB, CMPY or CDIV: the
+        operands' real-part addresses in B1 and B2 (LIB67 p.30, p.74,
+        p.55, p.44; planner's call 98).
+        """
+        a = self.kept(self.complex_operand(left), right)
+        b = self.complex_operand(right)
+        self.emit("CLA", "@" + a, "U->B1")
+        self.emit("CLA", "@" + b, "U->B2")
+        self.tsr(self.routine(routine))
+
+    def complex_power(self, e: Power) -> None:
+        """``A^K`` of a complex A or K (LIB67 p.79, p.46, p.37): CXEXP
+        with R the integer power, CFEXP with R the floating power, CCEXP
+        with R's address part the complex power's address; U's address
+        part is the base's address.  A real base of a complex power is a
+        pair with a zero imaginary part.
+        """
+        self.scalar_operands(e.base, e.exponent)
+        kind = self.type_of(e.exponent)
+        base = self.kept(self.complex_operand(e.base), e.exponent)
+        if kind is Type.COMPLEX:
+            power = self.complex_operand(e.exponent)
+            self.emit("CLA", "@" + power, "U->R")
+        elif (text := self.operand(e.exponent, kind)) is not None:
+            self.emit("LDR", text)
+        else:
+            self.gen(rearrange_in(self.info, e.exponent), kind, top=True)
+            self.emit("LDR", "U")
+        self.emit("CLA", "@" + base)
+        self.tsr(self.routine(_POWERS[kind]))
+
+    def complex_element(self, sub: Sub, *, store: bool) -> str:
+        """Load SUB's indices; return the operand of its real part, whose
+        imaginary part a DBL order reaches through ditto's reference
+        word (AL68 p.9; 1967 p.80).
+        """
+        sym = self.symbol(sub.base)
+        if sym.shape is Shape.ARRAY:
+            self.not_yet(LATER_NONSCALAR)
+        if sym.storage is Storage.PARAMETER:
+            self.not_yet(LATER_CALLS)
+        return self.element(sub, store=store)
+
+    # -------------------------------------------------------- RE, IM, MOD
+
+    @override
+    def call(self, c: Call) -> None:
+        """RE and IM inline, MOD by name (planner's call 110; LIB67 p.3,
+        p.117).  The other complex routines, and a program called with a
+        complex argument or giving a complex result, wait for later
+        tasks; the rest as `Generator.call`.
+        """
+        key = ap2_name(c.name)
+        if key in _REAL_PARTS:
+            (arg,) = c.args
+            self.scalar_operands(arg)
+            at = self.complex_operand(arg)
+            if key == "MOD":
+                # Two words on the B6-list (LIB67 p.17-19).
+                self.emit("BAU+2", "@" + at, "B6+1", setu="Z")
+                self.emit("BAU+2", "@" + self.imaginary(at), "B6+1", setu="Z")
+                self.tsr(self.routine("MOD"))
+            else:
+                self.emit("CLA", self.imaginary(at) if key == "IM" else at)
+            return
+        if key in _COMPLEX_ROUTINES:
+            self.not_yet(f"the complex routine {key}")
+        if key not in self.library and (
+            self.type_of(c) is Type.COMPLEX
+            or any(self.complex_argument(a) for a in c.args)
+        ):
+            self.not_yet(LATER_CALLS)
+        super().call(c)
+
+    def complex_argument(self, arg: Expr) -> bool:
+        """Say whether ARG, an argument, is complex.  A library function
+        passed by its name alone (1967 p.16) is not.
+        """
+        if isinstance(arg, Name) and ap2_name(arg.name) not in (
+            self.info.symbols
+        ):
+            return False
+        return self.type_of(arg) is Type.COMPLEX
+
+    # -------------------------------------------------------- stores
+
+    @override
+    def equation(self, eq: Equation) -> None:
+        """``G = E`` and ``A_(I,J) = E`` with G or A complex: E's value,
+        then `store_complex`; the rest as `Generator.equation`.
+        """
+        if not self.complex_target(eq.target):
+            super().equation(eq)
+            return
+        self.complex_value(rearrange_in(self.info, eq.value))
+        self.store_complex(eq.target)
+
+    def complex_target(self, target: Name | Sub) -> bool:
+        """Say whether TARGET is a complex scalar or element, refusing a
+        complex vector or matrix (Task 14).
+        """
+        name = target.base if isinstance(target, Sub) else target.name
+        sym = self.symbol(name)
+        if not self.is_complex(sym):
+            return False
+        if isinstance(target, Name) and sym.shape is not Shape.SCALAR:
+            self.not_yet(LATER_NONSCALAR)
+        return True
+
+    def store_complex(self, target: Name | Sub) -> None:
+        """Store U and R in TARGET by ``STO,DBL`` (planner's call 98).
+
+        An element's indices are loaded while the value waits in a fresh
+        ←Qn, as a real element's value waits on the B6-list (SUBR words
+        170-173); then ``CLA,DBL ←Qn`` and ``STO,DBL`` through the
+        element's reference word, which reaches ditto's block too (AL68
+        p.9; our choice, where the plan has two stores).
+        """
+        if isinstance(target, Name):
+            at = self.pair_at(target)
+            if at is None:  # pragma: no cover - `complex_target` checked
+                raise AssertionError(target)
+            self.emit("STO,DBL", at)
+            return
+        pair = self.new_pair()
+        self.emit("STO,DBL", pair)
+        at = self.complex_element(target, store=True)
+        self.emit("CLA,DBL", pair)
+        self.emit("STO,DBL", at)
+
+    @override
+    def store_u(self, target: Name | Sub) -> None:
+        """Store a complex value, in U and R, by `store_complex`."""
+        if self.complex_target(target):
+            self.store_complex(target)
+            return
+        super().store_u(target)
+
+    @override
+    def cond_assign(
+        self,
+        target: Name | Sub,
+        cases: tuple[tuple[Expr, Pred | None], ...],
+    ) -> None:
+        """``G = E1 if P1, ..., En+1`` with G complex: each real case is
+        made complex (1967 p.96), so that each leaves U and R set for
+        the one store; the rest as `Commands.cond_assign`.
+        """
+        if self.complex_target(target):
+            cases = tuple(
+                (
+                    v
+                    if self.type_of(v) is Type.COMPLEX
+                    else Complex(v, Num(0.0, "float")),
+                    p,
+                )
+                for v, p in cases
+            )
+        super().cond_assign(target, cases)
+
+    # -------------------------------------------------------- later tasks
+
+    @override
+    def io(self, st: Io) -> None:
+        """Input and output of a complex name waits for Task 16."""
+        if any(self.is_complex(self.symbol(n)) for n in st.names):
+            self.not_yet(LATER_IO)
+        super().io(st)
+
+    @override
+    def erase(self, st: Erase) -> None:
+        """ERASE of a complex vector or matrix waits for Task 14."""
+        if any(self.is_complex(self.symbol(n)) for n in st.names):
+            self.not_yet(LATER_NONSCALAR)
+        super().erase(st)
+
+    @override
+    def scribe(self, c: Call) -> None:
+        """SCRIBE of a complex argument waits for Task 16 (call 101)."""
+        if any(self.complex_argument(a) for a in c.args):
+            self.not_yet(LATER_IO)
+        super().scribe(c)
+
+
+def _constant(e: Expr) -> float | None:
+    """Return the value of a decimal number, signed or not, else None."""
+    match e:
+        case Num(value=v, kind=kind) if kind != "octal":
+            return float(v)
+        case Neg(e=Num(value=v, kind=kind)) if kind != "octal":
+            return -float(v)
+        case _:
+            return None

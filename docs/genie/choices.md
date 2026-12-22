@@ -210,6 +210,15 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     MOD's complex argument is two arguments on the B6-list, the addresses of the real and the imaginary part (LIB67 p.17-19: "Two words are used on the B6-list for each complex argument"), dropped; its real result is in U and T7.
     A zero base gives 0, with the error line `ERROR IN NAME ARGUMENT x`, x the base's real part as PRINT prints it, except for CXEXP to a positive power, which gives 0 alone (LIB67 p.79).
     A part of a result that no word holds stops the run (call 13); CXEXP takes a floating R at its mantissa, as FXEXP does.
+    Code generation (Task 13):
+    - A complex internal is two words after END, or two private words PF+i and PF+i+1 of an RSEQ (1967 p.85); a complex LET constant is two DEC words under its name, and any other complex constant a pair `←Kn` after END (`←K1`, `←K2`, ...).
+    - A complex external has two reference words, its name's, then ditto's (`REF ←←←←←`, labelled with the name's label and a `.`), at +1; so has CMPLX.
+      `CLA,DBL *G` and `STO,DBL *G` reach both parts, as a DBL order repeats for R "with the original F4 address + 1" (AL68 p.9), here ditto's reference word.
+    - An element of a complex vector or matrix is reached the same way, through the name's and ditto's codewords with the same indices: one `CLA,DBL` or `STO,DBL`, not two stores; a stored value waits in a fresh `←Qn` while the indices are loaded.
+    - An operand that is not a named scalar or a constant is put in a fresh pair `←Qn` (numbered as ←Pn are), or left in CMPLX when the code of the other operand calls no routine; an element operand always goes to `←Qn`.
+    - A real or integer operand of a complex operation is made a pair with a zero imaginary part, a constant `←Kn` or a `←Qn`, and the complex routine called: 1967 p.25 rule 8 makes the result complex and LIB67 gives no mixed routine.
+      A real value stored into a complex name is floated, then `LDR @Z` and the store (call 102).
+    - A real base of a complex power is such a pair, with CCEXP.
 102. **Mixed stores** (1967 p.96).
     A real or integer value stored into a complex name gets p.96's comment, `equating unlike types: G is complex, right side is floating point`; it is made complex, with a zero imaginary part.
     A complex value stored into any other name is the error `X is floating point; a complex value cannot be stored in it (1967 p.96)`, since a two-word store over one word would overwrite the next word.
@@ -217,6 +226,7 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     The elements of FOR may not be complex: "All elements must be scalars, either integer or floating point" (1967 p.33).
 103. **CDIV by zero** ([`cdiv-zero`](reconstructions.md)) stops the run with `GENIE: CDIV: division by zero`.
     LIB67 p.44 says "Errors: none", and call 13 covers what the manual does not.
+104. **Unary minus of a complex value** is inline, `CLA -x` and `LDR -x+1`, x the operand of its real part: after an operation, CMPLX's, or a `←Qn` the value is stored in; CSUB is not called.
 105. **`+/` and `-/` grammar** (1967 p.23).
     An operand of `+/` is a primary (a name, a number, an element, a call) or a parenthesised expression, or a minus and a number, as LET's `-3.2+/5.19` (1967 p.18).
     Any other operand, or `x+/y` as one term of a larger formula, is the error `x+/y in a larger formula must be in parentheses (1967 p.23)`; `x+/y` may stand alone as a whole right side or a whole argument.
@@ -230,4 +240,5 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     A complex argument to another library routine is `NAME has no complex form (LIB67 p.8)`; SCRIBE and PRESCRIBE take any value.
     RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
     A C- or M-form the program names itself, such as CSQR, is still refused as not implemented until the task that implements it.
-    Until milestone 3 generates complex code, a program that needs a complex value is refused at the first line needing one with `not implemented yet: complex code generation (milestone 3)`.
+    RE and IM of a complex scalar are a load of its real or imaginary part, with no call; MOD pushes the addresses of its argument's two parts.
+    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex vectors and matrices`, `complex parameters, results and calls` (a complex parameter or RESULT, or a program called with a complex argument or giving a complex result), `complex input and output` (SCRIBE of a complex argument too), and `the complex routine NAME` for the other complex routines.

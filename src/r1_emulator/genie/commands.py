@@ -219,7 +219,12 @@ class Commands(Emitter):
         names = [n for e in exprs for n in _names(e)]
         for n in reversed(names):
             sym = self.info.symbols.get(ap2_name(n))
-            if sym is None or sym.function or sym.shape is not Shape.SCALAR:
+            if (
+                sym is None
+                or sym.function
+                or sym.shape is not Shape.SCALAR
+                or sym.type is Type.COMPLEX  # two words (1967 p.96)
+            ):
                 continue
             if sym.storage not in (
                 Storage.INTERNAL,

@@ -49,7 +49,7 @@ There were two GENIE dialects.
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K (the 1968 machine with no `--era`) |
 
 1967 GENIE is the default.
-It is implemented except for complex numbers (COMPLEX, `+/` and `-/`, the complex library, ←Qn and INVERT), which parse and are typed but are refused by code generation with `not implemented yet: complex code generation (milestone 3)`, and for ACCEPT and DISPLAY, which compile but stop the run if reached, deferred until the emulator models the console typewriter and the storage scope (planner's call 52).
+It is implemented except for parts of complex numbers: complex scalars compile and run (COMPLEX, `+/` and `-/`, `+ - * /`, powers, RE, IM and MOD), but complex vectors and matrices, complex parameters, results and calls, complex input and output, the rest of the complex library, and INVERT are refused by code generation with `not implemented yet: ... (milestone 3)`; and except for ACCEPT and DISPLAY, which compile but stop the run if reached, deferred until the emulator models the console typewriter and the storage scope (planner's call 52).
 Library names of the 1967 vocabulary that are not implemented (FFT, MINDEX, ...) are refused with `not implemented yet: NAME` (planner's call 59).
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
@@ -238,7 +238,7 @@ The `io-read` demos are the exception: they READ the tape the `io` demos punch, 
 
 The compiler's comments, such as those on stores between unlike types (1964 p.83; 1967 p.29), go to standard error.
 An error in a file is reported as `FILE: line N: message`, and `r1 genie` exits with status 1.
-A construct not implemented yet is such an error: `x.genie: line 3: not implemented yet: complex code generation (milestone 3)`.
+A construct not implemented yet is such an error: `x.genie: line 3: not implemented yet: complex input and output (milestone 3)`.
 `--run` with no programs to run (a file of definition sets with no programs) says `no programs to run`.
 A run that does not end normally prints `halted: REASON DETAIL` on standard error and exits with status 1; the printer lines before it are printed.
 An error found by a runtime routine that stops the run has a detail that starts `GENIE:`, such as `GENIE: DATA: the data tape ended`.
