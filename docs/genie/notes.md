@@ -126,6 +126,9 @@ Both dialects:
   A single one goes in T7 the same way, our choice: p.80-81 name only an expression among a group, and the called program reads its parameter through T7 while it uses U\* for its own work, so the value cannot be left in U\* as INV's is.
   After the call each such ←Pn is freed by STEX, as 1967 p.91 frees it; 1964 does not say, and freeing it is our choice.
   A scalar result waits on the B6-list meanwhile.
+- **Conditional vector and matrix equations** (call 75; 1964 p.25, 1967 p.30), `W = V if A < 0.0, U`, take the scalar template of SUBR words 146-173: each case builds its value in U\*, every case jumps to one store, the store template (1964 p.83; 1967 p.95, aimed at an ARRAY element's codeword in 1967), and with no default a last case that fails skips it, so the target is untouched.
+  Nothing is preloaded into T4-T6, as a non-scalar equation preloads nothing.
+  A conditional `RESULT = ...` of a non-scalar leaves the case's value in U\* (call 74).
 - **Implicit-only names** (call 72): `EXECUTE` of a library function that 1964 p.14 lists for implicit use (the eight functions, LENGTH, ROW, COL, FIX, INV, TRAN and EVEN) is the error `NAME may be used only implicitly (1964 p.14)`.
 
 1967 GENIE (the module docstring of `genie.codegen67` has them too):
@@ -156,6 +159,8 @@ Both dialects:
   The routines take the old codeword as an ARRAY's when it has the a-bit and also one of: it is that mark; it has no `*` bit (a vector of codewords); or its block's first word, the first row's codeword, has the a-bit (a matrix of codewords).
   A codeword without the a-bit is never an ARRAY's (`matrices._is_array`).
   The weakness: VSPAC or MSPAC reached from an AP2 line, or passed as a function argument, does not mark an ARRAY.
+- **ARRAY elements in formulas** (call 76): analysis records the shape it gives each `A_J`, a vector or the matrix of `INFER MATRIX` where the element stands, and code generation reads it, so `W = M*Q_1 + V` and `S = Q_1*V + 1.0` compile.
+  The element's contents must have that shape when the program runs, as call 47 already assumes; nothing checks it.
 - **ARRAY elements.** `(A_J)_K` keeps element J's codeword address, with the `*` bit, in the private word `←ELMT`, and addresses K through it, the indices again from B1 (p.26 rule 12 says only "restarted with B1").
 - **A matrix power** loads R with the power (`LDR`, or `LDR U` for a computed one), U with the codeword address, and calls MPOWE (PFIT words 271-273); an integer matrix is floated by MFLT first.
 - **FORMAT** words stand where they are written, with no branch around them (1967 p.46; control must not reach them), as EXAMPLE3's HEADER, IN and OUT at 51, 61 and 72 (p.70).

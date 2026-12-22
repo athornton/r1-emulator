@@ -65,12 +65,20 @@ class NonScalar1967(NonScalarWalk):
         self.tsr(self.routine("float"))
 
     @override
-    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """Code a vector or matrix equation: the value to U*, then stored
-        by the inline template of p.95 (planner's call 57).
+    def nonscalar_assign(self, target: Symbol | Sub, value: Expr) -> None:
+        """Code a vector or matrix equation, or one of an ARRAY's element
+        (1967): `make_accumulator`, then `store_nonscalar`.
         """
-        self.accumulate(rearrange_in(self.info, value), target.type)
-        self.store_accumulator(target)
+        self.make_accumulator(target, value)
+        self.store_nonscalar(target)
+
+    @override
+    def make_accumulator(self, target: Symbol | Sub, value: Expr) -> None:
+        """Leave the value of a vector or matrix equation in U*, of
+        TARGET's type; `store_nonscalar` stores it by the inline template
+        of p.95 (planner's call 57).
+        """
+        self.accumulate(rearrange_in(self.info, value), self.held_type(target))
 
     @override
     def equation(self, eq: Equation) -> None:
@@ -79,10 +87,7 @@ class NonScalar1967(NonScalarWalk):
         """
         target = eq.target
         if isinstance(target, Sub) and self.is_array(target.base):
-            sym = self.symbol(target.base)
-            self.accumulate(rearrange_in(self.info, eq.value), sym.type)
-            self.element_codeword(target, "B1")
-            self.store_accumulator_at_b1()
+            self.nonscalar_assign(target, eq.value)
             return
         super().equation(eq)
 

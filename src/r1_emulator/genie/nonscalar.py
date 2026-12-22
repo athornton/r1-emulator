@@ -259,6 +259,26 @@ class NonScalarWalk(Generator):
             self.emit("CLA", "B6-1", "B6-1")
         self.emit("AB6", minus(1))
 
+    @override
+    def store_nonscalar(self, target: Symbol | Sub) -> None:
+        """Store U* in TARGET by the store template (1964 p.83; 1967
+        p.95), aimed at an ARRAY element's codeword through
+        `element_codeword` (planner's call 47).
+        """
+        if isinstance(target, Sub):
+            self.element_codeword(target, "B1")
+            self.store_accumulator_at_b1()
+            return
+        self.store_accumulator(target)
+
+    def held_type(self, target: Symbol | Sub) -> Type:
+        """Return the type of what TARGET holds: an ARRAY's elements
+        have the ARRAY's.
+        """
+        if isinstance(target, Sub):
+            return self.symbol(target.base).type
+        return target.type
+
     def direct(self, e: Expr, want: Type) -> Symbol | None:
         """Return E's symbol if E names a non-scalar that a routine can
         take as it is: not an integer one wanted floating.
@@ -269,8 +289,10 @@ class NonScalarWalk(Generator):
         return sym
 
     def shape_of(self, e: Expr) -> Shape:
-        """Return the shape of E's value; ARRAY for an ARRAY's element,
-        which may be a vector or a matrix (planner's call 47).
+        """Return the shape of E's value.  An ARRAY's element is a vector
+        or a matrix (planner's call 47), the shape analysis gave it
+        where it stands (call 76): its contents must match that shape at
+        run time, as call 47 assumes.
         """
         match e:
             case Name():
@@ -284,7 +306,9 @@ class NonScalarWalk(Generator):
                     return lib.result
                 return self.symbol(n).shape
             case Sub(base=b):
-                return Shape.ARRAY if self.is_array(b) else Shape.SCALAR
+                if self.is_array(b):
+                    return self.info.element_shapes[id(e)]
+                return Shape.SCALAR
             case Neg(e=x) | Abs(e=x) | Power(base=x):
                 return self.shape_of(x)
             case BinOp(left=lhs, right=rhs, op=op):
@@ -296,19 +320,12 @@ class NonScalarWalk(Generator):
 
     def combined(self, op: str, left: Shape, right: Shape) -> Shape:
         """Return the shape of ``left op right`` (1964 p.21; 1967 p.23-24
-        rules 4-6), as analysis has checked it.  An ARRAY's element in a
-        product with another non-scalar inside a larger formula is not
-        generated yet: which of a vector and a matrix it is is not known
-        here.  A product's shape is asked for only when it is an operand
-        of another operation, so ``S = Q_1*V`` and ``W = M*Q_1`` are
-        generated.
+        rules 4-6), as analysis has checked it.
         """
         if left is Shape.SCALAR:
             return right
         if right is Shape.SCALAR or op in "+-":
             return left
-        if Shape.ARRAY in (left, right):
-            self.not_yet("a product with an ARRAY's element inside a formula")
         if left is Shape.VECTOR and right is Shape.VECTOR:
             return Shape.SCALAR
         if left is Shape.MATRIX and right is Shape.MATRIX:

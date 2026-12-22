@@ -95,7 +95,9 @@ class Commands(Emitter):
         def operand(self, e: Expr, want: Type) -> str | None: ...
         def type_of(self, e: Expr) -> Type: ...
         def gen(self, e: Expr, want: Type, *, top: bool = False) -> None: ...
-        def nonscalar_assign(self, target: Symbol, value: Expr) -> None: ...
+        def nonscalar_assign(
+            self, target: Symbol | Sub, value: Expr
+        ) -> None: ...
         def store_element(self, target: Sub, value: Expr) -> None: ...
         def store_u(self, target: Name | Sub) -> None: ...
         def branch_false(self, p: Pred, false: Mark) -> None: ...
@@ -104,6 +106,18 @@ class Commands(Emitter):
         def label(self, name: str) -> str: ...
         def io(self, st: Io) -> None: ...
         def inline(self, st: Ap2 | Bcd | Numbers) -> None: ...
+
+    # ------------------------------------------- the non-scalar hooks
+
+    def make_accumulator(self, target: Symbol | Sub, value: Expr) -> None:
+        """Leave VALUE, to be stored in TARGET, in U*: each dialect's."""
+        raise NotImplementedError
+
+    def store_nonscalar(self, target: Symbol | Sub) -> None:
+        """Store U* in TARGET, a vector or matrix or an ARRAY's element:
+        each dialect's.
+        """
+        raise NotImplementedError
 
     # -------------------------------------------------------- commands
 
@@ -266,29 +280,49 @@ class Commands(Emitter):
         (words 147-167); the store follows the last case (words 170-173).
         Without a default, a last case that fails skips the store, as
         the jump's does (our choice; the listing has a default).
+
+        A vector or matrix target, or an ARRAY's element, takes the same
+        template (planner's call 75; 1964 p.25, 1967 p.30): each case
+        makes its value in U* (`make_accumulator`), and the one store is
+        the store template (`store_nonscalar`; 1964 p.83, 1967 p.95), an
+        element's through its codeword.  Nothing is preloaded, as a
+        non-scalar equation preloads nothing.  With no default and every
+        predicate false, nothing is made or stored.
         """
         sym = self.symbol(
             target.base if isinstance(target, Sub) else target.name
         )
+        dest: Symbol | Sub | None = None  # a non-scalar target
         if isinstance(target, Name) and sym.shape is not Shape.SCALAR:
-            self.not_yet("conditional vector and matrix equations")
+            dest = sym
+        elif isinstance(target, Sub) and sym.shape is Shape.ARRAY:
+            dest = target
         exprs: list[Pred] = [v for v, _ in cases]
         exprs += [p for _, p in cases if p is not None]
         self.temporaries_for([*exprs, target])
-        self.preload([e for v, p in cases for e in (p, v) if e is not None])
+        if dest is None:
+            self.preload(
+                [e for v, p in cases for e in (p, v) if e is not None]
+            )
         store, end = Mark(), Mark()
         for k, (value, pred) in enumerate(cases):
             last = k == len(cases) - 1
             following = end if last else Mark()
             if pred is not None:
                 self.branch_false(pred, following)
-            expr = rearrange_in(self.info, value)
-            self.gen(expr, self.type_of(expr), top=True)
+            if dest is not None:
+                self.make_accumulator(dest, value)
+            else:
+                expr = rearrange_in(self.info, value)
+                self.gen(expr, self.type_of(expr), top=True)
             if not last:
                 self.transfer("TRA", store)
                 self.place(following)
         self.place(store)
-        self.store_u(target)
+        if dest is not None:
+            self.store_nonscalar(dest)
+        else:
+            self.store_u(target)
         self.place(end)
         self.preloaded = {}
 

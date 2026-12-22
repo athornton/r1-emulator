@@ -51,6 +51,7 @@ from .nodes import (
 
 if TYPE_CHECKING:
     from .analyse import ProgramInfo
+    from .library import Shape
 
 __all__ = ["rearrange", "rearrange_in", "reorder", "temporaries"]
 
@@ -247,7 +248,9 @@ def _signed(op: str, e: Expr) -> tuple[str, Expr]:
     return op, e
 
 
-def _string(expr: BinOp, keep: Collection[Expr]) -> Expr:
+def _string(
+    expr: BinOp, keep: Collection[Expr], shapes: dict[int, Shape] | None
+) -> Expr:
     """Rearrange one +/- or x// string (1964 p.88-89).
 
     Constants go left, then complex terms by temporaries needed (most
@@ -260,11 +263,15 @@ def _string(expr: BinOp, keep: Collection[Expr]) -> Expr:
     additive = expr.op in "+-"
     ops = "+-" if additive else "*/"
     if any(n in keep for n in _chain(expr, ops)):
-        return BinOp(expr.op, _walk(expr.left, keep), _walk(expr.right, keep))
+        return BinOp(
+            expr.op,
+            _walk(expr.left, keep, shapes),
+            _walk(expr.right, keep, shapes),
+        )
     items = _flatten(expr, ops)
     if additive:
         items = [_signed(op, e) for op, e in items]
-    items = [(op, _walk(e, keep)) for op, e in items]
+    items = [(op, _walk(e, keep, shapes)) for op, e in items]
     items = sorted(items, key=_rank)
     if not additive and items[0][0] == "/":
         lead = next(k for k, (op, _) in enumerate(items) if op == "*")
@@ -285,29 +292,51 @@ def _chain(e: Expr, ops: str) -> list[BinOp]:
     return out
 
 
-def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:  # noqa: C901 (one case a node)
+def _walk(  # noqa: C901 (one case a node)
+    expr: Expr, keep: Collection[Expr], shapes: dict[int, Shape] | None
+) -> Expr:
     match expr:
         case BinOp():
-            return _string(expr, keep)
+            return _string(expr, keep, shapes)
         case Neg(e=x):
-            return Neg(_walk(x, keep))
+            return Neg(_walk(x, keep, shapes))
         case Abs(e=x):
-            return Abs(_walk(x, keep))
+            return Abs(_walk(x, keep, shapes))
         case Not(e=x):
-            return Not(_walk(x, keep))
+            return Not(_walk(x, keep, shapes))
         case Power(base=b, exponent=x):
-            return Power(_walk(b, keep), _walk(x, keep))
+            return Power(_walk(b, keep, shapes), _walk(x, keep, shapes))
         case Sub(base=b, indices=ix):
-            return Sub(b, tuple(_walk(i, keep) for i in ix))
+            return _sub(
+                expr, tuple(_walk(i, keep, shapes) for i in ix), shapes
+            )
         case Call(name=n, args=args):
-            return Call(n, tuple(_walk(a, keep) for a in args))
+            return Call(n, tuple(_walk(a, keep, shapes) for a in args))
         case Rel(op=op, left=lhs, right=rhs):
-            return Rel(op, _walk(lhs, keep), _walk(rhs, keep))
+            return Rel(op, _walk(lhs, keep, shapes), _walk(rhs, keep, shapes))
         case ArrayRef(inner=inner, indices=ix):
-            sub = Sub(inner.base, tuple(_walk(i, keep) for i in inner.indices))
-            return ArrayRef(sub, tuple(_walk(i, keep) for i in ix))
+            sub = Sub(
+                inner.base,
+                tuple(_walk(i, keep, shapes) for i in inner.indices),
+            )
+            return ArrayRef(sub, tuple(_walk(i, keep, shapes) for i in ix))
         case Num() | Name() | Address():
             return expr
+
+
+def _sub(
+    sub: Sub, indices: tuple[Expr, ...], shapes: dict[int, Shape] | None
+) -> Sub:
+    """Return SUB with INDICES rearranged: SUB itself if they are
+    unchanged, else a new node, which takes SUB's entry in SHAPES, the
+    shape analysis gave an ARRAY's element (planner's call 76).
+    """
+    if indices == sub.indices:
+        return sub
+    new = Sub(sub.base, indices)
+    if shapes is not None and id(sub) in shapes:
+        shapes[id(new)] = shapes[id(sub)]
+    return new
 
 
 def rearrange(expr: Expr) -> Expr:
@@ -321,11 +350,16 @@ def rearrange(expr: Expr) -> Expr:
     non-scalar term must keep its order.  Code generation uses
     `rearrange_in`, which knows the types.
     """
-    return _walk(expr, ())
+    return _walk(expr, (), None)
 
 
 def rearrange_in(info: ProgramInfo, expr: Expr) -> Expr:
     """Rearrange EXPR of INFO's program, leaving the strings in
-    ``info.as_written`` (Boolean or non-scalar) in their given order.
+    ``info.as_written`` (Boolean or non-scalar) in their given order.  An
+    ARRAY's element rebuilt with rearranged indices takes its entry in
+    ``info.element_shapes`` (`_sub`).  An entry left by a copy that has
+    since gone is never read: every ARRAY element code generation sees
+    was analysed, and is alive in ``info.body``, or is a copy that wrote
+    its own entry when it was made.
     """
-    return _walk(expr, info.as_written)
+    return _walk(expr, info.as_written, info.element_shapes)

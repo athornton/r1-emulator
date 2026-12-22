@@ -841,3 +841,230 @@ def test_computed_arguments_do_not_leak() -> None:
         results.append(result)
     once, many = results
     assert free_words(many) == free_words(once)
+
+
+# ------------------------------------------- conditional equations
+#
+# Planner's call 75 (1967 p.30): each case builds its value in U*, and
+# every case jumps to one shared store, the p.95 template.
+
+
+def test_conditional_vector_equation() -> None:
+    v, u = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]
+    _, result = run(
+        "    DATA V,U",
+        "    A = -1.0",
+        "    W = V if A < 0.0, U",
+        "    PRINT W",
+        "    A = 1.0",
+        "    W = V if A < 0.0, U",
+        "    PRINT W",
+        "    W = V+U if 5.0 < A",
+        "    PRINT W",
+        define=("VECTORS V,U,W",),
+        data=vdata(v) + vdata(u),
+    )
+    ok(result)
+    want = [
+        *format_print_1967([("W", Shape.VECTOR, vector(v))]),
+        *format_print_1967([("W", Shape.VECTOR, vector(u))]),
+        *format_print_1967([("W", Shape.VECTOR, vector(u))]),
+    ]
+    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
+
+
+def test_conditional_matrix_equation_frees_old() -> None:
+    # The store frees P's old block (STEX), so a second run of the
+    # command leaves STEX's count of inactive words as it was.
+    m = [[1.0, 2.0], [3.0, 4.0]]
+    results = []
+    for passes in (1, 2):
+        _, result = run(
+            "    INTEGER K,N",
+            "    DATA M",
+            "    K = 0",
+            f"    FOR N = 1,1,{passes}",
+            "    P = M*M if K = 1, TRAN(M)",
+            "    REPEAT",
+            define=("MATRICES M,P",),
+            data=mdata(m),
+        )
+        ok(result)
+        assert value(result, "P") == matrix([[1.0, 3.0], [2.0, 4.0]])
+        results.append(result)
+    once, twice = results
+    assert free_words(twice) == free_words(once)
+
+
+def test_conditional_array_element() -> None:
+    v, u = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]
+    _, result = run(
+        "    DATA V,U",
+        "    A = -1.0",
+        "    EXECUTE VSPACE(Q,1)",
+        "    Q_1 = V if A < 0.0, U",
+        "    B = (Q_1)_2",
+        "    PRINT B",
+        define=("VECTORS V,U", "ARRAY Q"),
+        data=vdata(v) + vdata(u),
+    )
+    ok(result)
+    want = format_print_1967([("B", Shape.SCALAR, [[float_word(2.0)]])])
+    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
+
+
+def test_conditional_computed_cases_do_not_leak() -> None:
+    # Review Focus 3 for the conditional template: every case's
+    # temporaries are freed, whichever case is taken, over 300 passes.
+    v, u = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]
+    results = []
+    for passes in (1, 300):
+        _, result = run(
+            "    INTEGER N",
+            "    DATA V,U",
+            f"    FOR N = 1,1,{passes}",
+            "    A = N - 2",
+            "    W = (V+U) - (V-U) if A < 0.0, 2.0 V if A = 0.0, (U+V) + U",
+            "    REPEAT",
+            "    PRINT W",
+            define=("VECTORS V,U,W",),
+            data=vdata(v) + vdata(u),
+        )
+        ok(result)
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+        results.append(result)
+    once, many = results
+    assert value(once, "W") == vector([2.0 * x for x in u])
+    want = [2.0 * x + y for x, y in zip(u, v, strict=True)]
+    assert value(many, "W") == vector(want)
+    assert free_words(many) == free_words(once)
+
+
+def test_conditional_equation_in_an_rseq() -> None:
+    # An RSEQ addresses its parameters through its own words (1967
+    # p.86); the conditional's cases and store use them as an equation's.
+    cs = compile67(
+        wrap(
+            "F(X,Y,R).=RSEQ",
+            "    A = X*Y",
+            "    R = X+Y if 100.0 < A, Y-X",
+            "END",
+            "TP(Z).=SEQ",
+            "    DATA V,U",
+            "    EXECUTE F(V,U,W)",
+            "END",
+            define=("VECTORS V,U,W,X,Y,R", "FUNCTION F"),
+        )
+    )
+    result = run_1967(
+        cs.programs,
+        data=vdata([1.0, 2.0, 3.0]) + vdata([4.0, 5.0, 6.0]),
+        entry="TP",
+    )
+    ok(result)
+    assert value(result, "W") == vector([3.0, 3.0, 3.0])
+
+
+# ------------------------------------------- ARRAY elements in formulas
+#
+# Planner's call 76: analysis records the shape it gave each element,
+# the INFER shape at that point, and code generation reads it.
+
+
+def test_array_element_product_in_formula() -> None:
+    _, result = run(
+        "    DATA M,V",
+        "    EXECUTE VSPACE(Q,1)",
+        "    Q_1 = V",
+        "    W = M*Q_1 + V",
+        "    PRINT W",
+        define=("MATRIX M", "VECTORS V,W", "ARRAY Q"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]) + vdata([1.0, 1.0]),
+    )
+    ok(result)
+    want = format_print_1967([("W", Shape.VECTOR, vector([4.0, 8.0]))])
+    assert_printout(result.printer, ["DATA M", "DATA V", *want])
+
+
+def test_array_element_dot_product_in_formula() -> None:
+    _, result = run(
+        "    DATA V",
+        "    EXECUTE VSPACE(Q,1)",
+        "    Q_1 = V",
+        "    S = Q_1*V + 1.0",
+        "    PRINT S",
+        define=("VECTOR V", "ARRAY Q"),
+        data=vdata([1.0, 1.0]),
+    )
+    ok(result)
+    assert result.printer[-1] == "S.    +3.000000000000e+00"
+
+
+def test_array_element_matrix_under_infer_matrix() -> None:
+    _, result = run(
+        "    INFER MATRIX",
+        "    DATA M",
+        "    EXECUTE VSPACE(Q,1)",
+        "    Q_1 = M",
+        "    P = Q_1*M + M",
+        define=("MATRICES M,P", "ARRAY Q"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]),
+    )
+    ok(result)
+    assert value(result, "P") == matrix([[8.0, 12.0], [18.0, 26.0]])
+
+
+def test_array_element_with_a_computed_index_in_formula() -> None:
+    # The index K+1 is rearranged with the formula; the element keeps
+    # the shape analysis gave it.
+    _, result = run(
+        "    INTEGER K",
+        "    DATA M,V",
+        "    K = 1",
+        "    EXECUTE VSPACE(Q,2)",
+        "    Q_2 = V",
+        "    W = M*Q_(K+1) + V",
+        "    PRINT W",
+        define=("MATRIX M", "VECTORS V,W", "ARRAY Q"),
+        data=mdata([[1.0, 2.0], [3.0, 4.0]]) + vdata([1.0, 1.0]),
+    )
+    ok(result)
+    want = format_print_1967([("W", Shape.VECTOR, vector([4.0, 8.0]))])
+    assert_printout(result.printer, ["DATA M", "DATA V", *want])
+
+
+def test_scalar_product_of_two_array_elements() -> None:
+    # Both operands are computed, so the left waits in a temporary; the
+    # product, a scalar in U, must survive STEX's free of it.  Before
+    # call 76 the elements' shapes were unknown and U was lost.
+    _, result = run(
+        "    DATA V,U",
+        "    EXECUTE VSPACE(Q,2)",
+        "    Q_1 = V",
+        "    Q_2 = U",
+        "    S = Q_1*Q_2",
+        "    PRINT S",
+        define=("VECTORS V,U", "ARRAY Q"),
+        data=vdata([1.0, 2.0, 3.0]) + vdata([4.0, 5.0, 6.0]),
+    )
+    ok(result)
+    assert result.printer[-1] == "S.    +3.200000000000e+01"
+
+
+def test_conditional_array_element_in_a_loop() -> None:
+    # The element's computed index is loaded once, at the shared store.
+    v, u = [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]
+    _, result = run(
+        "    INTEGER J",
+        "    DATA V,U",
+        "    EXECUTE VSPACE(Q,3)",
+        "    FOR J = 1,1,3",
+        "    Q_J = V if J < 2, U+V if J = 2, U",
+        "    REPEAT",
+        "    W = Q_1 + Q_2 + Q_3",
+        define=("VECTORS V,U,W", "ARRAY Q"),
+        data=vdata(v) + vdata(u),
+    )
+    ok(result)
+    want = [a + (b + a) + b for a, b in zip(v, u, strict=True)]
+    assert value(result, "W") == vector(want)

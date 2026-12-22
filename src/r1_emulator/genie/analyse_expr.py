@@ -106,6 +106,7 @@ class ExpressionAnalyser:
     symbols: dict[str, Symbol]
     comments: list[str]
     as_written: set[BinOp]
+    element_shapes: dict[int, Shape]
     formats: set[str]
     declared_order: list[str]
     params: list[Symbol]
@@ -242,7 +243,10 @@ class ExpressionAnalyser:
                 sym = self.use(b, line)
                 self.subscripts(ix, line)
                 if sym.shape is Shape.ARRAY:
-                    return sym.type, self.element_shape()  # 1967 p.26
+                    # 1967 p.26; kept for code generation (call 76)
+                    shape = self.element_shape()
+                    self.element_shapes[id(e)] = shape
+                    return sym.type, shape
                 return sym.type, Shape.SCALAR
             case Call():
                 return self.call(e, line, explicit=False)

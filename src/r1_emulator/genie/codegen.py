@@ -641,7 +641,7 @@ class Generator(Commands):
         raise NotImplementedError
 
     @override
-    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
+    def nonscalar_assign(self, target: Symbol | Sub, value: Expr) -> None:
         """Code a vector or matrix equation: the value in U*, then stored."""
         raise NotImplementedError
 

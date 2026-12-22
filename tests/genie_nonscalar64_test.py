@@ -696,3 +696,81 @@ def test_read_vector_tape_into_scalar_stops() -> None:
     )
     assert second.halt is Halt.HANG
     assert second.detail == "GENIE: READ V: the tape holds a vector or matrix"
+
+
+# --------------------------------------- conditional equations
+
+
+def test_conditional_vector_1964() -> None:
+    # Planner's call 75 (1964 p.25): each case builds its value in U*,
+    # and every case jumps to the one store of p.83.  With no default
+    # and the predicate false, W is untouched.
+    _, result = run(
+        "    DATA V,Y",
+        "    A = -1.0",
+        "    W = V if A < 0.0, Y",
+        "    PRINT W",
+        "    A = 1.0",
+        "    W = V if A < 0.0, Y",
+        "    PRINT W",
+        "    W = V+Y if 5.0 < A",
+        "    PRINT W",
+        define=("VECTORS V,Y,W",),
+        data=VECTORS,
+    )
+    ok(result)
+    assert_printout(
+        result.printer,
+        [
+            "DATA V",
+            "DATA Y",
+            *vector("W", 1.0, 2.0, 3.0),
+            *vector("W", 0.5, 0.25, 4.0),
+            *vector("W", 0.5, 0.25, 4.0),
+        ],
+    )
+
+
+def test_conditional_computed_cases_1964_do_not_leak() -> None:
+    # Review Focus 3 for the conditional template, over 300 passes.
+    results = []
+    for passes in (1, 300):
+        _, result = run(
+            "    INTEGER N",
+            "    DATA A,B",
+            f"    FOR N = 1,1,{passes}",
+            "    G = (A+B)*(A-B) if N = 1, 2.0 A if N = 2, (A+B) + B",
+            "    REPEAT",
+            "    PRINT G",
+            define=("MATRICES A,B,G",),
+            data=MATRICES,
+        )
+        ok(result)
+        results.append(result)
+    once, many = results
+    assert once.printer[-3:] == matrix("G", [[7.0, 13.0], [12.0, 20.0]])
+    assert many.printer[-3:] == matrix("G", [[1.0, 4.0], [5.0, 4.0]])
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_conditional_result_of_a_user_program() -> None:
+    # A conditional RESULT is left in U* by its case, as RESULT = ... is
+    # (planner's call 74).
+    cs = compile64(
+        wrap(
+            "F(Q).=SEQ",
+            "    RESULT = Q + Q if 100.0 < Q*Q, Q",
+            "END",
+            "TP(DUMMY).=SEQ",
+            "    DATA V",
+            "    W = F(V)",
+            "    PRINT W",
+            "END",
+            define=("VECTORS V,W,Q", "VECTOR FUNCTION F"),
+        )
+    )
+    result = run_1964(cs.programs, data="3, 1.0, 2.0, 3.0\n", entry="TP")
+    ok(result)
+    assert_printout(result.printer, ["DATA V", *vector("W", 1.0, 2.0, 3.0)])

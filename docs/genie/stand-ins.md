@@ -103,8 +103,6 @@ Every routine called by TSR returns through PF.
   - complex numbers and their routines;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59);
-  - conditional vector and matrix equations, `W = V if A < 0.0, U` (p.28 makes any simple arithmetic command conditional);
   - a call of a program whose single parameter is fast;
-  - a product of an ARRAY's element and another non-scalar inside a larger formula, such as `W = M*Q_1 + V` (a product that is the whole right side, `S = Q_1*V` or `W = M*Q_1`, compiles);
   - PRINT, DATA, PUNCH and READ of a fast parameter or of an RSEQ's private word, and a function in an I/O list.
 - SPIREL's monitoring, other than the `DATA NAME` lines.

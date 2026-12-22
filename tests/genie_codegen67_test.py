@@ -756,23 +756,11 @@ _ARRAYS = ("VECTORS V,W", "MATRIX M", "ARRAY Q")
 @pytest.mark.parametrize(
     ("lines", "define", "line", "construct"),
     [
-        (  # 1967 p.28: any simple arithmetic command may be conditional
-            ("F(A).=SEQ", "    W = V if A < 0.0, U", "END"),
-            ("VECTORS V,U,W",),
-            4,
-            "conditional vector and matrix equations",
-        ),
         (
             (*_FAST_CALL, "    EXECUTE G(2)", "END"),
             ("FUNCTIONS G",),
             7,
             "a call of G, whose parameter is fast",
-        ),
-        (  # top level, S = Q_1*V and W = M*Q_1 compile (below)
-            ("F(A).=SEQ", "    W = M*Q_1 + V", "END"),
-            _ARRAYS,
-            6,
-            "a product with an ARRAY's element inside a formula",
         ),
         (
             ("G(B3).=SEQ", "    PRINT B3", "END"),
@@ -806,7 +794,8 @@ def test_not_yet_names_milestone_3(
 
 
 def test_array_element_product_at_the_top_compiles() -> None:
-    # Only a product nested in a larger formula is refused (above).
+    # Milestone 3 also compiles one nested in a larger formula (planner's
+    # call 76; tests/genie_matrices_test.py).
     lines = ("F(A).=SEQ", "    S = Q_1*V", "    W = M*Q_1", "END")
     compile67(wrap(*lines, define=_ARRAYS))
 

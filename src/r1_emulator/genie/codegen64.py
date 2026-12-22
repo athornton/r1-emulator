@@ -118,7 +118,7 @@ from .codegen import mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import Shape, Type
-from .nodes import BinOp, Call, Expr, Io, Name, Num, Power
+from .nodes import BinOp, Call, Expr, Io, Name, Num, Power, Sub
 from .nonscalar import NonScalarWalk
 from .rules import RULES_1964
 
@@ -277,9 +277,17 @@ class Generator1964(NonScalarWalk):
         self.nonscalar_binop(e)
 
     @override
-    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """Code a vector or matrix equation: the value in U*, then stored
-        by the template of p.83 (words 37-44).
+    def nonscalar_assign(self, target: Symbol | Sub, value: Expr) -> None:
+        """Code a vector or matrix equation: `make_accumulator`, then
+        `store_nonscalar`.
+        """
+        self.make_accumulator(target, value)
+        self.store_nonscalar(target)
+
+    @override
+    def make_accumulator(self, target: Symbol | Sub, value: Expr) -> None:
+        """Leave the value of a vector or matrix equation in U*, for
+        `store_nonscalar` to store by the template of p.83 (words 37-44).
 
         The forms milestone 1 compiled keep their code: a named operand
         is copied to U* (*220, p.83), since *226 consumes its operand
@@ -289,9 +297,6 @@ class Generator1964(NonScalarWalk):
         is `accumulate`'s.  A call's result, INV's, TRAN's or a
         program's, is stored as it comes, as a named copy is: ``T =
         TRAN(K)`` keeps K's integers (planner's call 71).
-
-        A non-scalar RESULT is left in U* (p.78), not stored: the caller
-        takes it from there (planner's call 74).
         """
         value = rearrange_in(self.info, value)
         if (sym := self.nonscalar(value)) is not None:
@@ -303,9 +308,16 @@ class Generator1964(NonScalarWalk):
         elif isinstance(value, Call):
             self.accumulate(value, self.type_of(value))
         else:
-            self.accumulate(value, target.type)
-        if target.fixed != self.accumulator:
-            self.store_accumulator(target)
+            self.accumulate(value, self.held_type(target))
+
+    @override
+    def store_nonscalar(self, target: Symbol | Sub) -> None:
+        """Store U* in TARGET by the template of p.83.  A non-scalar
+        RESULT is left in U* (p.78), not stored: the caller takes it from
+        there (planner's call 74).
+        """
+        if isinstance(target, Sub) or target.fixed != self.accumulator:
+            super().store_nonscalar(target)
 
     def named_times_scalar(self, value: Expr) -> tuple[Symbol, Expr] | None:
         """Return the named non-scalar and the scalar of VALUE if it is

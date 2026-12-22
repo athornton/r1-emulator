@@ -212,6 +212,10 @@ class ProgramInfo:
     declared_order: list[str] = field(default_factory=list)
     """The internals the program declares, in declaration order (planner's
     call 44)."""
+    element_shapes: dict[int, Shape] = field(default_factory=dict)
+    """The shape analysis gave each ARRAY element in a formula, the INFER
+    shape where it stands, keyed by the `Sub` node's ``id()`` (planner's
+    call 76).  `rearrange_in` carries an entry to a node it rebuilds."""
 
 
 # ------------------------------------------------------------ analysis
@@ -412,6 +416,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
         self.opcodes = dict(sa.opcodes)
         self.comments: list[str] = []
         self.as_written: set[BinOp] = set()
+        self.element_shapes: dict[int, Shape] = {}
         self.aliases: dict[str, str] = {}
         self.seen: set[str] = set()
         self.loops: list[tuple[str, int]] = []
@@ -636,6 +641,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
             kind=unit.kind if isinstance(unit, Program) else "SEQ",
             dialect=self.rules.dialect,
             declared_order=self.declared_order,
+            element_shapes=self.element_shapes,
         )
 
     def labels(self, body: Sequence[Stmt]) -> None:

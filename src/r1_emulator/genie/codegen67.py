@@ -59,13 +59,9 @@ passed as an argument is its ``*`` codeword's word; a function parameter
 is called ``TSR *PF+k-1``.  An AP2 octal operand too long for an address
 becomes a constant.
 
-Not generated yet (``not implemented yet: ... (milestone 3)``): a
-product of an ARRAY's element and another non-scalar inside a larger
-formula (``W = M*Q_1 + V``; a product that is the whole right side,
-``S = Q_1*V`` or ``W = M*Q_1``, is generated); a conditional vector or
-matrix equation (1967 p.28); a call of a program whose parameter is
-fast; and PRINT, DATA, PUNCH and READ of a fast parameter or of an
-RSEQ's private word.
+Not generated yet (``not implemented yet: ... (milestone 3)``): a call
+of a program whose parameter is fast; and PRINT, DATA, PUNCH and READ of
+a fast parameter or of an RSEQ's private word.
 """
 
 from __future__ import annotations
