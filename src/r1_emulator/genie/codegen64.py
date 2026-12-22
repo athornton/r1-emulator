@@ -104,12 +104,12 @@ from typing import override
 
 from ..asm import ap2_name
 from ..spirel import GENIE_ACCUMULATOR
-from .analyse import ProgramInfo, Symbol
-from .codegen import Generator, calls_in, name_order_fields
+from .analyse import ProgramInfo, Symbol, rearrange_in
+from .codegen import Generator, calls_in, mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
-from .nodes import Call, Expr, Io, Name, Num, Power
+from .nodes import BinOp, Call, Expr, Io, Name, Num, Power
 
 __all__ = ["Generator1964", "generate", "name_order_fields"]
 
@@ -195,13 +195,80 @@ class Generator1964(Generator):
             return f"@*{sym.fixed:o}"
         return "@*" + self.ref(sym)
 
+    # -------------------------------------------------------- non-scalars
+
+    @override
+    def scalar(self, sym: Symbol) -> None:
+        if sym.shape is not Shape.SCALAR:
+            self.not_yet("vector and matrix operations")
+
+    @override
+    def scalar_product(self, e: BinOp) -> None:
+        """``V1 * V2`` of two vectors: *223, the result in U (SUBR words
+        24-30).  Other non-scalar arithmetic in a formula is milestone 3.
+        """
+        left, right = self.nonscalar(e.left), self.nonscalar(e.right)
+        if e.op != "*" or left is None or right is None:
+            self.not_yet("vector and matrix arithmetic (milestone 3)")
+        if Shape.MATRIX in (left.shape, right.shape):
+            self.not_yet("matrix products (milestone 3)")
+        self.to_b(left, "B1")
+        self.to_b(right, "B2")
+        self.tsr(self.routine("scalar product"))
+
     @override
     def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """INV and TRAN are milestone 3; see `Generator.nonscalar_assign`."""
+        """Code a vector or matrix equation: the value in U*, then stored.
+
+        A named operand is copied to U* first (*220, p.83), since *226
+        consumes its operand (planner's call 10; SUBR words 31-33); a
+        scalar times it is ``LDR`` the scalar and ``R TSR *226`` (words
+        34-36), or the scalar computed into U.  INV and TRAN are
+        milestone 3.
+        """
         for n in calls_in(value):
             if ap2_name(n) in ("INV", "TRAN"):
                 self.not_yet(f"{n} (milestone 3)")
-        super().nonscalar_assign(target, value)
+        value = rearrange_in(self.info, value)
+        if (sym := self.nonscalar(value)) is not None:
+            self.copy_to_accumulator(sym)
+        elif isinstance(value, BinOp) and value.op == "*":
+            left, right = (
+                self.nonscalar(value.left),
+                self.nonscalar(value.right),
+            )
+            if (left is None) == (right is None):
+                self.not_yet("vector and matrix arithmetic (milestone 3)")
+            sym = left or right
+            scalar = value.right if left is not None else value.left
+            if sym is None or mentions(scalar, self.nonscalar):
+                self.not_yet("vector and matrix arithmetic (milestone 3)")
+            self.copy_to_accumulator(sym)
+            self.scale(scalar)
+        else:
+            self.not_yet("vector and matrix arithmetic (milestone 3)")
+        self.store_accumulator(target)
+
+    @override
+    def copy_to_accumulator(self, sym: Symbol) -> None:
+        """Copy a named non-scalar to U* (p.83: CLA A,U->B2; Z TSR *220)."""
+        self.to_b(sym, "B2")
+        self.tsr(self.routine("copy"), "U->B1", setu="Z")
+
+    @override
+    def scale(self, scalar: Expr) -> None:
+        """U* times a floating scalar: *226 with the scalar in U and B1
+        null (SUBR words 34-35).  A computed scalar may have used B1, so
+        B1 is cleared after it.
+        """
+        text = self.operand(scalar, Type.FLOAT)
+        if text is not None:
+            self.emit("LDR", text)
+            self.tsr(self.routine("scale"), setu="R")
+            return
+        self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
+        self.emit("SB1", "@Z")
+        self.tsr(self.routine("scale"))
 
     @override
     def light(self, power: Power, line: int) -> None:

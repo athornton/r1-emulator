@@ -17,9 +17,8 @@ from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
 from r1_emulator.genie.run import run
 
-from .genie_programs67_test import run_pfit
 from .genie_programs_test import subr_printout
-from .support.genie import assert_printout
+from .support.genie import assert_printout, run_pfit
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
 POLY_LINES = [

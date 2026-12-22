@@ -2,7 +2,9 @@
 
 A leaf module: `parser`, `analyse` and `rules` import it.  Library entries
 are keyed by AP1 spelling (`asm.ap2_name` of the source name), since the
-compiler keeps only five characters (1964 p.6; 1967 p.7).
+compiler keeps only five characters (1964 p.6; 1967 p.7).  `Storage`,
+where a name lives, is here beside `Type` and `Shape` so that `analyse`
+and its mixin `analyse_expr` share it without an import cycle.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ __all__ = [
     "LibraryFunction",
     "LibraryFunction1964",
     "Shape",
+    "Storage",
     "Type",
 ]
 
@@ -45,6 +48,23 @@ class Shape(Enum):
     MATRIX = "matrix"
     ARRAY = "array"
     """1967 only: a non-scalar whose elements are non-scalars (1967 p.13)."""
+
+
+class Storage(Enum):
+    """Where a name lives (1964 p.9, p.78-79)."""
+
+    INTERNAL = "internal"
+    """An internal scalar, stored in the program."""
+    EXTERNAL = "external"
+    """Declared before SEQ: reached through a reference word."""
+    PARAMETER = "parameter"
+    """A parameter, the kth at (PF)+k-1 (or T7 for one scalar)."""
+    REGISTER = "register"
+    """A fast or index register, or RESULT."""
+    CONSTANT = "constant"
+    """A LET constant: its word is used wherever the name appears."""
+    LABEL = "label"
+    """A statement label (labels are internal variables, p.9)."""
 
 
 @dataclass(frozen=True)

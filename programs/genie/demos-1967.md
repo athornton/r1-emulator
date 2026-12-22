@@ -4,7 +4,7 @@ These files are new, written for the emulator in 1967 GENIE. They are not
 transcriptions. Each one shows a group of language features, with the
 page of the 1967 GENIE manual (`sources/102726215-05-05.pdf`, PDF pages)
 that describes them. They use only 1967 GENIE, in the ASCII spelling of
-`docs/genie.md`. Each is one definition set whose last program is
+`docs/genie/index.md`. Each is one definition set whose last program is
 `NAME(Z).=SEQ`, so that it runs from the run tape (the register parameter
 Z gets the fast frame and reads as zero: planner's calls 41 and 58).
 

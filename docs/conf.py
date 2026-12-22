@@ -10,6 +10,10 @@ exclude_patterns = [
     "history/**",
 ]
 
+# The GENIE guide's pages link to each other's sections by their heading
+# anchors, as (index.md#source-spelling).
+myst_heading_anchors = 3
+
 # Adam Thornton's history of the machine, copied as published (history/).
 html_extra_path = [*globals().get("html_extra_path", []), "history"]
 # Copied in as-is, so linkcheck cannot see it as a document.

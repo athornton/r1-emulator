@@ -3,7 +3,7 @@
 - Source: `sources/102726212.pdf` (*Notes on the Genie compiler*, January
   1964), PDF page 72: the source listing. Page 71 describes the program.
   No compile listing survives.
-- `1964-newtn.genie` is the source in the ASCII spelling of `docs/genie.md`.
+- `1964-newtn.genie` is the source in the ASCII spelling of `docs/genie/index.md`.
 
 ## What it does
 

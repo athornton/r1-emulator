@@ -6,7 +6,7 @@ page of the GENIE manual (`sources/102726212.pdf`, "Notes on the Genie
 compiler", PDF pages) that describes them. Each is one definition set
 with a top-level program `NAME(DUMMY).=SEQ`, so that it runs from a run
 tape (1964 p.57; the dummy parameter gets T7 = 0). They use only 1964
-GENIE, in the ASCII spelling of `docs/genie.md`.
+GENIE, in the ASCII spelling of `docs/genie/index.md`.
 
 Each demo's `demo-1964-NAME.expected.txt` holds the printer lines of a
 correct run (scalar PRINT, planner's call 9: the name in its AP1

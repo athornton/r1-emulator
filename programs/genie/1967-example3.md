@@ -6,7 +6,7 @@
 - The program tables are on PDF page 70 (EXAMP), page 71 (F) and pages
   72-74 (ADAMS).
 - `1967-example3.genie` is the source in the ASCII spelling of
-  `docs/genie.md`, one definition set holding all three, as on the page.
+  `docs/genie/index.md`, one definition set holding all three, as on the page.
   It was read from renders of the page images, not the OCR: `#` for the
   `←` the lister prints, `if` for `.IF`, `<=` for `≤`, `^` and `_` for
   superscripts and subscripts. Line numbers below are the listing's octal

@@ -141,7 +141,7 @@ class NamedStandIn:
     name: str  # ST name, AP1 spelling, e.g. "SQR", "←INOU"
     routine: Callable[[Spirel1968, Machine], None]
     source: str  # e.g. "LIB67 p.149"
-    registers: str  # one line for docs/genie.md
+    registers: str  # one line for docs/genie/stand-ins.md
 
 
 # ------------------------------------------------------- library errors

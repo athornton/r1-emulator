@@ -1,0 +1,551 @@
+"""Analyse GENIE expressions: types, shapes and library calls.
+
+`ExpressionAnalyser` is the mixin of `analyse._ProgramAnalyser` that
+checks expressions and predicates (1964 p.20-25; 1967 p.22-30) and
+library calls (1964 p.14; LIB67).  The statements, names and storage are
+`analyse`'s.
+
+Choices where the manual is silent (each is also noted where it is made):
+
+- An octal number's type is its word's: integer when the exponent field
+  is +0 (BMO XI-5), floating point otherwise.
+- Library arguments are checked for shape, exactly as p.14 types each
+  position, except that ROW also takes a vector: NEWTN applies ROW to a
+  vector (p.72), and ROW is the same routine as LENGTH (*210, p.14 and
+  p.54).  CONTROL's 'f' is any name (p.14), so its arguments are not
+  checked.
+- Subscripts must be integer scalars (p.22 rules 8-9).
+
+1967 GENIE's choices where the manual is silent:
+
+- A relation between a scalar and a non-scalar gets a comment and a
+  constant result, FALSE for ``=`` and TRUE for ``/=`` (planner's call
+  23); ordering them is an error, as is relating two non-scalars or a
+  Boolean (p.26 rule 13).
+- Unary minus on a Boolean scalar is its complement (p.27 rule 16).
+- ``IL^k`` with IL not declared is refused as 1964 GENIE (planner's call
+  56); declared, IL is a private name.
+- SCRIBE's last argument, and PRESCRIBE's fourth from last, name a FORMAT
+  statement (p.41); the values before them are any expressions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+from ..word import WORD_MASK
+from .dialect import GenieError, not_yet, refused_1964
+from .library import RECOGNISED_1967, LibraryFunction, Shape, Storage, Type
+from .nodes import (
+    Abs,
+    Address,
+    And,
+    ArrayRef,
+    BinOp,
+    Call,
+    Expr,
+    Flag,
+    FunctionDef,
+    Name,
+    Neg,
+    Not,
+    Num,
+    Or,
+    Power,
+    Pred,
+    Program,
+    Rel,
+    Sub,
+)
+from .rearrange import _integer_constant, _key
+
+if TYPE_CHECKING:
+    from .analyse import Symbol, _SetAnalyser
+    from .rules import Rules
+
+__all__ = ["ExpressionAnalyser"]
+
+_SCRIBES = {"SCRIB": 1, "PRESC": 4}  # arguments from the FORMAT on (p.41)
+_SHORT_LOGICAL = frozenset({"SL", "IL"})  # p.21 rule 7
+# "bits are numbered 1 to 15 from left to right" (p.21 rule 7): a constant
+# k outside them is refused.  A variable k is not checked when it runs.
+_LIGHT_BITS = range(1, 16)
+
+
+def _octal_type(value: int) -> Type:
+    """Return an octal word's type: integer if its exponent is +0."""
+    return Type.INTEGER if (value & WORD_MASK) >> 48 == 0 else Type.FLOAT
+
+
+def _num_type(n: Num) -> Type:
+    """Return a number's type (1964 p.8)."""
+    if n.kind == "int":
+        return Type.INTEGER
+    if n.kind == "float":
+        return Type.FLOAT
+    return _octal_type(int(n.value))
+
+
+def _describe(e: Expr, otherwise: str) -> str:
+    """Name E in a comment: its name, or OTHERWISE for an expression."""
+    return e.name if isinstance(e, Name) else otherwise
+
+
+class ExpressionAnalyser:
+    """The expression checks of `analyse._ProgramAnalyser`.
+
+    A mixin: the attributes and methods declared here are the analyser's.
+    """
+
+    sa: _SetAnalyser
+    rules: Rules
+    is_1967: bool
+    unit: Program | FunctionDef
+    own: str
+    symbols: dict[str, Symbol]
+    comments: list[str]
+    as_written: set[BinOp]
+    formats: set[str]
+    declared_order: list[str]
+    params: list[Symbol]
+
+    if TYPE_CHECKING:
+
+        def error(self, line: int, message: str) -> GenieError: ...
+        def cite(self, p64: str, p67: str) -> str: ...
+        def name_key(self, src: str) -> str: ...
+        def resolve(self, key: str) -> str: ...
+        def element_shape(self) -> Shape: ...
+        def use(self, src: str, line: int) -> Symbol: ...
+        def label_ref(self, label: str, line: int) -> None: ...
+
+    def pred(self, p: Pred, line: int) -> None:
+        match p:
+            case Rel(left=lhs, right=rhs):
+                if self.is_1967:
+                    self.relation(p, line)
+                    return
+                for e in (lhs, rhs):
+                    if self.expr(e, line)[1] is not Shape.SCALAR:
+                        raise self.error(
+                            line, "relations compare scalars (1964 p.25)"
+                        )
+            case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
+                self.pred(lhs, line)
+                self.pred(rhs, line)
+            case Flag():
+                pass
+            case _:
+                if self.expr(p, line) != (Type.BOOLEAN, Shape.SCALAR):
+                    raise self.error(
+                        line,
+                        "a predicate is a relation or a Boolean scalar "
+                        f"({self.cite('25', '30')})",
+                    )
+
+    def relation(self, e: Rel, line: int) -> None:
+        """Check a 1967 relation, which is a Boolean value (1967 p.26
+        rule 13).
+
+        A scalar related to a non-scalar gets a comment, and ``=`` is
+        FALSE and ``/=`` TRUE, since values of different shapes are never
+        equal; ordering them is an error (planner's call 23).
+        """
+        lt, ls = self.expr(e.left, line)
+        rt, rs = self.expr(e.right, line)
+        if Type.BOOLEAN in (lt, rt):
+            raise self.error(
+                line,
+                "relations compare integer and floating point values "
+                "(1967 p.26)",
+            )
+        if ls is Shape.SCALAR and rs is Shape.SCALAR:
+            return
+        lhs = _describe(e.left, "the left side")
+        rhs = _describe(e.right, "the right side")
+        if ls is rs:
+            raise self.error(
+                line,
+                f"relations compare scalars: {lhs} and {rhs} are "
+                f"{ls.value}s (1967 p.26)",
+            )
+        unlike = (
+            f"comparing unlike shapes: {lhs} is a {ls.value}, "
+            f"{rhs} is a {rs.value}"
+        )
+        if e.op not in ("=", "/="):
+            raise self.error(
+                line, f"{unlike}; {e.op} orders scalars only (1967 p.26)"
+            )
+        value = "FALSE" if e.op == "=" else "TRUE"
+        self.comments.append(f"line {line}: {unlike}; the relation is {value}")
+
+    def subscripts(self, indices: Sequence[Expr], line: int) -> None:
+        for i in indices:
+            if self.expr(i, line) != (Type.INTEGER, Shape.SCALAR):
+                raise self.error(
+                    line,
+                    "subscripts are integer scalars "
+                    f"({self.cite('22', '26')})",
+                )
+
+    def scalar(self, e: Expr, line: int, rule: str) -> Type:
+        type_, shape = self.expr(e, line)
+        if shape is not Shape.SCALAR:
+            raise self.error(line, f"{rule} applies to scalars only")
+        return type_
+
+    def expr(  # noqa: C901, PLR0912 (one case a node)
+        self, e: Expr, line: int
+    ) -> tuple[Type, Shape]:
+        """Return the type and shape of E (1964 p.20-23; 1967 p.22-27)."""
+        match e:
+            case Num():
+                return _num_type(e), Shape.SCALAR
+            case Name(name=n):
+                sym = self.use(n, line)
+                if sym.storage is Storage.LABEL:
+                    raise self.error(
+                        line,
+                        f"{n} is a label; its address is #{n} "
+                        f"({self.cite('27', '32')})",
+                    )
+                return sym.type, sym.shape
+            case Address(label=label):
+                self.label_ref(label, line)
+                return Type.INTEGER, Shape.SCALAR
+            case Neg() | Abs() | Not():
+                if isinstance(e, Neg) and e.bare_power and self.is_1967:
+                    self.comments.append(
+                        f"line {line}: -A^B is -(A^B) in 1967 GENIE; "
+                        "1964 GENIE read (-A)^B"
+                    )  # planner's call 63
+                return self.unary(e, line), Shape.SCALAR
+            case BinOp():
+                return self.binop(e, line)
+            case Power():
+                return self.power(e, line)
+            case Sub(base=b, indices=ix):
+                sym = self.use(b, line)
+                self.subscripts(ix, line)
+                if sym.shape is Shape.ARRAY:
+                    return sym.type, self.element_shape()  # 1967 p.26
+                return sym.type, Shape.SCALAR
+            case Call():
+                return self.call(e, line, explicit=False)
+            case Rel():
+                self.relation(e, line)
+                return Type.BOOLEAN, Shape.SCALAR
+            case ArrayRef(inner=inner, indices=ix):
+                sym = self.use(inner.base, line)
+                if sym.shape is not Shape.ARRAY:
+                    raise self.error(
+                        line,
+                        f"({inner.base}_..)_.. selects an element of an "
+                        "ARRAY's element (1967 p.26)",
+                    )
+                self.subscripts(inner.indices, line)
+                self.subscripts(ix, line)
+                return sym.type, Shape.SCALAR
+
+    def unary(self, e: Neg | Abs | Not, line: int) -> Type:
+        """Return the type of an inflected operand (1964 p.22-23; 1967
+        p.27).
+        """
+        if isinstance(e, Not):
+            rule = f"not ({self.cite('23', '27')})"
+            if self.scalar(e.e, line, rule) is not Type.BOOLEAN:
+                raise self.error(
+                    line,
+                    "not applies to a Boolean operand "
+                    f"({self.cite('23', '27')})",
+                )
+            return Type.BOOLEAN
+        rule = f"unary - and |...| ({self.cite('22', '27')})"
+        type_ = self.scalar(e.e, line, rule)
+        if type_ is Type.BOOLEAN:
+            if self.is_1967 and isinstance(e, Neg):
+                return Type.BOOLEAN  # the complement (1967 p.27 rule 16)
+            raise self.error(
+                line,
+                "unary - and |...| apply to integer or floating point "
+                f"operands ({self.cite('22', '27')})",
+            )
+        return type_
+
+    def binop(self, e: BinOp, line: int) -> tuple[Type, Shape]:
+        lt, ls = self.expr(e.left, line)
+        rt, rs = self.expr(e.right, line)
+        if (lt is Type.BOOLEAN) != (rt is Type.BOOLEAN):
+            raise self.error(
+                line,
+                "Boolean operands combine only with Boolean operands "
+                f"({self.cite('20', '97')})",
+            )
+        if lt is Type.BOOLEAN:
+            type_ = Type.BOOLEAN
+        elif Type.FLOAT in (lt, rt):
+            type_ = Type.FLOAT
+        else:
+            type_ = Type.INTEGER
+        shape = self.shape(e.op, ls, rs, line)
+        if type_ is Type.BOOLEAN or {ls, rs, shape} != {Shape.SCALAR}:
+            self.as_written.add(e)  # not rearranged (p.88-89)
+        return type_, shape
+
+    def shape(self, op: str, ls: Shape, rs: Shape, line: int) -> Shape:
+        """Return the shape of ``l op r`` (1964 p.20-21 rules 1-5; 1967
+        p.23-24 rules 4-6).
+        """
+        s = Shape.SCALAR
+        if ls is s and rs is s:
+            return s
+        if Shape.ARRAY not in (ls, rs):
+            if op in "+-" and ls is rs:
+                return ls  # rule 3
+            if op == "*":
+                if s in (ls, rs):
+                    return rs if ls is s else ls  # rule 4
+                if ls is Shape.VECTOR and rs is Shape.VECTOR:
+                    return s  # the scalar product (rule 3)
+                if ls is Shape.MATRIX and rs is Shape.MATRIX:
+                    return Shape.MATRIX
+                return Shape.VECTOR  # a vector and a matrix
+            if self.is_1967 and op == "/" and rs is s:
+                return ls  # non-scalar / scalar (1967 p.24 rule 6)
+        raise self.error(
+            line,
+            f"{op} between a {ls.value} and a {rs.value} is not permitted "
+            f"({self.cite('20-21', '23-24')})",
+        )
+
+    def is_declared(self, key: str) -> bool:
+        """Say whether KEY is declared: an external, a declaration in the
+        program, or a parameter.  An internal only assigned is not.
+        """
+        return (
+            key in self.sa.externals
+            or key in self.declared_order
+            or any(p.name == key for p in self.params)
+        )
+
+    def power(self, e: Power, line: int) -> tuple[Type, Shape]:
+        """``A^B`` (1964 p.21-22 rules 6-7; 1967 p.25-26 rules 8-10)."""
+        if (
+            self.is_1967
+            and isinstance(e.base, Name)
+            and self.name_key(e.base.name) == "IL"
+            and not self.is_declared("IL")
+        ):
+            raise refused_1964(line, "IL^k")  # planner's call 56
+        rule = f"exponentiation ({self.cite('21', '25')})"
+        base, shape = self.expr(e.base, line)
+        if self.is_1967 and shape is Shape.MATRIX:
+            # A square matrix to an integer power: always a floating
+            # point matrix (1967 p.25-26 rule 10).
+            if self.expr(e.exponent, line) != (Type.INTEGER, Shape.SCALAR):
+                raise self.error(
+                    line,
+                    "a matrix is raised to an integer scalar power "
+                    "(1967 p.25)",
+                )
+            return Type.FLOAT, Shape.MATRIX
+        if shape is not Shape.SCALAR:
+            raise self.error(line, f"{rule} applies to scalars only")
+        exp = self.scalar(e.exponent, line, rule)
+        short = isinstance(e.base, Name) and (
+            self.symbols[self.resolve(_key(e.base.name))].register
+            in _SHORT_LOGICAL
+        )
+        if short or base is Type.BOOLEAN:
+            if exp is not Type.INTEGER:
+                raise self.error(
+                    line,
+                    "a logical operand's exponent is an integer "
+                    f"({self.cite('21', '25')})",
+                )
+            # A constant k is folded, so SL^(10+6) is checked as SL^16.
+            k = _integer_constant(e.exponent)
+            if (
+                short
+                and isinstance(e.base, Name)
+                and k is not None
+                and k not in _LIGHT_BITS
+            ):
+                raise self.error(
+                    line,
+                    f"{e.base.name}^{k}: a short logical word has bits "
+                    f"1-15 ({self.cite('21 rule 7', '25 rule 9')})",
+                )
+            return Type.BOOLEAN, Shape.SCALAR
+        if exp is Type.BOOLEAN:
+            raise self.error(
+                line, f"a Boolean exponent ({self.cite('21', '25')})"
+            )
+        float_ = Type.FLOAT in (base, exp)
+        return (Type.FLOAT if float_ else Type.INTEGER), Shape.SCALAR
+
+    def call(
+        self, call: Call, line: int, *, explicit: bool
+    ) -> tuple[Type, Shape]:
+        key = _key(call.name)
+        if key == self.own:
+            self.own_call(call, line)
+        if key in self.rules.recognised:
+            raise not_yet(line, call.name, milestone=RECOGNISED_1967[key])
+        if lib := self.rules.library.get(key):
+            return self.library_call(lib, call, line, explicit=explicit)
+        sym = self.symbols.get(self.resolve(key))
+        if sym is None or not sym.function:
+            raise self.error(
+                line,
+                f"{call.name} is not declared FUNCTION "
+                f"({self.cite('30', '37')})",
+            )
+        for a in call.args:
+            self.argument(a, line)
+        return sym.type, sym.shape
+
+    def library_call(
+        self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
+    ) -> tuple[Type, Shape]:
+        """Check a library call's arguments (1964 p.14; LIB67)."""
+        if lib.explicit_only and not explicit:
+            raise self.error(
+                line,
+                f"{call.name} may be used only with EXECUTE "
+                f"({self.cite('14', '37')})",
+            )
+        if self.is_1967 and lib.name in _SCRIBES:
+            self.scribe(call, line)
+            return Type.FLOAT, Shape.SCALAR
+        where = "1964 p.14" if not self.is_1967 else "LIB67"
+        if len(call.args) != len(lib.args):
+            raise self.error(
+                line,
+                f"{call.name} takes {len(lib.args)} arguments ({where})",
+            )
+        got = [
+            self.control_f(a, line)
+            if lib.name == "CONTR" and k == 3
+            else self.expr(a, line)
+            for k, a in enumerate(call.args)
+        ]
+        if lib.name != "CONTR":
+            self.library_shapes(lib.name, call.name, got, line)
+        if isinstance(lib.result, Type):
+            return lib.result, Shape.SCALAR
+        return got[0][0], lib.result
+
+    def own_call(self, call: Call, line: int) -> None:
+        """Refuse a call to itself, except from an RSEQ (1967 p.16)."""
+        if not self.is_1967:
+            raise self.error(
+                line, f"{call.name} may not use itself (1964 p.13)"
+            )
+        if not (isinstance(self.unit, Program) and self.unit.kind == "RSEQ"):
+            raise self.error(
+                line,
+                f"{call.name} may not use itself unless it is .=RSEQ "
+                "(1967 p.16)",
+            )
+
+    def argument(self, a: Expr, line: int) -> None:
+        """Check an argument of a program.  In 1967 a library function
+        may be passed by name (planner's call 46).
+        """
+        if self.is_1967 and isinstance(a, Name):
+            key = self.name_key(a.name)
+            if key in self.rules.recognised:
+                raise not_yet(line, a.name, milestone=RECOGNISED_1967[key])
+            if key in self.rules.library:
+                return
+        self.expr(a, line)
+
+    def scribe(self, call: Call, line: int) -> None:
+        """``SCRIBE(A1,...,AK,F)`` and ``PRESCRIBE(A1,...,AK,F,N,NAME,
+        LIMIT)``: F names a FORMAT statement, as PRESCRIBE's NAME may;
+        the values are any expressions (1967 p.41).
+        """
+        key = _key(call.name)
+        after = _SCRIBES[key]
+        args = call.args
+        if len(args) < after:
+            raise self.error(
+                line,
+                f"{call.name} takes at least {after} arguments (1967 p.41)",
+            )
+        k = len(args) - after
+        fmt = args[k]
+        if not (
+            isinstance(fmt, Name) and self.name_key(fmt.name) in self.formats
+        ):
+            raise self.error(
+                line,
+                f"argument {k + 1} of {call.name} must name a FORMAT "
+                "statement (1967 p.41)",
+            )
+        for a in args[:k]:
+            self.expr(a, line)
+        if key == "PRESC":
+            n, name, limit = args[k + 1 :]
+            for count in (n, limit):
+                if self.expr(count, line) != (Type.INTEGER, Shape.SCALAR):
+                    raise self.error(
+                        line,
+                        f"{call.name}'s N and LIMIT are integer scalars "
+                        "(1967 p.41)",
+                    )
+            if (
+                not (
+                    isinstance(name, Name)
+                    and self.name_key(name.name) in self.formats
+                )
+                and self.expr(name, line)[1] is not Shape.VECTOR
+            ):
+                raise self.error(
+                    line,
+                    f"{call.name}'s NAME is a FORMAT or a vector of BCD "
+                    "(1967 p.41)",
+                )
+
+    def control_f(self, e: Expr, line: int) -> tuple[Type, Shape]:
+        """Type CONTROL's f, which may be a label.
+
+        1964 p.36 passes MESS1, the label of BCD text, as
+        ``CONTROL(2,+4010,0,MESS1)``.
+        """
+        if isinstance(e, Name) and self.use(e.name, line).storage is (
+            Storage.LABEL
+        ):
+            return Type.INTEGER, Shape.SCALAR
+        return self.expr(e, line)
+
+    def library_shapes(
+        self,
+        key: str,
+        name: str,
+        got: Sequence[tuple[Type, Shape]],
+        line: int,
+    ) -> None:
+        """Check library arguments' shapes as 1964 p.14 gives them.
+
+        ROW also takes a vector: NEWTN applies ROW to a vector (1964
+        p.72), and ROW is LENGTH's routine (*210, p.14 and p.54).  In 1967
+        VSPACE and MSPACE also make an ARRAY (planner's call 47).
+        """
+        want = self.rules.library[key].args
+        for k, (w, (_, s)) in enumerate(zip(want, got, strict=True), 1):
+            allowed = {w}
+            if key == "ROW" and not self.is_1967:
+                allowed.add(Shape.VECTOR)
+            if key in ("VSPAC", "MSPAC") and k == 1 and self.is_1967:
+                allowed.add(Shape.ARRAY)
+            if s not in allowed:
+                what = " or ".join(sorted(x.value for x in allowed))
+                where = "1964 p.14" if not self.is_1967 else "LIB67"
+                raise self.error(
+                    line,
+                    f"argument {k} of {name} must be a {what} ({where})",
+                )

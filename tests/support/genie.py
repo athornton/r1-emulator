@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from r1_emulator.asm import ap2_name, assemble, printer_char
 from r1_emulator.genie import Dialect
 from r1_emulator.genie.compiler import CompiledSet, compile_source
+from r1_emulator.genie.run import RunResult, run_1967
 
 if TYPE_CHECKING:
     from r1_emulator.genie.objfile import CompiledProgram
-    from r1_emulator.spirel import GenieSpirel, GenieSpirel1964
+    from r1_emulator.spirel import GenieSpirel, GenieSpirel1964, Spirel1968
 
 __all__ = [
     "assert_printout",
@@ -22,10 +24,12 @@ __all__ = [
     "fields",
     "load_all",
     "program",
+    "run_pfit",
     "value_of",
 ]
 
 _FLOAT_TOKEN = re.compile(r"[+-]\d\.\d{12}e[+-]\d\d")
+_PROGRAMS = Path(__file__).parents[2] / "programs" / "genie"
 
 
 def fields(word: int) -> tuple[int, int, int, int, int, int]:
@@ -135,3 +139,14 @@ def assert_printout(
                 ), f"line {k}: {a} vs {b}"
             else:
                 assert a == b, f"line {k}: {g!r} vs {w!r}"
+
+
+def run_pfit(data: str) -> RunResult[Spirel1968]:
+    """Compile PFIT and its driver and run RUNPF with DATA's file."""
+    pfit = compile67((_PROGRAMS / "1967-pfit.genie").read_text())
+    driver = compile67((_PROGRAMS / "1967-pfit-driver.genie").read_text())
+    return run_1967(
+        [*pfit.programs, *driver.programs],
+        entry="RUNPF",
+        data=(_PROGRAMS / data).read_text(),
+    )

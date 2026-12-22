@@ -24,11 +24,10 @@ import pytest
 from r1_emulator.asm import assemble
 from r1_emulator.cpu import Halt
 from r1_emulator.genie.library import Shape
-from r1_emulator.genie.run import RunResult, run_1967
+from r1_emulator.genie.run import run_1967
 from r1_emulator.genie.runtime import rows
 from r1_emulator.genie.runtime67 import format_print_1967
 from r1_emulator.genie.scribe import scribe_lines
-from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_value, float_word, int_to_word
 
 from .support import linalg
@@ -38,6 +37,7 @@ from .support.genie import (
     fields,
     prefix_name,
     program,
+    run_pfit,
 )
 
 PROGRAMS = Path(__file__).parents[1] / "programs" / "genie"
@@ -116,17 +116,6 @@ def weighted_fit(degree: int) -> list[Fraction]:
         for i in range(degree + 1)
     ]
     return linalg.solve(a, b)
-
-
-def run_pfit(data: str) -> RunResult[Spirel1968]:
-    """Compile PFIT and its driver and run RUNPF with DATA's file."""
-    pfit = compile67((PROGRAMS / "1967-pfit.genie").read_text())
-    driver = compile67((PROGRAMS / "1967-pfit-driver.genie").read_text())
-    return run_1967(
-        [*pfit.programs, *driver.programs],
-        entry="RUNPF",
-        data=(PROGRAMS / data).read_text(),
-    )
 
 
 def _vector(values: list[Fraction]) -> list[list[int]]:

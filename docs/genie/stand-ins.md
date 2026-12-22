@@ -1,0 +1,108 @@
+# What runs as a stand-in
+
+The routines below are Python, not R1 code.
+`stand_in_names()` of each layout names each one, and the tests report them; every one is a stand-in for a routine that existed, whose code is lost.
+
+"Returns through PF" means the routine was called by TSR; U\* is the accumulator codeword, at 240 in 1964 and at 10 in 1968.
+
+## The 1964 Genie SPIREL
+
+`GenieSpirel1964` after `runtime64.install`:
+
+| Number | Name | Source | Registers |
+|---|---|---|---|
+| 20 | the reader | 1964 p.57 | reads control words from the reader; runs the named program with T7 = 0 and PF = 20; halts with HTR at the first frame that does not start a control word |
+| \*126 | XCWD | SP64 p.20-21 | control word in T7; only vector creation and the hexad print form; returns through PF |
+| \*135 | TAKE | SP64 p.40 | (B2) words; first address to B1, 0 if no room; replaced by STEX when the run tape activates it |
+| \*136 | SAVE | SP64 p.VII-6 | pushes the registers selected by (R) bits 46-54, then (R), on the B6-list; returns through P2 |
+| \*137 | UNSAVE | SP64 p.VII-6 | restores what SAVE pushed; returns through P2 |
+| loader | symbolic load and SXREF \*173 | 1964 p.49-51 | Python, before the run: loads each program by name and links its reference words |
+| \*172 | SMBLZ | 1964 p.54 | halts with `GENIE: SMBLZ not implemented` if called |
+| \*174 | CNTXT | 1964 p.54 | halts with `GENIE: CNTXT not implemented` if called |
+| \*200 | SIN | 1964 p.14, p.54 | argument in T7; result in U and T7; returns through PF |
+| \*201 | COS | 1964 p.14, p.54 | as SIN |
+| \*202 | SQR | 1964 p.14, p.54 | as SIN; a negative argument stops the run |
+| \*203 | EXP | 1964 p.14, p.54 | as SIN |
+| \*204 | LOG | 1964 p.14, p.54 | as SIN; an argument not positive stops the run |
+| \*205 | ATAN | 1964 p.14, p.54 | as SIN |
+| \*206 | TAN | 1964 p.14, p.54 | as SIN |
+| \*207 | COT | 1964 p.14, p.54 | as SIN; a multiple of pi stops the run |
+| \*210 | LENGTH, ROW | 1964 p.14, p.54 | `*` codeword address in T7; integer result in U and T7; returns through PF |
+| \*211 | COL | 1964 p.14, p.54 | as LENGTH; a matrix only |
+| \*212 | I/O | 1964 p.31-33, p.54, p.65 | reached by TRA; (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ, 5 DATA of matrices; the parameter words follow the TRA and end with a null word; returns after the null |
+| \*213 | VSPACE | 1964 p.14, p.54 | two parameters on the B6-list, dropped; returns through PF |
+| \*214 | MSPACE | 1964 p.14, p.54 | three parameters on the B6-list, dropped; returns through PF |
+| \*215 | integer power | 1964 p.21, p.55 | base in U, exponent in R; result in U and T7; returns through PF |
+| \*216 | floating power | 1964 p.21, p.55 | as \*215, by LOG and EXP |
+| \*217 | FIX | 1964 p.14, p.54 | as SIN; integer result |
+| \*220 | copy | 1964 p.55, p.83 | copies the non-scalar whose codeword address is in B2 to the one in B1 (null B1: U\*); returns through PF |
+| \*223 | multiply | 1964 p.55 | the scalar product of the vectors at (B1) and (B2) (null: U\*), to U and T7; returns through PF |
+| \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
+| \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
+| \*230 | CONTROL | 1964 p.14, p.36, p.80 | four addresses on the B6-list, dropped; only the hexad print form 4010; returns through PF |
+| trampoline | | | one word where STEX returns to a stand-in that called it |
+
+SMBLZ \*172 and CNTXT \*174 are listed as stand-ins that halt if called.
+That differs from the 1964 layout in the design, which has SMBLZ, SXREF and CNTXT at \*172-\*174: no compiled program calls them, and the work of SXREF \*173 is done by the loader.
+
+## The 1968 SPIREL
+
+`Spirel1968` after `runtime67.install67`.
+The library routines are entered in the Symbol and Value Tables by name, each a one-word native block with the `*` codeword (LIB67 p.3, p.20; planner's call 29), and are called by name through the program's reference words.
+The library constants LINCT and PAGCT (LIB67 p.16) are scalars in the Value Table, 0 at the start (LIB67 p.79).
+Every routine called by TSR returns through PF.
+
+| Number or name | Source | Registers and behaviour |
+|---|---|---|
+| 20 | CHECK, SP68 p.14; call 26 | halts with `GENIE: CHECK not implemented` if called |
+| 21 | the reader, SP68 p.24, p.59; call 25 | reads control words; runs the named program with T7 = 0 and PF = 21; stops at 22 (HTR) |
+| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 01yz and 02yz zeros, 1150 append, the hexad print form |
+| \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
+| \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
+| \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |
+| loader | load by name and CHINDX \*141, SP68 p.34, AL p.38 | Python, before the run: loads each program by name, with its reference words before word 1, and links them |
+| SIN, COS | LIB67 p.4, p.144, p.63 | argument in T7; result in U and T7; the other function in R |
+| SINH | LIB67 p.4, p.145 | as SIN; COSH in R |
+| SQR EXP LOG LOG10 ASIN ATAN COSH TANH ASINH ACOSH ATANH GAMMA LGAMM | LIB67 p.4-5 | argument in T7; result in U and T7 |
+| TAN, COT | LIB67 p.4, p.151, p.65 | as SQR |
+| FIX | LIB67 p.88 | T7 → U, T7, an integer (call 62) |
+| FLOAT | LIB67 p.90 | T7 → U, T7, floating point |
+| EVEN, ODD | LIB67 p.83, p.126 | integer in T7 → U, T7: TRUE (−0) or FALSE (−1) |
+| FXEXP | LIB67 p.92; 1967 p.25 | base in U, integer power in R → U, T7 (call 40) |
+| FLEXP | LIB67 p.89 | base in U, floating power in R → U, T7, by LOG and EXP |
+| CONTR | LIB67 p.61; 1964 p.80 | N, WXYZ, R, NAME on the B6-list, dropped; only the hexad print form 4010 |
+| VSPAC | LIB67 p.156; call 47 | A, N on the B6-list, dropped; A made of N zeros |
+| MSPAC | LIB67 p.123; call 47 | A, R, C on the B6-list, dropped; A made of R×C zeros |
+| MCOPY | LIB67 p.108; 1967 p.95 | copy at (B1) (null: U\*), original at (B2) |
+| MFLT | LIB67 p.110 | (B1) (null: U\*) floated → U\* |
+| LENGT | LIB67 p.99; 1967 p.61 | `*` codeword address in T7 → U, T7: a vector's length, a matrix's rows (ROW compiles as LENGT) |
+| ROW, COL | LIB67 p.137, p.59 | as LENGT |
+| MADD, MSUB | LIB67 p.103, p.124 | (B1) ± (B2) (null: U\*) → U\* |
+| SMMPY | LIB67 p.147 | U × (B1) (null: U\*) → U\* |
+| SMDIV | LIB67 p.146 | (B1) (null: U\*) / U → U\* |
+| MMPY | LIB67 p.116 | (B1) × (B2) (null: U\*) → U\*; two vectors → U, T7 |
+| TRAN | LIB67 p.153 | T7 → U\* |
+| INV | LIB67 p.96; call 60 | T7 → U\*; the determinant in T7 |
+| DET | LIB67 p.80; call 60 | T7 → U, T7 (floating point); U\* freed |
+| SOLN | LIB67 p.148; call 60 | A, B on the B6-list, dropped → U\* |
+| MPOWE | LIB67 p.121; 1967 p.64; call 60 | codeword address in U (null: U\*), integer power in R → U\* |
+| SCRIB | LIB67 p.139-143; 1967 p.41, p.81 | A1 … AK, F, −(K+1) on the B6-list, dropped; counts lines in LINCT |
+| PRESC | LIB67 p.132-133; call 49 | A1 … AK, F, N, TITLE, LIMIT, −(K+4) on the B6-list, dropped; LINCT, PAGCT |
+| ←INOU | LIB67 p.164, p.95; 1967 p.38-41; call 30 | reached by `TRA`; (B1) the operation; the parameter words follow and end with a null word; returns after the null |
+| ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
+| trampoline | | one word where STEX returns to a stand-in that called it |
+
+## Not here yet
+
+- 1964 GENIE vector and matrix arithmetic: vector and matrix add and subtract (\*221, \*222), matrix products (the rest of \*223), INV, TRAN, \*231, EVEN of a non-scalar, and PUNCH and READ of vectors and matrices.
+  1967 GENIE has all of these.
+  The 1964 refusals say `(milestone 3)`.
+- 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
+  - complex numbers and their routines;
+  - ACCEPT and DISPLAY (no typewriter input, no storage scope; planner's call 52);
+  - the library routines of the 1967 vocabulary not in the table above (planner's call 59);
+  - conditional vector and matrix equations, `W = V if A < 0.0, U` (p.28 makes any simple arithmetic command conditional);
+  - a call of a program whose single parameter is fast;
+  - a product of an ARRAY's element and another non-scalar inside a larger formula, such as `W = M*Q_1 + V` (a product that is the whole right side, `S = Q_1*V` or `W = M*Q_1`, compiles);
+  - PRINT, DATA, PUNCH and READ of a fast parameter or of an RSEQ's private word, and a function in an I/O list.
+- SPIREL's monitoring, other than the `DATA NAME` lines.

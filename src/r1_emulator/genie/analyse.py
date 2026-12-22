@@ -7,12 +7,13 @@ on unlike types, and its body with compound commands in coded order
 (`reorder`, 1964 p.19).  `rearrange_in` (1964 p.88-89) and
 `temporaries` serve the code generator: `rearrange_in` rearranges only
 the numeric scalar strings, leaving those in `ProgramInfo.as_written`
-(Boolean or non-scalar strings) in the given order.
+(Boolean or non-scalar strings) in the given order.  Those four live in
+`rearrange` and are re-exported here; the expression checks are the
+mixin `analyse_expr.ExpressionAnalyser`, each module with its own
+choices.
 
 Choices where the manual is silent (each is also noted where it is made):
 
-- An octal number's type is its word's: integer when the exponent field
-  is +0 (BMO XI-5), floating point otherwise.
 - ``LET K=3`` needs ``INTEGER K`` first and ``LET t=TRUE`` needs
   ``BOOLEAN t`` (p.15 "if the variable has first been appropriately
   declared"); otherwise the LET is refused, as is a floating point value
@@ -22,15 +23,6 @@ Choices where the manual is silent (each is also noted where it is made):
 - A compound EXECUTE (p.30) becomes two statements in coded order: the
   equations as one `Assign`, and the EXECUTE without equations.  The
   first statement takes the label.
-- A cycle among equations 2..n of a compound command codes the
-  highest-numbered remaining equation first (p.19 "preference ... from
-  right to left").
-- Library arguments are checked for shape, exactly as p.14 types each
-  position, except that ROW also takes a vector: NEWTN applies ROW to a
-  vector (p.72), and ROW is the same routine as LENGTH (*210, p.14 and
-  p.54).  CONTROL's 'f' is any name (p.14), so its arguments are not
-  checked.
-- Subscripts must be integer scalars (p.22 rules 8-9).
 - PUNCH and READ apply to externals and parameters only (p.32).
 - ``LET ALPHA=BETA`` is refused when ALPHA was declared: the alias
   stands for BETA, whose type it takes (p.16 substitutes BETA
@@ -41,14 +33,6 @@ Choices where the manual is silent (each is also noted where it is made):
 - DATA and READ into a LET constant are refused: a LET constant has no
   storage, its value being "used in the program each time" the name
   appears (p.15).
-- Rearrangement (p.88-89) applies to numeric scalar strings only.  A
-  Boolean string, or one with a non-scalar term, keeps its given order:
-  p.88-89 speak of "arithmetic formulae", and commuting would put a
-  unary minus on a Boolean (refused by p.22 rule 10) or commute a matrix
-  product.
-- In `rearrange`, an element with name or number subscripts counts as a
-  simple variable (p.22 rule 8 makes it "an element"), and a divisor
-  never leads a x// string.
 - Registers used by name: B1-B5, SL and IL are integer; T4-T7 take the
   type of their first value, as internals do (p.34, p.83).
 
@@ -67,18 +51,9 @@ references for it are "1967 p.N".  Its choices where the manual is silent:
   it cannot say.
 - ``LET #NAME=+addr`` may also fix a declared external scalar: p.19 says
   the form "must be used for every numbered scalar".
-- A relation between a scalar and a non-scalar gets a comment and a
-  constant result, FALSE for ``=`` and TRUE for ``/=`` (planner's call
-  23); ordering them is an error, as is relating two non-scalars or a
-  Boolean (p.26 rule 13).
-- Unary minus on a Boolean scalar is its complement (p.27 rule 16).
-- ``IL^k`` with IL not declared is refused as 1964 GENIE (planner's call
-  56); declared, IL is a private name.
 - PRINT and the other list commands refuse ARRAYs and fast registers
   (p.38); a function in the list, which p.38 allows, is not implemented
   yet.  ERASE takes vectors, matrices and arrays (p.35).
-- SCRIBE's last argument, and PRESCRIBE's fourth from last, name a FORMAT
-  statement (p.41); the values before them are any expressions.
 - Several elements of one non-scalar may be stored in one command
   (p.28), so only whole names must differ across ``=``.
 """
@@ -87,33 +62,25 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, cast
+from typing import Any, override
 
 from .. import asm, isa
 from ..word import WORD_MASK, float_word, int_to_word
-from .dialect import Dialect, GenieError, not_yet, refused_1964
-from .library import RECOGNISED_1967, LibraryFunction, Shape, Type
+from .analyse_expr import _SHORT_LOGICAL, ExpressionAnalyser, _octal_type
+from .dialect import Dialect, GenieError, not_yet
+from .library import Shape, Storage, Type
 from .nodes import (
-    Abs,
-    Address,
-    And,
     Ap2,
-    ArithOp,
-    ArrayRef,
     Assign,
     BinOp,
-    Call,
     CondAssign,
     Declare,
     DefinitionSet,
     Equation,
     Erase,
     Execute,
-    Expr,
-    Flag,
     For,
     Format,
     FunctionDef,
@@ -123,18 +90,20 @@ from .nodes import (
     Let,
     LetItem,
     Name,
-    Neg,
-    Not,
     Num,
-    Or,
-    Power,
-    Pred,
     Program,
-    Rel,
     Repeat,
     Stmt,
     Sub,
     Title,
+)
+from .rearrange import (
+    _key,
+    _target_key,
+    rearrange,
+    rearrange_in,
+    reorder,
+    temporaries,
 )
 from .rules import Rules, rules_for
 
@@ -158,7 +127,6 @@ TRUE_WORD = 0o007777777777777777
 FALSE_WORD = 0o007777777777777776
 """FALSE, as 1964 p.20 gives it."""
 
-_CALL_TEMPORARIES = 9  # a call destroys T4-T7 (1964 p.80-81)
 _RESULT = "RESUL"  # ap2_name("RESULT")
 
 # The registers usable as GENIE names are `Rules.registers`.  In 1964 B6
@@ -171,11 +139,6 @@ _LET_REGISTERS = frozenset(
 )
 _LET_REGISTERS_1967 = _LET_REGISTERS - {"IL"}  # no IL in 1967 (p.8)
 _ZERO = "Z"  # the zero register: 1967 reads it, never stores it (call 42)
-_SCRIBES = {"SCRIB": 1, "PRESC": 4}  # arguments from the FORMAT on (p.41)
-_SHORT_LOGICAL = frozenset({"SL", "IL"})  # p.21 rule 7
-# "bits are numbered 1 to 15 from left to right" (p.21 rule 7): a constant
-# k outside them is refused.  A variable k is not checked when it runs.
-_LIGHT_BITS = range(1, 16)
 _AP1_REGISTERS = frozenset(
     {*isa.A_NAMES, *isa.B_NAMES, *isa.SPECIAL_NAMES.values(), "I"}
 )
@@ -191,23 +154,6 @@ def _cite(rules: Rules, p64: str, p67: str) -> str:
     if rules.dialect is Dialect.GENIE_1964:
         return f"1964 p.{p64}"
     return f"1967 p.{p67}"
-
-
-class Storage(Enum):
-    """Where a name lives (1964 p.9, p.78-79)."""
-
-    INTERNAL = "internal"
-    """An internal scalar, stored in the program."""
-    EXTERNAL = "external"
-    """Declared before SEQ: reached through a reference word."""
-    PARAMETER = "parameter"
-    """A parameter, the kth at (PF)+k-1 (or T7 for one scalar)."""
-    REGISTER = "register"
-    """A fast or index register, or RESULT."""
-    CONSTANT = "constant"
-    """A LET constant: its word is used wherever the name appears."""
-    LABEL = "label"
-    """A statement label (labels are internal variables, p.9)."""
 
 
 @dataclass
@@ -260,263 +206,6 @@ class ProgramInfo:
     call 44)."""
 
 
-def _key(name: str) -> str:
-    return asm.ap2_name(name)
-
-
-# ------------------------------------------------------------ reordering
-
-
-def _names(e: Expr | Pred, key: Callable[[str], str] = _key) -> set[str]:
-    """Return the keys of the variables E mentions."""
-    match e:
-        case Name(name=n):
-            return {key(n)}
-        case Sub(base=b, indices=ix):
-            return {key(b)}.union(*(_names(i, key) for i in ix))
-        case ArrayRef(inner=inner, indices=ix):
-            return _names(inner, key).union(*(_names(i, key) for i in ix))
-        case Call(args=args):
-            return set().union(*(_names(a, key) for a in args))
-        case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _names(x, key)
-        case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
-            return _names(lhs, key) | _names(rhs, key)
-        case Power(base=b, exponent=x):
-            return _names(b, key) | _names(x, key)
-        case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
-            return _names(lhs, key) | _names(rhs, key)
-        case Num() | Address() | Flag():
-            return set()
-
-
-def _target_key(target: Name | Sub, key: Callable[[str], str] = _key) -> str:
-    return key(target.name if isinstance(target, Name) else target.base)
-
-
-def reorder(
-    equations: Sequence[Equation], key: Callable[[str], str] = _key
-) -> list[Equation]:
-    """Return the equations of a compound command in coded order.
-
-    1964 p.19: with no interdependencies, the given order.  Otherwise the
-    first equation is coded last, and equations 2..n are coded by taking,
-    again and again, the highest-numbered uncoded one whose dependencies
-    among 2..n are coded.  A cycle takes the highest-numbered remaining
-    one (the manual is silent; it prefers "right to left").
-
-    KEY maps a source name to the name it stands for: by default its AP1
-    spelling.  The analyser passes one that also follows LET aliases, since
-    ``LET ALPHA=BETA`` substitutes BETA for ALPHA "throughout the
-    program" (p.16).
-    """
-    eqs = list(equations)
-    keys = [_target_key(eq.target, key) for eq in eqs]
-    uses = [_names(eq.value, key) for eq in eqs]
-    dependent = any(
-        keys[j] in uses[i]
-        for i in range(len(eqs))
-        for j in range(len(eqs))
-        if i != j
-    )
-    if not dependent:
-        return eqs
-    pending = list(range(1, len(eqs)))
-    coded: list[int] = []
-    while pending:
-        ready = [
-            i
-            for i in pending
-            if not any(keys[j] in uses[i] for j in pending if j != i)
-        ]
-        pick = max(ready or pending)
-        pending.remove(pick)
-        coded.append(pick)
-    return [eqs[i] for i in coded] + [eqs[0]]
-
-
-# ------------------------------------------------------- rearrangement
-
-
-def _pair(left: int, right: int) -> int:
-    return left + 1 if left == right else max(left, right)
-
-
-def temporaries(expr: Expr) -> int:
-    """Return the temporary stores EXPR needs (the Sethi-Ullman number).
-
-    A leaf needs none; a unary inflection as many as its operand; a binary
-    operation l+1 when both sides need l, else the larger.  A subscripted
-    name needs what its subscripts need (they go to B1-B5, p.22 rule 9).
-    A call counts 9, because it destroys T4-T7.
-    """
-    match expr:
-        case Num() | Name() | Address():
-            return 0
-        case Sub(indices=ix):
-            return max((temporaries(i) for i in ix), default=0)
-        case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return temporaries(x)
-        case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
-            return _pair(temporaries(lhs), temporaries(rhs))
-        case Power(base=b, exponent=x):
-            return _pair(temporaries(b), temporaries(x))
-        case ArrayRef(inner=inner, indices=ix):
-            return max(temporaries(i) for i in (inner, *ix))
-        case Call():
-            return _CALL_TEMPORARIES
-
-
-def _is_constant(e: Expr) -> bool:
-    return isinstance(e, Num) or (isinstance(e, Neg) and _is_constant(e.e))
-
-
-def _integer_constant(e: Expr) -> int | None:
-    """Return the value of an integer expression of numbers, or None.
-
-    Division truncates toward zero (our choice); a division by zero or a
-    negative power is left to the run.
-    """
-    match e:
-        case Num(kind="int" | "octal", value=v):
-            return int(v)
-        case Neg(e=x):
-            inner = _integer_constant(x)
-            return None if inner is None else -inner
-        case Abs(e=x):
-            inner = _integer_constant(x)
-            return None if inner is None else abs(inner)
-        case Power(base=lhs, exponent=rhs):
-            a, b = _integer_constant(lhs), _integer_constant(rhs)
-            return None if a is None or b is None or b < 0 else a**b
-        case BinOp(op=op, left=lhs, right=rhs):
-            a, b = _integer_constant(lhs), _integer_constant(rhs)
-            if a is None or b is None or (op == "/" and b == 0):
-                return None
-            if op == "/":
-                q = abs(a) // abs(b)
-                return -q if (a < 0) != (b < 0) else q
-            return {"+": a + b, "-": a - b, "*": a * b}[op]
-        case _:
-            return None
-
-
-def _is_simple(e: Expr) -> bool:
-    """Say whether E is a name, or an element with simple subscripts."""
-    if isinstance(e, Name | Address):
-        return True
-    return isinstance(e, Sub) and all(
-        isinstance(i, Name | Num) for i in e.indices
-    )
-
-
-def _rank(term: tuple[str, Expr]) -> tuple[int, int]:
-    e = term[1]
-    if _is_constant(e):
-        return (0, 0)
-    if _is_simple(e):
-        return (2, 0)
-    return (1, -temporaries(e))
-
-
-def _flatten(e: Expr, ops: str) -> list[tuple[str, Expr]]:
-    if isinstance(e, BinOp) and e.op in ops:
-        return [*_flatten(e.left, ops), (e.op, e.right)]
-    return [(ops[0], e)]
-
-
-def _signed(op: str, e: Expr) -> tuple[str, Expr]:
-    """Fold a unary minus into a term's sign in a +/- string."""
-    while isinstance(e, Neg) and not _is_constant(e):
-        op = "-" if op == "+" else "+"
-        e = e.e
-    return op, e
-
-
-def _string(expr: BinOp, keep: Collection[Expr]) -> Expr:
-    """Rearrange one +/- or x// string (1964 p.88-89).
-
-    Constants go left, then complex terms by temporaries needed (most
-    first, stable), then simple names (stable).  Each term keeps its sign
-    or operation.  A leading minus becomes a unary minus.  A divisor
-    cannot lead a x// string (there is no reciprocal in GENIE), so the
-    first multiplied term in the sorted order leads instead (the manual
-    is silent).
-    """
-    additive = expr.op in "+-"
-    ops = "+-" if additive else "*/"
-    if any(n in keep for n in _chain(expr, ops)):
-        return BinOp(expr.op, _walk(expr.left, keep), _walk(expr.right, keep))
-    items = _flatten(expr, ops)
-    if additive:
-        items = [_signed(op, e) for op, e in items]
-    items = [(op, _walk(e, keep)) for op, e in items]
-    items = sorted(items, key=_rank)
-    if not additive and items[0][0] == "/":
-        lead = next(k for k, (op, _) in enumerate(items) if op == "*")
-        items.insert(0, items.pop(lead))
-    op, first = items[0]
-    acc: Expr = Neg(first) if op == "-" else first
-    for op, e in items[1:]:
-        acc = BinOp(cast("ArithOp", op), acc, e)
-    return acc
-
-
-def _chain(e: Expr, ops: str) -> list[BinOp]:
-    """Return the operations of the string whose last operation is E."""
-    out: list[BinOp] = []
-    while isinstance(e, BinOp) and e.op in ops:
-        out.append(e)
-        e = e.left
-    return out
-
-
-def _walk(expr: Expr, keep: Collection[Expr]) -> Expr:  # noqa: C901 (one case a node)
-    match expr:
-        case BinOp():
-            return _string(expr, keep)
-        case Neg(e=x):
-            return Neg(_walk(x, keep))
-        case Abs(e=x):
-            return Abs(_walk(x, keep))
-        case Not(e=x):
-            return Not(_walk(x, keep))
-        case Power(base=b, exponent=x):
-            return Power(_walk(b, keep), _walk(x, keep))
-        case Sub(base=b, indices=ix):
-            return Sub(b, tuple(_walk(i, keep) for i in ix))
-        case Call(name=n, args=args):
-            return Call(n, tuple(_walk(a, keep) for a in args))
-        case Rel(op=op, left=lhs, right=rhs):
-            return Rel(op, _walk(lhs, keep), _walk(rhs, keep))
-        case ArrayRef(inner=inner, indices=ix):
-            sub = Sub(inner.base, tuple(_walk(i, keep) for i in inner.indices))
-            return ArrayRef(sub, tuple(_walk(i, keep) for i in ix))
-        case Num() | Name() | Address():
-            return expr
-
-
-def rearrange(expr: Expr) -> Expr:
-    """Rearrange the +/- and x// strings of EXPR, at every level.
-
-    See `_string` for the order (1964 p.88-89).  A parenthesised string
-    inside another is one complex term of it.
-
-    Precondition: every string of EXPR is a numeric scalar string.
-    p.88-89 rearrange arithmetic formulae; a Boolean string or one with a
-    non-scalar term must keep its order.  Code generation uses
-    `rearrange_in`, which knows the types.
-    """
-    return _walk(expr, ())
-
-
-def rearrange_in(info: ProgramInfo, expr: Expr) -> Expr:
-    """Rearrange EXPR of INFO's program, leaving the strings in
-    ``info.as_written`` (Boolean or non-scalar) in their given order.
-    """
-    return _walk(expr, info.as_written)
-
-
 # ------------------------------------------------------------ analysis
 
 
@@ -553,20 +242,6 @@ def _symbol(
     )
 
 
-def _octal_type(value: int) -> Type:
-    """Return an octal word's type: integer if its exponent is +0."""
-    return Type.INTEGER if (value & WORD_MASK) >> 48 == 0 else Type.FLOAT
-
-
-def _num_type(n: Num) -> Type:
-    """Return a number's type (1964 p.8)."""
-    if n.kind == "int":
-        return Type.INTEGER
-    if n.kind == "float":
-        return Type.FLOAT
-    return _octal_type(int(n.value))
-
-
 def _fixed_value(item: LetItem, line: int, rules: Rules) -> int:
     value = item.value
     if not (isinstance(value, Num) and value.kind == "octal"):
@@ -575,11 +250,6 @@ def _fixed_value(item: LetItem, line: int, rules: Rules) -> int:
             f"LET #{item.name} takes +octal ({_cite(rules, '15', '18-19')})",
         )
     return int(value.value)
-
-
-def _describe(e: Expr, otherwise: str) -> str:
-    """Name E in a comment: its name, or OTHERWISE for an expression."""
-    return e.name if isinstance(e, Name) else otherwise
 
 
 class _SetAnalyser:
@@ -719,7 +389,7 @@ def _fix(
     sym.fixed = value
 
 
-class _ProgramAnalyser:
+class _ProgramAnalyser(ExpressionAnalyser):
     """Symbols and body of one program or one-line function."""
 
     def __init__(self, sa: _SetAnalyser, unit: Program | FunctionDef) -> None:
@@ -747,9 +417,11 @@ class _ProgramAnalyser:
 
     # -- names
 
+    @override
     def error(self, line: int, message: str) -> GenieError:
         return GenieError(line, message)
 
+    @override
     def cite(self, p64: str, p67: str) -> str:
         return _cite(self.rules, p64, p67)
 
@@ -773,10 +445,12 @@ class _ProgramAnalyser:
         self.symbols[key] = sym
         return sym
 
+    @override
     def name_key(self, src: str) -> str:
         """Return the key a source name stands for, through LET aliases."""
         return self.resolve(_key(src))
 
+    @override
     def resolve(self, key: str) -> str:
         while key in self.aliases:
             key = self.aliases[key]
@@ -840,11 +514,13 @@ class _ProgramAnalyser:
         """Return the INFER defaults now in force (1967 p.14)."""
         return self.sa.infer_type, self.sa.infer_shape
 
+    @override
     def element_shape(self) -> Shape:
         """Return the shape of an ARRAY's element (planner's call 47)."""
         shape = self.sa.infer_shape
         return shape if shape in (Shape.VECTOR, Shape.MATRIX) else Shape.VECTOR
 
+    @override
     def use(self, src: str, line: int) -> Symbol:
         """Return the symbol of a name used as a value, creating it."""
         key = self.resolve(_key(src))
@@ -1240,6 +916,7 @@ class _ProgramAnalyser:
                 f"{sym.type.value}, right side is {value[0].value}"
             )
 
+    @override
     def label_ref(self, label: str, line: int) -> None:
         """Check ``#label``.  "'END' is a label in every program and may be
         transferred to" (1964 p.27).
@@ -1426,438 +1103,6 @@ class _ProgramAnalyser:
             self.symbols.setdefault(
                 key, Symbol(key, Type.FLOAT, Shape.SCALAR, Storage.INTERNAL)
             )
-
-    # -- expressions
-
-    def pred(self, p: Pred, line: int) -> None:
-        match p:
-            case Rel(left=lhs, right=rhs):
-                if self.is_1967:
-                    self.relation(p, line)
-                    return
-                for e in (lhs, rhs):
-                    if self.expr(e, line)[1] is not Shape.SCALAR:
-                        raise self.error(
-                            line, "relations compare scalars (1964 p.25)"
-                        )
-            case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
-                self.pred(lhs, line)
-                self.pred(rhs, line)
-            case Flag():
-                pass
-            case _:
-                if self.expr(p, line) != (Type.BOOLEAN, Shape.SCALAR):
-                    raise self.error(
-                        line,
-                        "a predicate is a relation or a Boolean scalar "
-                        f"({self.cite('25', '30')})",
-                    )
-
-    def relation(self, e: Rel, line: int) -> None:
-        """Check a 1967 relation, which is a Boolean value (1967 p.26
-        rule 13).
-
-        A scalar related to a non-scalar gets a comment, and ``=`` is
-        FALSE and ``/=`` TRUE, since values of different shapes are never
-        equal; ordering them is an error (planner's call 23).
-        """
-        lt, ls = self.expr(e.left, line)
-        rt, rs = self.expr(e.right, line)
-        if Type.BOOLEAN in (lt, rt):
-            raise self.error(
-                line,
-                "relations compare integer and floating point values "
-                "(1967 p.26)",
-            )
-        if ls is Shape.SCALAR and rs is Shape.SCALAR:
-            return
-        lhs = _describe(e.left, "the left side")
-        rhs = _describe(e.right, "the right side")
-        if ls is rs:
-            raise self.error(
-                line,
-                f"relations compare scalars: {lhs} and {rhs} are "
-                f"{ls.value}s (1967 p.26)",
-            )
-        unlike = (
-            f"comparing unlike shapes: {lhs} is a {ls.value}, "
-            f"{rhs} is a {rs.value}"
-        )
-        if e.op not in ("=", "/="):
-            raise self.error(
-                line, f"{unlike}; {e.op} orders scalars only (1967 p.26)"
-            )
-        value = "FALSE" if e.op == "=" else "TRUE"
-        self.comments.append(f"line {line}: {unlike}; the relation is {value}")
-
-    def subscripts(self, indices: Sequence[Expr], line: int) -> None:
-        for i in indices:
-            if self.expr(i, line) != (Type.INTEGER, Shape.SCALAR):
-                raise self.error(
-                    line,
-                    "subscripts are integer scalars "
-                    f"({self.cite('22', '26')})",
-                )
-
-    def scalar(self, e: Expr, line: int, rule: str) -> Type:
-        type_, shape = self.expr(e, line)
-        if shape is not Shape.SCALAR:
-            raise self.error(line, f"{rule} applies to scalars only")
-        return type_
-
-    def expr(  # noqa: C901, PLR0912 (one case a node)
-        self, e: Expr, line: int
-    ) -> tuple[Type, Shape]:
-        """Return the type and shape of E (1964 p.20-23; 1967 p.22-27)."""
-        match e:
-            case Num():
-                return _num_type(e), Shape.SCALAR
-            case Name(name=n):
-                sym = self.use(n, line)
-                if sym.storage is Storage.LABEL:
-                    raise self.error(
-                        line,
-                        f"{n} is a label; its address is #{n} "
-                        f"({self.cite('27', '32')})",
-                    )
-                return sym.type, sym.shape
-            case Address(label=label):
-                self.label_ref(label, line)
-                return Type.INTEGER, Shape.SCALAR
-            case Neg() | Abs() | Not():
-                if isinstance(e, Neg) and e.bare_power and self.is_1967:
-                    self.comments.append(
-                        f"line {line}: -A^B is -(A^B) in 1967 GENIE; "
-                        "1964 GENIE read (-A)^B"
-                    )  # planner's call 63
-                return self.unary(e, line), Shape.SCALAR
-            case BinOp():
-                return self.binop(e, line)
-            case Power():
-                return self.power(e, line)
-            case Sub(base=b, indices=ix):
-                sym = self.use(b, line)
-                self.subscripts(ix, line)
-                if sym.shape is Shape.ARRAY:
-                    return sym.type, self.element_shape()  # 1967 p.26
-                return sym.type, Shape.SCALAR
-            case Call():
-                return self.call(e, line, explicit=False)
-            case Rel():
-                self.relation(e, line)
-                return Type.BOOLEAN, Shape.SCALAR
-            case ArrayRef(inner=inner, indices=ix):
-                sym = self.use(inner.base, line)
-                if sym.shape is not Shape.ARRAY:
-                    raise self.error(
-                        line,
-                        f"({inner.base}_..)_.. selects an element of an "
-                        "ARRAY's element (1967 p.26)",
-                    )
-                self.subscripts(inner.indices, line)
-                self.subscripts(ix, line)
-                return sym.type, Shape.SCALAR
-
-    def unary(self, e: Neg | Abs | Not, line: int) -> Type:
-        """Return the type of an inflected operand (1964 p.22-23; 1967
-        p.27).
-        """
-        if isinstance(e, Not):
-            rule = f"not ({self.cite('23', '27')})"
-            if self.scalar(e.e, line, rule) is not Type.BOOLEAN:
-                raise self.error(
-                    line,
-                    "not applies to a Boolean operand "
-                    f"({self.cite('23', '27')})",
-                )
-            return Type.BOOLEAN
-        rule = f"unary - and |...| ({self.cite('22', '27')})"
-        type_ = self.scalar(e.e, line, rule)
-        if type_ is Type.BOOLEAN:
-            if self.is_1967 and isinstance(e, Neg):
-                return Type.BOOLEAN  # the complement (1967 p.27 rule 16)
-            raise self.error(
-                line,
-                "unary - and |...| apply to integer or floating point "
-                f"operands ({self.cite('22', '27')})",
-            )
-        return type_
-
-    def binop(self, e: BinOp, line: int) -> tuple[Type, Shape]:
-        lt, ls = self.expr(e.left, line)
-        rt, rs = self.expr(e.right, line)
-        if (lt is Type.BOOLEAN) != (rt is Type.BOOLEAN):
-            raise self.error(
-                line,
-                "Boolean operands combine only with Boolean operands "
-                f"({self.cite('20', '97')})",
-            )
-        if lt is Type.BOOLEAN:
-            type_ = Type.BOOLEAN
-        elif Type.FLOAT in (lt, rt):
-            type_ = Type.FLOAT
-        else:
-            type_ = Type.INTEGER
-        shape = self.shape(e.op, ls, rs, line)
-        if type_ is Type.BOOLEAN or {ls, rs, shape} != {Shape.SCALAR}:
-            self.as_written.add(e)  # not rearranged (p.88-89)
-        return type_, shape
-
-    def shape(self, op: str, ls: Shape, rs: Shape, line: int) -> Shape:
-        """Return the shape of ``l op r`` (1964 p.20-21 rules 1-5; 1967
-        p.23-24 rules 4-6).
-        """
-        s = Shape.SCALAR
-        if ls is s and rs is s:
-            return s
-        if Shape.ARRAY not in (ls, rs):
-            if op in "+-" and ls is rs:
-                return ls  # rule 3
-            if op == "*":
-                if s in (ls, rs):
-                    return rs if ls is s else ls  # rule 4
-                if ls is Shape.VECTOR and rs is Shape.VECTOR:
-                    return s  # the scalar product (rule 3)
-                if ls is Shape.MATRIX and rs is Shape.MATRIX:
-                    return Shape.MATRIX
-                return Shape.VECTOR  # a vector and a matrix
-            if self.is_1967 and op == "/" and rs is s:
-                return ls  # non-scalar / scalar (1967 p.24 rule 6)
-        raise self.error(
-            line,
-            f"{op} between a {ls.value} and a {rs.value} is not permitted "
-            f"({self.cite('20-21', '23-24')})",
-        )
-
-    def is_declared(self, key: str) -> bool:
-        """Say whether KEY is declared: an external, a declaration in the
-        program, or a parameter.  An internal only assigned is not.
-        """
-        return (
-            key in self.sa.externals
-            or key in self.declared_order
-            or any(p.name == key for p in self.params)
-        )
-
-    def power(self, e: Power, line: int) -> tuple[Type, Shape]:
-        """``A^B`` (1964 p.21-22 rules 6-7; 1967 p.25-26 rules 8-10)."""
-        if (
-            self.is_1967
-            and isinstance(e.base, Name)
-            and self.name_key(e.base.name) == "IL"
-            and not self.is_declared("IL")
-        ):
-            raise refused_1964(line, "IL^k")  # planner's call 56
-        rule = f"exponentiation ({self.cite('21', '25')})"
-        base, shape = self.expr(e.base, line)
-        if self.is_1967 and shape is Shape.MATRIX:
-            # A square matrix to an integer power: always a floating
-            # point matrix (1967 p.25-26 rule 10).
-            if self.expr(e.exponent, line) != (Type.INTEGER, Shape.SCALAR):
-                raise self.error(
-                    line,
-                    "a matrix is raised to an integer scalar power "
-                    "(1967 p.25)",
-                )
-            return Type.FLOAT, Shape.MATRIX
-        if shape is not Shape.SCALAR:
-            raise self.error(line, f"{rule} applies to scalars only")
-        exp = self.scalar(e.exponent, line, rule)
-        short = isinstance(e.base, Name) and (
-            self.symbols[self.resolve(_key(e.base.name))].register
-            in _SHORT_LOGICAL
-        )
-        if short or base is Type.BOOLEAN:
-            if exp is not Type.INTEGER:
-                raise self.error(
-                    line,
-                    "a logical operand's exponent is an integer "
-                    f"({self.cite('21', '25')})",
-                )
-            # A constant k is folded, so SL^(10+6) is checked as SL^16.
-            k = _integer_constant(e.exponent)
-            if (
-                short
-                and isinstance(e.base, Name)
-                and k is not None
-                and k not in _LIGHT_BITS
-            ):
-                raise self.error(
-                    line,
-                    f"{e.base.name}^{k}: a short logical word has bits "
-                    f"1-15 ({self.cite('21 rule 7', '25 rule 9')})",
-                )
-            return Type.BOOLEAN, Shape.SCALAR
-        if exp is Type.BOOLEAN:
-            raise self.error(
-                line, f"a Boolean exponent ({self.cite('21', '25')})"
-            )
-        float_ = Type.FLOAT in (base, exp)
-        return (Type.FLOAT if float_ else Type.INTEGER), Shape.SCALAR
-
-    def call(
-        self, call: Call, line: int, *, explicit: bool
-    ) -> tuple[Type, Shape]:
-        key = _key(call.name)
-        if key == self.own:
-            self.own_call(call, line)
-        if key in self.rules.recognised:
-            raise not_yet(line, call.name, milestone=RECOGNISED_1967[key])
-        if lib := self.rules.library.get(key):
-            return self.library_call(lib, call, line, explicit=explicit)
-        sym = self.symbols.get(self.resolve(key))
-        if sym is None or not sym.function:
-            raise self.error(
-                line,
-                f"{call.name} is not declared FUNCTION "
-                f"({self.cite('30', '37')})",
-            )
-        for a in call.args:
-            self.argument(a, line)
-        return sym.type, sym.shape
-
-    def library_call(
-        self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
-    ) -> tuple[Type, Shape]:
-        """Check a library call's arguments (1964 p.14; LIB67)."""
-        if lib.explicit_only and not explicit:
-            raise self.error(
-                line,
-                f"{call.name} may be used only with EXECUTE "
-                f"({self.cite('14', '37')})",
-            )
-        if self.is_1967 and lib.name in _SCRIBES:
-            self.scribe(call, line)
-            return Type.FLOAT, Shape.SCALAR
-        where = "1964 p.14" if not self.is_1967 else "LIB67"
-        if len(call.args) != len(lib.args):
-            raise self.error(
-                line,
-                f"{call.name} takes {len(lib.args)} arguments ({where})",
-            )
-        got = [
-            self.control_f(a, line)
-            if lib.name == "CONTR" and k == 3
-            else self.expr(a, line)
-            for k, a in enumerate(call.args)
-        ]
-        if lib.name != "CONTR":
-            self.library_shapes(lib.name, call.name, got, line)
-        if isinstance(lib.result, Type):
-            return lib.result, Shape.SCALAR
-        return got[0][0], lib.result
-
-    def own_call(self, call: Call, line: int) -> None:
-        """Refuse a call to itself, except from an RSEQ (1967 p.16)."""
-        if not self.is_1967:
-            raise self.error(
-                line, f"{call.name} may not use itself (1964 p.13)"
-            )
-        if not (isinstance(self.unit, Program) and self.unit.kind == "RSEQ"):
-            raise self.error(
-                line,
-                f"{call.name} may not use itself unless it is .=RSEQ "
-                "(1967 p.16)",
-            )
-
-    def argument(self, a: Expr, line: int) -> None:
-        """Check an argument of a program.  In 1967 a library function
-        may be passed by name (planner's call 46).
-        """
-        if self.is_1967 and isinstance(a, Name):
-            key = self.name_key(a.name)
-            if key in self.rules.recognised:
-                raise not_yet(line, a.name, milestone=RECOGNISED_1967[key])
-            if key in self.rules.library:
-                return
-        self.expr(a, line)
-
-    def scribe(self, call: Call, line: int) -> None:
-        """``SCRIBE(A1,...,AK,F)`` and ``PRESCRIBE(A1,...,AK,F,N,NAME,
-        LIMIT)``: F names a FORMAT statement, as PRESCRIBE's NAME may;
-        the values are any expressions (1967 p.41).
-        """
-        key = _key(call.name)
-        after = _SCRIBES[key]
-        args = call.args
-        if len(args) < after:
-            raise self.error(
-                line,
-                f"{call.name} takes at least {after} arguments (1967 p.41)",
-            )
-        k = len(args) - after
-        fmt = args[k]
-        if not (
-            isinstance(fmt, Name) and self.name_key(fmt.name) in self.formats
-        ):
-            raise self.error(
-                line,
-                f"argument {k + 1} of {call.name} must name a FORMAT "
-                "statement (1967 p.41)",
-            )
-        for a in args[:k]:
-            self.expr(a, line)
-        if key == "PRESC":
-            n, name, limit = args[k + 1 :]
-            for count in (n, limit):
-                if self.expr(count, line) != (Type.INTEGER, Shape.SCALAR):
-                    raise self.error(
-                        line,
-                        f"{call.name}'s N and LIMIT are integer scalars "
-                        "(1967 p.41)",
-                    )
-            if (
-                not (
-                    isinstance(name, Name)
-                    and self.name_key(name.name) in self.formats
-                )
-                and self.expr(name, line)[1] is not Shape.VECTOR
-            ):
-                raise self.error(
-                    line,
-                    f"{call.name}'s NAME is a FORMAT or a vector of BCD "
-                    "(1967 p.41)",
-                )
-
-    def control_f(self, e: Expr, line: int) -> tuple[Type, Shape]:
-        """Type CONTROL's f, which may be a label.
-
-        1964 p.36 passes MESS1, the label of BCD text, as
-        ``CONTROL(2,+4010,0,MESS1)``.
-        """
-        if isinstance(e, Name) and self.use(e.name, line).storage is (
-            Storage.LABEL
-        ):
-            return Type.INTEGER, Shape.SCALAR
-        return self.expr(e, line)
-
-    def library_shapes(
-        self,
-        key: str,
-        name: str,
-        got: Sequence[tuple[Type, Shape]],
-        line: int,
-    ) -> None:
-        """Check library arguments' shapes as 1964 p.14 gives them.
-
-        ROW also takes a vector: NEWTN applies ROW to a vector (1964
-        p.72), and ROW is LENGTH's routine (*210, p.14 and p.54).  In 1967
-        VSPACE and MSPACE also make an ARRAY (planner's call 47).
-        """
-        want = self.rules.library[key].args
-        for k, (w, (_, s)) in enumerate(zip(want, got, strict=True), 1):
-            allowed = {w}
-            if key == "ROW" and not self.is_1967:
-                allowed.add(Shape.VECTOR)
-            if key in ("VSPAC", "MSPAC") and k == 1 and self.is_1967:
-                allowed.add(Shape.ARRAY)
-            if s not in allowed:
-                what = " or ".join(sorted(x.value for x in allowed))
-                where = "1964 p.14" if not self.is_1967 else "LIB67"
-                raise self.error(
-                    line,
-                    f"argument {k} of {name} must be a {what} ({where})",
-                )
 
 
 def analyse_set(dset: DefinitionSet, dialect: Dialect) -> list[ProgramInfo]:

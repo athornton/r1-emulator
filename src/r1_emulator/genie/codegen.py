@@ -14,13 +14,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import NoReturn, override
 
 from ..asm import AssemblyError, ap2_line, ap2_name, name_word
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
+from .commands import Commands, _Loop
 from .dialect import GenieError
-from .emit import REGISTER_TEXT, Emitter, Mark, Order, absolute, negated
+from .emit import REGISTER_TEXT, Mark, absolute, negated
 from .library import LibraryFunction, Shape, Type
 from .nodes import (
     Abs,
@@ -28,20 +29,12 @@ from .nodes import (
     And,
     Ap2,
     ArrayRef,
-    Assign,
     Bcd,
     BinOp,
     Call,
-    CondAssign,
-    Declare,
-    Equation,
-    Execute,
     Expr,
     Flag,
-    For,
     Io,
-    Jump,
-    Let,
     Name,
     Neg,
     Not,
@@ -51,9 +44,6 @@ from .nodes import (
     Power,
     Pred,
     Rel,
-    Rem,
-    Repeat,
-    Stmt,
     Sub,
 )
 
@@ -81,7 +71,6 @@ HOOKS = (
 )
 """The methods a dialect's generator gives; `Generator`'s raise."""
 
-TEMPS = ("T4", "T5", "T6")  # 1964 p.87
 TRUE = 0o007777777777777777  # 1964 p.20; 1967 p.98
 FALSE = 0o007777777777777776
 # Operations by type: (as written, reversed).  p.84; FDV clears R first
@@ -110,23 +99,9 @@ _REL_TESTS = {
     "<=": "NEG",
     "!<=": "PNZ",
 }
-_LOOP_DIGITS = "123456789abcdefghijklmnopqrstuvwxyz"  # ←FORk, k (p.86)
 
 
-@dataclass
-class _Loop:
-    """An open FOR: what its REPEAT needs (1964 p.86-87)."""
-
-    k: str  # the loop's digit, for ←FORk and ←RPTk
-    param: Symbol
-    head: str  # ←FORk, or the FOR's own label
-    m: int  # the test is at head+m
-    incr: str  # the increment's operand
-    step: int | None  # the explicit integer increment, if it is one
-    exits: list[Order]  # the test's transfers out of the loop
-
-
-class Generator(Emitter):
+class Generator(Commands):
     """The code of one program, statement by statement.
 
     A dialect's subclass gives the hooks named in `HOOKS` and the class
@@ -213,6 +188,7 @@ class Generator(Emitter):
         """Apply a Boolean OP to U and the operand RIGHT."""
         raise NotImplementedError
 
+    @override
     def io(self, st: Io) -> None:
         """Code an input or output command."""
         raise NotImplementedError
@@ -295,14 +271,17 @@ class Generator(Emitter):
 
     # -------------------------------------------------------- errors
 
+    @override
     def not_yet(self, what: str) -> NoReturn:
         raise GenieError(self.line, f"not implemented yet: {what}")
 
+    @override
     def symbol(self, name: str) -> Symbol:
         return self.info.symbols[ap2_name(name)]
 
     # -------------------------------------------------------- operands
 
+    @override
     def value(self, sym: Symbol) -> str:
         """Return the operand text of a scalar's value (p.79)."""
         if sym.name in self.preloaded:
@@ -343,6 +322,7 @@ class Generator(Emitter):
             return f"@d{v}" if v >= 0 else f"-@d{-v}"
         return self.constant(int_to_word(v), f"DEC {v}")
 
+    @override
     def operand(self, e: Expr, want: Type) -> str | None:
         """Return E as one order's operand of type WANT, or None."""
         match e:
@@ -373,9 +353,10 @@ class Generator(Emitter):
                 return None
 
     def scalar(self, sym: Symbol) -> None:
-        if sym.shape is not Shape.SCALAR:
-            self.not_yet("vector and matrix operations")
+        """Refuse SYM as a scalar operand if it is a vector or matrix."""
+        raise NotImplementedError
 
+    @override
     def type_of(self, e: Expr) -> Type:  # noqa: C901 (one case a node)
         """Return the type of E (1964 p.20-22, p.84)."""
         match e:
@@ -439,6 +420,7 @@ class Generator(Emitter):
 
     # -------------------------------------------------------- expressions
 
+    @override
     def gen(self, e: Expr, want: Type, *, top: bool = False) -> None:
         """Leave E's value in U, as type WANT (an integer may be floated)."""
         if self.type_of(e) is Type.BOOLEAN:
@@ -637,64 +619,21 @@ class Generator(Emitter):
         self.emit("CLA", self.representation(sym), f"U->{reg}")
 
     def scalar_product(self, e: BinOp) -> None:
-        """``V1 * V2`` of two vectors: *223, the result in U (SUBR words
-        24-30).  Other non-scalar arithmetic in a formula is milestone 3.
-        """
-        left, right = self.nonscalar(e.left), self.nonscalar(e.right)
-        if e.op != "*" or left is None or right is None:
-            self.not_yet("vector and matrix arithmetic (milestone 3)")
-        if Shape.MATRIX in (left.shape, right.shape):
-            self.not_yet("matrix products (milestone 3)")
-        self.to_b(left, "B1")
-        self.to_b(right, "B2")
-        self.tsr(self.routine("scalar product"))
+        """Leave the scalar product of two vectors, ``V1 * V2``, in U."""
+        raise NotImplementedError
 
+    @override
     def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """Code a vector or matrix equation: the value in U*, then stored.
-
-        A named operand is copied to U* first (*220, p.83), since *226
-        consumes its operand (planner's call 10; SUBR words 31-33); a
-        scalar times it is ``LDR`` the scalar and ``R TSR *226`` (words
-        34-36), or the scalar computed into U.
-        """
-        value = rearrange_in(self.info, value)
-        if (sym := self.nonscalar(value)) is not None:
-            self.copy_to_accumulator(sym)
-        elif isinstance(value, BinOp) and value.op == "*":
-            left, right = (
-                self.nonscalar(value.left),
-                self.nonscalar(value.right),
-            )
-            if (left is None) == (right is None):
-                self.not_yet("vector and matrix arithmetic (milestone 3)")
-            sym = left or right
-            scalar = value.right if left is not None else value.left
-            if sym is None or mentions(scalar, self.nonscalar):
-                self.not_yet("vector and matrix arithmetic (milestone 3)")
-            self.copy_to_accumulator(sym)
-            self.scale(scalar)
-        else:
-            self.not_yet("vector and matrix arithmetic (milestone 3)")
-        self.store_accumulator(target)
+        """Code a vector or matrix equation: the value in U*, then stored."""
+        raise NotImplementedError
 
     def copy_to_accumulator(self, sym: Symbol) -> None:
-        """Copy a named non-scalar to U* (p.83: CLA A,U->B2; Z TSR *220)."""
-        self.to_b(sym, "B2")
-        self.tsr(self.routine("copy"), "U->B1", setu="Z")
+        """Copy a named non-scalar to U*."""
+        raise NotImplementedError
 
     def scale(self, scalar: Expr) -> None:
-        """U* times a floating scalar: *226 with the scalar in U and B1
-        null (SUBR words 34-35).  A computed scalar may have used B1, so
-        B1 is cleared after it.
-        """
-        text = self.operand(scalar, Type.FLOAT)
-        if text is not None:
-            self.emit("LDR", text)
-            self.tsr(self.routine("scale"), setu="R")
-            return
-        self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
-        self.emit("SB1", "@Z")
-        self.tsr(self.routine("scale"))
+        """Multiply U* by a floating scalar."""
+        raise NotImplementedError
 
     def store_accumulator(self, target: Symbol) -> None:
         """Store U* in a named non-scalar: the template of p.83 (SUBR
@@ -719,6 +658,7 @@ class Generator(Emitter):
         self.emit("STO", "@B1", setu="R")
         self.emit("RPA,WTG", "B2", setu="B1")
 
+    @override
     def store_element(self, target: Sub, value: Expr) -> None:
         """Store VALUE in an element (SUBR words 70-100 and 113-114)."""
         if (
@@ -739,6 +679,7 @@ class Generator(Emitter):
         self.gen(value, want, top=True)
         self.store_u(target)
 
+    @override
     def store_u(self, target: Name | Sub) -> None:
         """Store U in TARGET; an element's indices are loaded while U
         waits on the B6-list (SUBR words 170-173).
@@ -846,6 +787,7 @@ class Generator(Emitter):
                 self.boolean(rearrange_in(self.info, p))
                 return "ODD"
 
+    @override
     def branch_false(self, p: Pred, false: Mark) -> None:
         """Fall through when P holds, else go to FALSE (SP64 p.99 words
         7-10: ``IF(...)TRA CC+1``, ``TRA`` on).
@@ -887,6 +829,7 @@ class Generator(Emitter):
         if self.uses_pf:
             self.emit("SPF", "@*END+1")
 
+    @override
     def call(self, c: Call) -> None:
         """Execute a program or library function; its result is in U."""
         key = ap2_name(c.name)
@@ -1010,12 +953,14 @@ class Generator(Emitter):
                 return self.scratch(self.single_parameter_label(sym))
         return ""
 
+    @override
     def scratch(self, label: str) -> str:
         """Return the operand of a word the program writes: an internal
         scalar, ←Pn, ←INCk or ←FINk, kept after END under LABEL.
         """
         return self.keep(label, "OCT 0")
 
+    @override
     def label(self, name: str) -> str:
         """Return the AP1 label of a GENIE name (AP1 spelling): itself."""
         return name
@@ -1043,316 +988,9 @@ class Generator(Emitter):
         self.emit("STO", name, "I->B1")
         self.emit("BNA+2", "@Z", "B6+1", setu="B1")
 
-    # -------------------------------------------------------- commands
-
-    def statement(self, st: Stmt) -> None:
-        self.begin(st)
-        match st:
-            case Assign(equations=eqs):
-                self.command(eqs)
-            case Execute(cases=cases, equations=()):
-                self.cases([(call, pred) for call, pred in cases])
-            case CondAssign(target=target, cases=cases):
-                self.cond_assign(target, cases)
-            case Jump(cases=cases):
-                self.jump(cases)
-            case For():
-                self.for_(st)
-            case Repeat():
-                self.repeat(st)
-            case Ap2() | Bcd() | Numbers():
-                self.inline(st)
-            case Io():
-                self.io(st)
-            case Declare() | Let() | Rem():
-                pass
-            case _:
-                self.not_yet(type(st).__name__)
-
-    def begin(self, st: Stmt) -> None:
-        """Start a statement: its line, its label and its comment."""
-        self.line = st.line
-        if st.label:
-            self.label_next(self.label(ap2_name(st.label)))
-        self.comment = f"line {st.line}"
-
-    def command(
-        self, eqs: tuple[Equation, ...], call: Call | None = None
-    ) -> None:
-        """Code an arithmetic command or EXECUTE, setting up T4-T6."""
-        named = self.named_registers(eqs, call)
-        if call is not None:
-            self.free = [t for t in TEMPS if t not in named]
-            self.call(call)
-        for eq in eqs:
-            self.free = [t for t in TEMPS if t not in named]
-            self.equation(eq)
-        self.preloaded = {}
-
-    def named_registers(
-        self, eqs: tuple[Equation, ...], call: Call | None
-    ) -> set[str]:
-        """T4-T6 named in the command, or held by a fast parameter, which
-        the compiler leaves alone.
-        """
-        exprs: list[Pred] = [eq.value for eq in eqs]
-        exprs += [eq.target for eq in eqs if isinstance(eq.target, Name)]
-        if call is not None:
-            exprs.append(call)
-        return self.registers_in(exprs)
-
-    def registers_in(self, exprs: Sequence[Pred]) -> set[str]:
-        """T4-T6 named in EXPRS, or held by a fast parameter."""
-        named = set()
-        for e in exprs:
-            for n in _names(e):
-                sym = self.info.symbols.get(ap2_name(n))
-                if sym is not None and sym.register in TEMPS:
-                    named.add(sym.register)
-        return named | self.reserved
-
-    def equation(self, eq: Equation) -> None:
-        value = rearrange_in(self.info, eq.value)
-        if isinstance(eq.target, Sub):
-            self.preload([value])
-            self.store_element(eq.target, value)
-            self.preloaded = {}
-            return
-        sym = self.symbol(eq.target.name)
-        if sym.shape is not Shape.SCALAR:
-            self.nonscalar_assign(sym, eq.value)
-            return
-        self.preload([value])
-        self.gen(value, self.type_of(value), top=True)
-        self.preloaded = {}
-        self.store(sym)
-
-    def preload(self, exprs: Sequence[Pred]) -> None:
-        """Load scalars mentioned twice or more into T6, T5, T4 (p.87)."""
-        counts: dict[str, int] = {}
-        syms: dict[str, Symbol] = {}
-        names = [n for e in exprs for n in _names(e)]
-        for n in reversed(names):
-            sym = self.info.symbols.get(ap2_name(n))
-            if sym is None or sym.function or sym.shape is not Shape.SCALAR:
-                continue
-            if sym.storage not in (
-                Storage.INTERNAL,
-                Storage.EXTERNAL,
-                Storage.PARAMETER,
-            ) or (sym.storage is Storage.PARAMETER and self.fast):
-                continue
-            counts[sym.name] = counts.get(sym.name, 0) + 1
-            syms[sym.name] = sym
-        for name, count in counts.items():
-            if count < 2 or not self.free:
-                continue
-            reg = self.free.pop()  # T6 first
-            self.emit("CLA", self.value(syms[name]), f"U->{reg}")
-            self.preloaded[name] = reg
-
-    def store(self, sym: Symbol) -> None:
-        """Store U in a scalar, unconverted (p.83)."""
-        match sym.storage:
-            case Storage.REGISTER:
-                if sym.register in ("SL", "IL", "CC", ""):
-                    self.not_yet(f"a store into {sym.register or sym.name}")
-                self.to_register(sym.register)
-            case Storage.PARAMETER if self.fast:
-                self.to_register(sym.name)
-            case Storage.INTERNAL | Storage.PARAMETER | Storage.EXTERNAL:
-                self.emit("STO", self.value(sym))
-            case _:  # pragma: no cover
-                self.not_yet(f"a store into {sym.name}")
-
-    def temporaries_for(self, exprs: Sequence[Pred]) -> None:
-        """Free the T4-T6 that EXPRS and the program leave alone."""
-        named = self.registers_in(exprs)
-        self.free = [t for t in TEMPS if t not in named]
-
-    def cases(self, cases: list[tuple[Expr, Pred | None]]) -> None:
-        """Code a conditional EXECUTE (p.30).
-
-        Each case is its predicate (falling through when it holds, as in
-        SP64 p.99 words 7-10), its EXECUTE, and a transfer to the end.
-        This is our choice, following the jump's case structure.
-        """
-        end = Mark()
-        for k, (value, pred) in enumerate(cases):
-            last = k == len(cases) - 1
-            following = Mark()
-            self.temporaries_for([value] if pred is None else [value, pred])
-            if pred is not None:
-                self.branch_false(pred, following)
-            if isinstance(value, Call):
-                self.command((), value)
-            if not last:
-                self.transfer("TRA", end)
-            self.place(following)
-        self.place(end)
-
-    def cond_assign(
-        self,
-        target: Name | Sub,
-        cases: tuple[tuple[Expr, Pred | None], ...],
-    ) -> None:
-        """Code ``A = E1 if P1, ..., En+1`` (p.24) as SUBR words 146-173.
-
-        The scalars named twice or more in the predicates and values are
-        loaded into T6, T5, T4 first (word 146).  Each case is its
-        predicate, its value left in U and a transfer to the store
-        (words 147-167); the store follows the last case (words 170-173).
-        Without a default, a last case that fails skips the store, as
-        the jump's does (our choice; the listing has a default).
-        """
-        sym = self.symbol(
-            target.base if isinstance(target, Sub) else target.name
-        )
-        if isinstance(target, Name) and sym.shape is not Shape.SCALAR:
-            self.not_yet("conditional vector and matrix equations")
-        exprs: list[Pred] = [v for v, _ in cases]
-        exprs += [p for _, p in cases if p is not None]
-        self.temporaries_for([*exprs, target])
-        self.preload([e for v, p in cases for e in (p, v) if e is not None])
-        store, end = Mark(), Mark()
-        for k, (value, pred) in enumerate(cases):
-            last = k == len(cases) - 1
-            following = end if last else Mark()
-            if pred is not None:
-                self.branch_false(pred, following)
-            expr = rearrange_in(self.info, value)
-            self.gen(expr, self.type_of(expr), top=True)
-            if not last:
-                self.transfer("TRA", store)
-                self.place(following)
-        self.place(store)
-        self.store_u(target)
-        self.place(end)
-        self.preloaded = {}
-
-    def jump(self, cases: tuple[tuple[str, Pred | None], ...]) -> None:
-        """``CC = #A1 if P1, ..., #An+1`` (p.27; SP64 p.99 words 4-32).
-
-        Each case is the predicate, ``IF(...)TRA CC+1``, ``TRA`` to the
-        next case, ``CLA @label`` and a TRA to the shared store order,
-        ``20040`` with AUX U->CC.  A lone ``CC = #A`` is ``CLA @A,U->CC``
-        (word 37).  With no default, a case that fails at the end skips
-        the store (our choice; the listing always has a default).
-        """
-        if len(cases) == 1 and cases[0][1] is None:
-            self.emit("CLA", "@" + self.label(ap2_name(cases[0][0])), "U->CC")
-            return
-        store, after = Mark(), Mark()
-        self.temporaries_for([p for _, p in cases if p is not None])
-        for k, (label, pred) in enumerate(cases):
-            last = k == len(cases) - 1
-            following = after if last else Mark()
-            if pred is not None:
-                self.branch_false(pred, following)
-            self.emit("CLA", "@" + self.label(ap2_name(label)))
-            if pred is not None and not last:
-                self.transfer("TRA", store)
-            if not last:
-                self.place(following)
-        self.place(store)
-        self.emit("20040", aux="U->CC")
-        self.place(after)
-
-    # -------------------------------------------------------- loops
-
-    def for_(self, st: For) -> None:
-        """``FOR P = A,B,C`` (p.28; the p.86-87 template).
-
-        A to P; then the test at ←FORk+m.  With an explicit integer
-        increment (condensation C) it is ``CLA C``, ``IF(POS)SKP P`` (or
-        NEG for a negative increment) and ``TRA ←RPTk+n``, as SUBR words
-        143-145; an explicit integer C is in the address field
-        (condensation B).  Otherwise the increment's sign picks the test:
-        ``LT7 C``, ``Z IF(POS)SKP B``, ``T7 IF(POS)SKP P,CC+1``, ``T7
-        IF(NEG)SKP P``, ``TRA ←RPTk+n``.  A computed increment or final
-        value is stored first (condensation A), in ←INCk or ←FINk after
-        END: p.86 keeps it in the code (our choice).
-        """
-        if self.loop_count == len(_LOOP_DIGITS):
-            self.not_yet(f"more than {len(_LOOP_DIGITS)} FOR loops")
-        k = _LOOP_DIGITS[self.loop_count]
-        self.loop_count += 1
-        if st.label:
-            head = self.label(ap2_name(st.label))
-        else:
-            head = f"←FOR{k}"
-            self.label_next(head)
-        start = len(self.orders)
-        sym = self.symbol(st.param)
-        want = sym.type
-        self.temporaries_for([st.first, st.step, st.last])
-        self.gen(rearrange_in(self.info, st.first), want, top=True)
-        self.store(sym)
-        step = _explicit_integer(st.step)
-        incr = self.loop_value(st.step, want, f"←INC{k}")
-        final = self.loop_value(st.last, want, f"←FIN{k}")
-        self.barrier = len(self.orders)
-        m = len(self.orders) - start
-        param = self.value(sym)
-        if step is not None:
-            self.emit("CLA", final)
-            self.emit(f"IF({'NEG' if step < 0 else 'POS'})SKP", param)
-        else:
-            self.emit("LT7", final)
-            self.emit("IF(POS)SKP", incr, setu="Z")
-            self.emit("IF(POS)SKP", param, "CC+1", setu="T7")
-            self.emit("IF(NEG)SKP", param, setu="T7")
-        exits = [self.emit("TRA")]
-        self.loops.append(_Loop(k, sym, head, m, incr, step, exits))
-
-    def loop_value(self, e: Expr, want: Type, label: str) -> str:
-        """Return a FOR element's operand; an expression that is not an
-        explicit number or simple name is computed and stored (p.87 A).
-        """
-        simple = isinstance(e, Name | Num) or (
-            isinstance(e, Neg) and isinstance(e.e, Num)
-        )
-        if simple and (text := self.operand(e, want)) is not None:
-            return text
-        self.gen(rearrange_in(self.info, e), want, top=True)
-        operand = self.scratch(label)
-        self.emit("STO", operand)
-        return operand
-
-    def repeat(self, st: Repeat) -> None:
-        """REPEAT: ``CLA incr; FAD-> P; TRA ←FORk+m`` (p.86-87; SUBR words
-        174-176, FAD-> for an integer P as well).
-
-        A fast T register adds in place (``T FAD incr,U->T``), and a B
-        register counted by +-1 steps in the TRA's AUX (``TRA
-        ←FORk+m,Bi+1``), as p.87 D gives them.
-        """
-        loop = self.loops.pop()
-        tail = self.label(ap2_name(st.label)) if st.label else f"←RPT{loop.k}"
-        if not st.label:
-            self.label_next(tail)
-        start = len(self.orders)
-        sym = loop.param
-        back = f"{loop.head}+{loop.m:o}"
-        reg = sym.register
-        if reg.startswith("B") and loop.step in (1, -1):
-            self.emit("TRA", back, f"{reg}{'+' if loop.step > 0 else '-'}1")
-        else:
-            if reg.startswith("T"):
-                self.emit("FAD", loop.incr, f"U->{reg}", setu=reg)
-            elif reg:
-                self.emit("CLA", self.value(sym))
-                self.emit("FAD", loop.incr, f"U->{reg}")
-            else:
-                self.emit("CLA", loop.incr)
-                self.emit("FAD->", self.value(sym))
-            self.emit("TRA", back)
-        after = f"{tail}+{len(self.orders) - start:o}"
-        for order in loop.exits:
-            order.addr = after
-
     # -------------------------------------------------------- inline words
 
+    @override
     def inline(self, st: Ap2 | Bcd | Numbers) -> None:
         """Place an AP2 line, BCD text or NUMBERS where written (p.35-36)."""
         match st:
@@ -1438,17 +1076,6 @@ def name_order_fields(name: str) -> tuple[int, int, int, int]:
     return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
 
 
-def _explicit_integer(e: Expr) -> int | None:
-    """Return the value of an explicit integer, signed or not, else None."""
-    match e:
-        case Num(value=v, kind="int"):
-            return int(v)
-        case Neg(e=Num(value=v, kind="int")):
-            return -int(v)
-        case _:
-            return None
-
-
 def mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:
     """Say whether E names a vector or matrix outside subscripts."""
     match e:
@@ -1482,29 +1109,6 @@ def calls_in(e: Expr) -> list[str]:
         case ArrayRef(inner=inner, indices=ix):
             return calls_in(inner) + [c for i in ix for c in calls_in(i)]
         case Num() | Name() | Address():
-            return []
-
-
-def _names(e: Pred) -> list[str]:
-    """Return the names E mentions, left to right, with repeats."""
-    match e:
-        case Name(name=n):
-            return [n]
-        case Sub(indices=ix):
-            return [n for i in ix for n in _names(i)]
-        case ArrayRef(inner=inner, indices=ix):
-            return _names(inner) + [n for i in ix for n in _names(i)]
-        case Call(args=args):
-            return [n for a in args for n in _names(a)]
-        case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _names(x)
-        case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
-            return _names(lhs) + _names(rhs)
-        case Power(base=b, exponent=x):
-            return _names(b) + _names(x)
-        case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
-            return _names(lhs) + _names(rhs)
-        case Num() | Address() | Flag():
             return []
 
 

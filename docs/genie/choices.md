@@ -1,0 +1,179 @@
+# Choices where the manuals are silent
+
+Each choice is also recorded in the code that makes it, with its page.
+Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made for 1967 GENIE.
+
+## The planner's calls for 1964 GENIE
+
+1. **`×` in ASCII is `*`,** except where `*` is the power point inside a number (1964 p.39); see [Source spelling](index.md#source-spelling).
+2. **Prologue offset.**
+   A program with k parameters on the B6-list starts with `SPF @B6-(k+10)`.
+   That follows the January 1964 listings: REMND's word 2 is `77763` with k=2 (1964 p.62), and SUBR's is `77760` with k=5 (p.63).
+   It also matches SAVE storing 9 registers and (R) (SP64 p.VII-6).
+3. **Layout after the code.**
+   Constants, internal scalars and reference words come after the END sequence, as on 1964 p.62 (INT's reference word at 16, right after END+2).
+   Constants and internals come in order of first use.
+   The reference words come last, in one block, written in the p.50 AP1 form `NAME BCD NAME  0000`, with `A000` for the `*` bit.
+4. **Compiler-made names** keep the listings' spellings: `←BGIN`, `←T7ST`, `←TW47`, `←ONEF` (1.0), `←Pn`, `←FORk`, `←RPTk`.
+   Other constants are `←NUMB`, `←NUM2` ... `←NUM9`, then `←N10`, `←N11`, ... (decimal), so that no name passes AP1's six-character key.
+   A GENIE name is written in AP1 as `asm.ap2_name` spells it: `.M` for m, `M.AN` for Man, `HALFP` for HALFPI, `P2.` for P2.
+5. **AP2 or GENIE:** see [Source spelling](index.md#source-spelling).
+6. **Several files** and several definition sets per file: see [Source spelling](index.md#source-spelling).
+7. **The multi-program `.oct`:** see [The `.ap1` and `.oct` files](index.md#the-ap1-and-oct-files).
+8. **I/O parameter words** (1964 p.65, words 202-206).
+   The name is in bits 1-30, in printer hexads with blank 25.
+   Bits 31-54 hold an order's address field: `*PF+(k-1)` for a scalar parameter, `PF+(k-1)` for a non-scalar parameter, the label (CC-relative) for an internal scalar.
+   For an external, scalar or not, it is the address of its reference word, which the I/O program knows because its bits 1-30 equal the parameter word's name.
+9. **PRINT layout.**
+   Numbers use SPIREL's decimal print forms (SP64 p.21).
+   A float prints as `+4.690000000000e+01`.
+   An integer prints as `±d...`, and ones'-complement minus zero as `-0`; a word whose exponent field is +0 is an integer (BMO XI-5).
+   - A scalar is one line: the name in six columns, then the number (1964 p.32).
+   - A vector is a line with its name, then lines of up to five elements, each line led by the octal index of its first element.
+   - A matrix is the same, row by row, each line led by `i,j` in octal.
+   - A vector or matrix with a null codeword prints its name line only.
+   - Booleans print as integers (TRUE `-0`, FALSE `-1`): the parameter word has no room for a type.
+   - With SL14 off, DATA prints `DATA NAME` before each item (1964 p.32).
+   - Names, in PRINT and in DATA's `DATA NAME` line, are printed in their AP1 spelling, which the parameter word holds (call 8): `h` prints as `.H` and `Jx` as `J.X`.
+10. **Operands are freed only when they are U\*.**
+    SP64 says \*221-\*223 and \*226 free their first operand's storage; that is read as "consume it when it is U\* (240)", and named operands are never freed.
+    SUBR words 24-35 (1964 p.63) call \*223 on V1 without a copy, but copy V1 into U\* with \*220 before \*226.
+11. **An integer to a negative power is 0,** for every base (1964 p.21).
+12. **Loading.**
+    Programs are placed by a Python loader that does SPIREL's symbolic load and SXREF; they are not read from hexad tape.
+    Only the run tape and the data go through the reader.
+    The run-tape program gets T7 = 0 as its dummy parameter.
+13. **Errors in the runtime** stop the run (`Halt.HANG`) with the detail `GENIE: <message>`.
+14. **PUNCH and READ of a scalar** use SPIREL's tagged form (SP64 p.31-32, 1964 p.32): a CR and the control word `00001 0040 0000 00000` as 18 octal digits; a CR and the name as 5 hexads; a CR and the value as 9 hexads and a tag triad (4, no tag); then the checksum as 9 hexads, the ones'-complement sum of the left half, the right half and the tag.
+    READ accepts only this form (1964 p.33).
+15. **Register names.**
+    The 1964 vocabulary (p.7) includes `I R S U X Z`, `T4`-`T7`, `B1`-`B6`, `PF`, `CC`, `SL` and `IL`, which "may not be used by the coder as private names".
+    Declaring, assigning, labelling or passing one as a private name is an error citing p.7.
+    AP1 names outside that vocabulary (`ML TL P2 TT FT`) get a trailing `.` in AP1.
+    In AP2 lines register names keep their AP1 meaning and never become variables.
+16. **`LET #NAME=+n`.**
+    Five octal digits define an operation code, for AP2 lines; fewer define a fixed codeword address (1964 p.15-16: `#PROG=+247`, `#CDWD=+265`).
+17. **Spaces on a data tape** are skipped; CR, tab and comma end a number (1964 p.31 names those three).
+18. **After the entry program returns,** the reader at 20 halts with HTR at the first frame that does not start a control word (anything but feed, case shift or CR).
+    Data left on the tape is not read.
+
+## The planner's calls for 1967 GENIE
+
+19. **`*` in ASCII is the same in both dialects.**
+    1967 p.9 ignores spaces inside numbers and writes `3 *8`; ASCII source is our transliteration, so call 1 holds: the power point is `*` with no spaces (`3*8`), and `3 * 8` and `3 *8` are 24.
+    The transcriptions are spelled so, and each `.md` records any respelling.
+20. **`SL^k` shift.**
+    1967 GENIE uses LUR, as 1967 p.99 prints it: for a constant k `CLA A; LUR @(15-k); ORU @77776`; for a variable k `CLA k; BUS @15,U->R; CLA A; LUR *R; ORU @77776`.
+    1964 GENIE keeps LRS from POLY's listing (SP64 p.99).
+21. **STEX.**
+    `Spirel1968` uses the transcribed April 1966 STEX (`programs/spirel-154-stex.ap1`, AL p.56-61), loaded at \*154 and made \*135 on activation, as in 1964.
+    It is not SP68's STEX: it messages REORGANIZATION under SL2 (SP68 p.78 says SL14), it is 213 octal words (SP68 p.101 lists 364 or 332), and in-place reuse and duplicate back-references (SP68 p.76-77) are not known to be in it.
+    The run tape activates STEX explicitly, since SP68 p.24 and p.59 disagree about whether the first execute does.
+22. **Data and expected results are ours.**
+    The 1967 manual gives no data or output for its examples.
+    Each driver's data is ours, and expected values come from Python computations in the tests, within the tolerance.
+23. **ADAMS line 105, `CC=#NSHIFT if J=C`,** is kept as printed (1967 p.69, read at 5×): C is the external vector of Störmer coefficients.
+    A relation between a scalar and a non-scalar is a shape mismatch.
+    The compiler comments `line N: comparing unlike shapes: J is a scalar, C is a vector; the relation is FALSE` and compiles `=` as FALSE and `/=` as TRUE, since values of different shapes are never equal; `<`, `!<`, `<=` and `!<=` between shapes are errors.
+    This follows the manual's rule that mismatches are commented and compiled (1967 p.29, p.96), and the evidence that the 1966 compiler accepted the line (the ADAMS listing continues to END, p.72-74).
+    It gives the same run as the likeliest misprint, `J=0` (J counts from 1).
+    The code is `CLA @Z`, then a test that always fails (NZE for `=`) or always succeeds (ZER for `/=`).
+24. **SQR, SIN and COS conventions.**
+    1967 GENIE calls them by name with LIB67's conventions: argument in T7, result in U and T7, and for SIN and COS the other function in R (LIB67 p.144, p.63).
+    The 1964 numbered library's \*202 SQRT and \*230 SIN/COS keep theirs; in 1968 they do not share an address, only a name.
+25. **Reader and stop in 1968.**
+    20 is the CHECK codeword and 11-20 are traps in 1968 (SP68 p.14).
+    The run-tape reader is a native at 21 and its stop (`HTR`) at 22, the two words SP68 p.13 marks "not used".
+    A program run from the tape returns to 21 through PF.
+26. **CHECK (\*20)** is the codeword of a one-word stand-in that halts with `GENIE: CHECK not implemented` if called.
+27. **SAVE and UNSAVE in 1968** use a fixed 12-octal-word frame (SP68 p.89-90): B6+0 … B6+8 hold PF, B5, B4, B3, B2, B1, T6, T5, T4 when selected (unselected slots are skipped, not written), and B6+9 holds (R).
+    UNSAVE restores, decrements B6 by 12 octal, clears the T-flags, and returns through P2.
+    SAVE halts with `GENIE: SAVE: the B6-list (*112) is full` when the frame would pass the block's end; nothing in SP68 says what SPIREL did.
+28. **ST and VT** are 400-octal-word blocks under \*113 and \*122 (SP68 p.13), with (\*117) the index of the last entry in use (STPNT).
+    Library names are appended like any name, not placed at negative indices (SP68 p.43 and LIB67 p.20 describe EDIT's compressed form, which no test can observe).
+    ST words hold the name only, as in 1964.
+29. **The 1967 library** is installed before any user program: each stand-in is a one-word native block entered in VT by name, with the `*` codeword (LIB67 p.3, p.20).
+    The library constants LINCT and PAGCT (LIB67 p.16) are VT scalars, 0 at start (LIB67 p.79).
+30. **←INOU.**
+    Entered by `TRA *←INOU`, (B1) is the operation: 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6 OUTPUT, 7 DISPLAY, 10 ACCEPT (LIB67 p.164; EXAMPLE3's DATA sets `SB1 @4`, 1967 p.70).
+    The parameter words are call 8's.
+    DATA of a declared matrix uses (B1) = 14 octal, our extension, for the reason of call 8: the word has no room for a shape.
+    INPUT and OUTPUT of a matrix use 15 and 16 octal for the same reason.
+31. **1967 PRINT layout** (1967 p.39).
+    Scalars are four to a line: each field `f"{name:<6}{format_number(w):<19}"`, fields joined by two spaces, the line right-stripped.
+    A run of scalars is broken by a vector or matrix, which prints as in call 9 (name line, then five elements a line with the octal index, or `i,j` for a matrix, in front: p.39's "leading column index" is read as call 9's `i,j`, which contains it).
+    Names print in AP1 spelling, as in call 9.
+32. **Elementary-function errors in 1967** follow LIB67 p.4-5: the result is what the table gives (0 for SQR of a negative number, and so on), the run goes on, and the printer gets the line `ERROR IN NAME ARGUMENT x` (our text; ←ERPR's is lost).
+33. **FORMAT storage** (1967 p.70, p.80): a header word whose OPN field is `0o100 ×` the number of argument-taking dummies and whose address is the number of text words, then the text in printer hexads, 9 to a word, blank-filled.
+    Lower-case `a`-`f` are printer codes 12-17, which is why LIB67 p.139 can use them as dummy characters.
+    EXAMPLE3's HEADER, IN and OUT headers are `00 00000 00 0000 00007`, `00 00500 00 0000 00010` and `00 00300 00 0000 00010`.
+34. **Text lines.**
+    `FORMAT`, `TITLE` or `REM` with nothing after it on its line takes the next source line as its text, verbatim from the margin, never as a label (1967 p.20, p.42, p.68 lines 11-12 and 27-34).
+    The text line holds spaces, not tabs (a tab is an error), so columns are print positions.
+35. **TITLE** compiles as a FORMAT of its text and a SCRIBE call with no arguments (1967 p.42: "like SCRIBE only with greater ease").
+    A dummy character (`a`-`f`) in TITLE text is an error, since the text is literal.
+36. **PAGE k** compiles to the printer order for k: 1 `SPA`, 2-6 `SP2`-`SP6`, 7 or no list `PAG` (1967 p.42; AL p.14-15).
+    Several numbers give several orders, in order.
+    The emulated printer decides what lines this shows.
+37. **SET** compiles each item to `SLN @m` or `SLF @m` (`not`), m = 1 << (15−k), in order (1967 p.44); k is a number 1-15.
+38. **A relation or predicate used as a value** is coded as a branch that leaves TRUE or FALSE in U (p.23's words); the manual shows no template.
+    Our test leaves the difference of the two sides in U, so the loads come after the test: `IF(test)TRA` to `CLA TRUE`, else `CLA FALSE` and a `TRA` past it.
+39. **The examples' bugs stay.**
+    PFIT line 65 adds WGHTS<sub>i</sub> where × was surely meant (the back-translation confirms `FAD`, 1967 p.64 words 252-261).
+    ADAMS as printed (lines 65-67 and 105-107) does not compute back differences, and does not integrate y'' = F.
+    Each test's reference is a line-by-line replica of the program; see [The examples as printed](differences.md#the-examples-as-printed).
+40. **Powers in 1967** call FXEXP (U base, R integer power) and FLEXP (U base, R float power) by name (LIB67 p.92, p.89).
+    An integer base with an integer power gives an integer: 0 when |base| > 1 and the power is negative, 1 for base 1, ±1 for base −1 (1967 p.25).
+    Constant integer powers 1-7 of a float are multiplied out, as in 1964 (1967 p.97).
+41. **Fast parameters in 1967** are T4-T6, B3-B5 and Z.
+    EXAMPLE3(Z)'s one-word prologue `PF RWT END` (1967 p.70 word 1) shows that a register parameter gets the fast frame; Z reads as zero.
+42. **Register names in 1967.**
+    B6, I, PF, R, S, U and X are legal private names (1967 p.8, p.48); in AP1 they are spelled with a trailing `.` (`I.`, `PF.`), as call 15 does for ML TL P2 TT FT, and so is a reference word's label.
+    In AP2 lines they are registers.
+    T7 as a GENIE name is an error citing 1967 p.47.
+    Z is the zero register (`P=Z`, ADAMS line 111) and may not be assigned.
+43. **Reference words before word 1.**
+    1967 programs emit AP1 `REF` lines, so the k reference words sit at −(k−1) … 0 (AL p.38), allocated in order of first use, the first used at 0 (`77777`) (1967 p.59, p.70).
+    Scalar externals have no `*` bit; non-scalars, programs and library routines have it.
+    The `.oct` header gains ` prefix=K` (octal) only when K > 0, so 1964 files are unchanged.
+    The 1968 loader makes the codeword with initial index −(k−1) and links the prefix as CHINDX does (SP68 p.7-8, p.34).
+44. **Storage after END in 1967:** declared internals in declaration order, then other internals and constants in order of first use (PFIT `.N .M .H .J .I ←TW47`, 1967 p.59; ADAMS, p.73).
+45. **One-line functions** may stand anywhere at the margin of a set, between programs, as EXAMPLE3's F does (1967 p.68 line 37), though p.15 says "before any `.=`".
+46. **Function arguments.**
+    A FUNCTION name in an argument list, not followed by `(`, is passed as a function: its `*` codeword address, as an external non-scalar is passed.
+    p.17's extra parentheses, `(F1(F2))`, are accepted too.
+    A function parameter is called `TSR *PF+(k-1)`.
+47. **ARRAY.**
+    An array's codeword has the a-bit, and its elements are codewords.
+    VSPACE and MSPACE of an ARRAY make null elements; an element is set by a non-scalar store `A_J = expr` (the p.95 store template aimed at the element) and read as `A_J` (a non-scalar) or `(A_J)_K` (1967 p.26 rule 12).
+    PRINT, DATA, PUNCH and READ of an ARRAY are errors (p.38 lists only standard vectors and matrices).
+48. **INPUT and OUTPUT** enter the user's program named INPUT or OUTPUT by name once per item, with T7 as LIB67 p.95 (the manual's p.54.1) gives it: name in bits 1-30, shape in bits 34-36 (0 scalar, 2 vector, 4 matrix), address or codeword address in bits 40-54.
+    A missing program halts with `GENIE: INPUT: no program named INPUT`.
+49. **PRESCRIBE's heading** (LIB67 p.132-133) is three blank lines, a line with `PAGE n` right-aligned to position 108, the title lines, and a blank line.
+    The date and time are left out: the emulator has no calendar clock (SP68's DATIME \*131 is not modelled).
+    The page break itself is not recorded, as the printer does not record PAG.
+50. **DATA at the end of the tape** stops the run with `GENIE: DATA: the data tape ended`, as in 1964.
+    EXAMPLE3 loops until then, so its run ends so; the printed lines are kept.
+51. **DPUNCH** punches what DATA reads back: each number then a CR; an integer `f"{n:+d}"`, a float `f"{x:+.13e}"` with `e` written `*`; a vector its length then its elements; a matrix its rows and columns, then the rows (1967 p.38, p.41).
+52. **ACCEPT and DISPLAY** parse and compile to ←INOU calls (operations 10 and 7).
+    Reached at run time, ←INOU halts with `GENIE: ACCEPT is not implemented (no typewriter input)` or `GENIE: DISPLAY is not implemented (no storage scope)`.
+53. **AP2 literals in 1967.**
+    An AP2 operand `+` followed by octal digit groups separated by single spaces is one octal number (1967 p.10).
+    An operand that does not fit an address becomes an internal constant addressed directly (`LT7 +00000 3120 0000 00135` → `LT7 ←NUMB`, 1967 p.70 internal storage).
+54. **At most 15 equations per command** (1967 p.76, on INVERT line 24); more is an error citing the page.
+55. **`^-1` is respelled `^(-1)`** in PFIT line 67, by the spelling rule for an exponent of more than one token.
+    Recorded in `1967-pfit.md`.
+56. **1964 constructs in 1967.**
+    `IL^k`, with IL not declared in the program, is `IL^k is 1964 GENIE`.
+    A DATA number with an `e` exponent stops the run with `GENIE: DATA: the exponent e is 1964 GENIE (1967 p.38 writes *)`.
+57. **The store template is inline** (`LDR-> 10,R->B2 / STO B1 / RPA,WTG B2`), as the 1966 listings have it (1967 p.62-64; ML p.106), not the later ←RSWP helpers (LIB67 p.157-160, July 1968).
+58. **The entry program** gets T7 = 0 and PF = 21 under the run tape, as in 1964 (SP68 p.24 leaves T7 unstated).
+59. **Library names this milestone does not implement** (the rest of the p.8 vocabulary: FFT, PLOT, RANDM, MEAN, …) parse as calls and are refused by analysis with `not implemented yet: NAME`; complex ones with ` (milestone 3)`.
+60. **Singular matrices.**
+    INV, DET, SOLN and MPOWE follow LIB67 p.96, p.80, p.148 and p.121, which each say what happens, so the fallback of the plan (a halt where the page is silent) is not needed.
+    See [The runtime](notes.md#the-runtime) for what each does.
+61. **The code generator is split by subclass with hooks:** a shared walk (`genie.codegen`) and a subclass per dialect, since the hooks need the emitter's state.
+62. **FIX in 1967** rounds half away from zero, as in 1964, and for |x| ≥ 16383.5 prints the call-32 error line and gives the result LIB67 p.88 gives (0).
+63. **The `-A^B` comment.**
+    A 1967 compile of an unparenthesised `-A^B` adds the comment `line N: -A^B is -(A^B) in 1967 GENIE; 1964 GENIE read (-A)^B`.
+    Comments are the compiler's own (1967 p.29), and this one catches the commonest silent change for a 1964 source compiled without `--era 1963`.
