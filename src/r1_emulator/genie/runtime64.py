@@ -19,10 +19,12 @@ Conventions (1964 p.14, p.54-56, p.80; REMND and SUBR listings p.62-65):
   and end with a null word, and control returns after the null.
 - CONTROL (*230), VSPACE (*213) and MSPACE (*214) take their
   parameters on the B6-list, drop them and return through PF.
-- The non-scalar programs (*210, *211, *220-*223, *226, *231; 1964 p.55,
+- The non-scalar programs (*210, *211, *220-*225, *226, *231; 1964 p.55,
   p.56, p.82-83) take codeword addresses in T7 or B1 and B2, a null B1
-  or B2 meaning U* (240).  Vectors and matrices have the standard forms
-  of p.82, made through the transcribed STEX (*135) by `call_stex`.
+  or B2 meaning U* (240); INV and TRAN (*224, *225) leave their result
+  in U* (p.78; planner's call 71).  Vectors and matrices have the
+  standard forms of p.82, made through the transcribed STEX (*135) by
+  `call_stex`.
   An operand is freed only when it is U* (planner's call 10).
 - An error stops the run: `Halt.HANG` and ``"GENIE: <message>"``
   (planner's call 13).  The messages are ours, except where a page is
@@ -40,7 +42,13 @@ from ..spirel import GENIE_ACCUMULATOR
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .library import Shape
-from .matrices import _product, _value, _words, write_new_accumulator
+from .matrices import (
+    _eliminate,
+    _product,
+    _value,
+    _words,
+    write_new_accumulator,
+)
 from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
@@ -63,7 +71,9 @@ from .runtime import (
     format_number,
     number,
     print_lines,
+    punch_array,
     punch_scalar,
+    read_array,
     read_decimal,
     read_scalar,
     result,
@@ -238,9 +248,11 @@ def _io(s: GenieSpirel, m: Machine) -> None:
     """*212, the I/O program: (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ
     (1964 p.54), or 5 DATA of matrices (our choice, see `_data_array`).
 
-    DATA and PRINT take scalars, vectors and matrices; PUNCH and READ
-    take scalars only, in this milestone.  With SL14 off, DATA prints
-    ``DATA NAME`` before each item (1964 p.32).
+    Each takes scalars, vectors and matrices.  With SL14 off, DATA prints
+    ``DATA NAME`` before each item (1964 p.32).  PUNCH and READ of a
+    vector or matrix use `runtime.punch_array` and `runtime.read_array`,
+    as 1967's ←INOU does; READ makes what the tape holds (planner's call
+    73).
     """
     _io_from(s, m, m.b[1], m.special[4])  # P2: the word after the TRA
 
@@ -248,8 +260,8 @@ def _io(s: GenieSpirel, m: Machine) -> None:
 def _io_from(s: GenieSpirel, m: Machine, op: int, at: int) -> None:
     """Do the I/O of the parameter words from AT on, then return.
 
-    DATA of a vector or matrix makes it through STEX, and goes on with
-    the next word when STEX has returned.
+    DATA and READ of a vector or matrix make it through STEX, and go on
+    with the next word when STEX has returned.
     """
     while (word := m.mem[at]) != 0:
         operand = decode_parameter(m, at)
@@ -257,14 +269,12 @@ def _io_from(s: GenieSpirel, m: Machine, op: int, at: int) -> None:
         data = op in (_DATA, _DATA_MATRICES)
         if data and not m.light_on(SL, SL14):
             m.printer.lines.append(f"DATA {operand.name}")
+        resume = functools.partial(_resume_io, s, op=op, at=at)
         if data and operand.kind == "array":
-            _data_array(
-                s,
-                m,
-                operand,
-                functools.partial(_resume_io, s, op=op, at=at),
-                matrix=op == _DATA_MATRICES,
-            )
+            _data_array(s, m, operand, resume, matrix=op == _DATA_MATRICES)
+            return
+        if op == _READ and operand.kind == "array":
+            read_array(s, m, operand, word & NAME_BITS, resume)
             return
         if op == _DATA_MATRICES:
             fail(m, f"DATA {operand.name}: a scalar in a list of matrices")
@@ -289,9 +299,14 @@ def _io_one(
         return None
     if op not in (_DATA, _PUNCH, _READ):
         return f"I/O operation {op} unknown"
-    if operand.kind == "array":
-        verb = "PUNCH" if op == _PUNCH else "READ"
-        return f"not implemented yet: {verb} of vectors and matrices"
+    if operand.kind == "array":  # PUNCH: DATA and READ are `_io_from`'s
+        words = rows(s, operand.address)
+        if words is None:
+            return f"PUNCH {operand.name}: a null vector or matrix"
+        matrix = m.mem[operand.address] & STAR
+        shape = Shape.MATRIX if matrix else Shape.VECTOR
+        punch_array(s, m, name_bits, words, shape)
+        return None
     if op == _PUNCH:
         punch_scalar(m, operand, name_bits)
         return None
@@ -581,6 +596,60 @@ def _float(s: GenieSpirel, m: Machine) -> None:
     return_via_pf(m)
 
 
+def _inv(s: GenieSpirel, m: Machine) -> None:
+    """*224 INV: the inverse of the matrix whose ``*`` codeword address
+    is in T7, a floating matrix in U* (1964 p.14, p.78, p.80; planner's
+    call 71).  T7 is left as it was.
+
+    1964 p.14 gives INV(A) "if A non-singular" and no error: a singular,
+    null or non-square matrix, or a vector, stops the run (call 67).  The
+    singularity test is `matrices._eliminate`'s, as 1967's INV has it
+    (reconstruction singular-stops).
+    """
+    value = _value(s, m.a[7] & SHORT_MASK)
+    if value is None:
+        if m.halt is not Halt.HANG:
+            fail(m, "INV of a null matrix")
+        return
+    shape, a = value
+    if shape is Shape.VECTOR:
+        fail(m, "INV of a vector")
+        return
+    if len(a) != len(a[0]):
+        fail(m, f"INV of a {len(a)} by {len(a[0])} matrix")
+        return
+    solved = _eliminate(s, [[float(x) for x in row] for row in a])
+    if solved is None:
+        fail(m, "INV of a singular matrix")
+        return
+    words = _words(m, "INV", [[float(x) for x in row] for row in solved[0]])
+    if words is not None:
+        write_new_accumulator(
+            s, m, words, shape=Shape.MATRIX, then=lambda m: None
+        )
+
+
+def _tran(s: GenieSpirel, m: Machine) -> None:
+    """*225 TRAN: the transpose of the matrix whose ``*`` codeword address
+    is in T7, of its type, in U* (1964 p.14, p.78, p.80; planner's call
+    71).  A null matrix or a vector stops the run (call 67).
+    """
+    at = m.a[7] & SHORT_MASK
+    value = _value(s, at)
+    if value is None:
+        if m.halt is not Halt.HANG:
+            fail(m, "TRAN: a null matrix")
+        return
+    if value[0] is Shape.VECTOR:
+        fail(m, "TRAN: a vector")
+        return
+    words = rows(s, at) or []
+    transposed = [list(column) for column in zip(*words, strict=True)]
+    write_new_accumulator(
+        s, m, transposed, shape=Shape.MATRIX, then=lambda m: None
+    )
+
+
 # ------------------------------------------------------------ registry
 
 
@@ -609,6 +678,8 @@ def _registry() -> dict[int, StandIn]:
         StandIn(0o221, "add", _add, "1964 p.55-56"),
         StandIn(0o222, "subtract", _subtract, "1964 p.55-56"),
         StandIn(0o223, "multiply", _multiply, "1964 p.55-56"),
+        StandIn(0o224, "INV", _inv, "1964 p.14, p.54, p.78, p.80"),
+        StandIn(0o225, "TRAN", _tran, "1964 p.14, p.54, p.78, p.80"),
         StandIn(0o226, "scalar times non-scalar", _scale, "1964 p.55, p.82"),
         StandIn(0o227, "EVEN", _even, "1964 p.14, p.55"),
         StandIn(0o230, "CONTROL", control, "1964 p.14, p.36, p.80"),

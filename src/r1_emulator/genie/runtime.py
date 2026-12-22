@@ -13,8 +13,9 @@ module holds what they have in common, typed against `GenieSpirel`:
 - DATA's reader of decimal numbers (`read_decimal`), with the integer
   limit and exponent letters of each dialect (1964 p.31: 2^15, ``e`` or
   ``*``; 1967 p.38: 2^14, ``*``, planner's call 56);
-- PUNCH and READ of a scalar in SPIREL's tagged hexad form
-  (`punch_scalar`, `read_scalar`; planner's call 14);
+- PUNCH and READ in SPIREL's tagged hexad form, of a scalar
+  (`punch_scalar`, `read_scalar`; planner's call 14) and of a vector or
+  matrix (`punch_array`, `read_array`; planner's call 73);
 - vectors and matrices in their standard forms, made through the
   transcribed STEX (`call_stex`, `create`, `cells`, `rows`).
 
@@ -84,8 +85,10 @@ __all__ = [
     "format_number",
     "number",
     "print_lines",
+    "punch_array",
     "punch_scalar",
     "punch_words",
+    "read_array",
     "read_decimal",
     "read_scalar",
     "read_words",
@@ -501,8 +504,8 @@ def punch_words(
     adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
     planner's call 14).
 
-    RECONSTRUCTION punch-tape-form: the frames PUNCH punches, in 1964
-    for a scalar and in 1967 for a scalar, vector or matrix. Evidence:
+    RECONSTRUCTION punch-tape-form: the frames PUNCH punches, for a
+    scalar, vector or matrix, in 1964 and 1967. Evidence:
     1964 p.32 has PUNCH punch "in SPIREL's form" for READ to read back,
     and SP64 p.31-32 gives the tagged hexad form, its tag triads and
     checksum; SP68 p.20-21 gives the read control words, mode y = 4,
@@ -601,6 +604,9 @@ def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
     if isinstance(got, str):
         return got
     control, words = got
+    if array_dimensions(control) is not None:
+        used_by(m, "read-shape")
+        return f"READ {operand.name}: the tape holds a vector or matrix"
     if control != _PUNCH_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
     m.mem[operand.address] = words[0]
@@ -632,6 +638,67 @@ def array_dimensions(control: int) -> tuple[int, int | None] | None:
     if form == _MATRIX_FORM:
         return n, control >> 15 & 0o7777
     return None
+
+
+def punch_array(
+    s: GenieSpirel,
+    m: Machine,
+    name_bits: int,
+    words: Sequence[Sequence[int]],
+    shape: Shape,
+) -> None:
+    """PUNCH a vector or matrix whose WORDS are by row (a vector one
+    row), in SPIREL's tagged form with `array_control`'s control word
+    (1964 p.32; 1967 p.39-40; reconstruction punch-tape-form).
+    """
+    del s
+    if shape is Shape.VECTOR:
+        dims: tuple[int, int | None] = (len(words[0]), None)
+    else:
+        dims = (len(words), len(words[0]) if words else 0)
+    flat = [w for row in words for w in row]
+    punch_words(m, array_control(dims), name_bits, flat)
+
+
+def read_array(
+    s: GenieSpirel,
+    m: Machine,
+    operand: Operand,
+    name_bits: int,
+    then: Callable[[Machine], None],
+) -> None:
+    """READ a vector or matrix as `punch_array` punches it, made anew
+    through STEX (1964 p.33; 1967 p.39-40; SP68 p.20-21); then THEN.  An
+    error stops the run, and THEN is not called.
+
+    RECONSTRUCTION read-shape: what READ makes of a name. Evidence: 1964
+    p.33 and 1967 p.39-40 have READ read back what PUNCH punched, by
+    name; the parameter word has no room for a shape (planner's call 8),
+    and no page says what READ does when the tape's shape is not the
+    name's. Ours: a vector or matrix tape replaces the variable with
+    what the tape holds, whatever was declared; a scalar's tape read
+    into a vector or matrix stops the run with ``READ V: the tape holds
+    a scalar``, and a vector's or matrix's read into a scalar with
+    ``READ V: the tape holds a vector or matrix`` (planner's call 73).
+    """
+    used(s, "read-shape")
+    got = read_words(m, operand.name, name_bits)
+    if isinstance(got, str):
+        fail(m, got)
+        return
+    control, words = got
+    dims = array_dimensions(control)
+    if dims is None:
+        fail(m, f"READ {operand.name}: the tape holds a scalar")
+        return
+    cols = dims[1] or len(words)
+    values = [words[k : k + cols] for k in range(0, len(words), cols)]
+
+    def made(m: Machine) -> None:
+        fill(s, operand.address, values)
+        then(m)
+
+    create(s, m, operand.address, dims, made)
 
 
 # ---------------------------------------------------------- non-scalars

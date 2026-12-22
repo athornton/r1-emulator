@@ -422,12 +422,23 @@ class ExpressionAnalyser:
     def library_call(
         self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
     ) -> tuple[Type, Shape]:
-        """Check a library call's arguments (1964 p.14; LIB67)."""
+        """Check a library call's arguments (1964 p.14; LIB67).
+
+        In 1964 every library function but VSPACE, MSPACE and CONTROL
+        may be used only implicitly (1964 p.14), so ``EXECUTE SIN(X)`` is
+        an error (planner's call 72); 1967's execution types are LIB67's.
+        INV's result is floating whatever its argument's type, and TRAN's
+        has its argument's (call 71).
+        """
         if lib.explicit_only and not explicit:
             raise self.error(
                 line,
                 f"{call.name} may be used only with EXECUTE "
                 f"({self.cite('14', '37')})",
+            )
+        if explicit and not lib.explicit_only and not self.is_1967:
+            raise self.error(
+                line, f"{call.name} may be used only implicitly (1964 p.14)"
             )
         if self.is_1967 and lib.name in _SCRIBES:
             self.scribe(call, line)
@@ -448,6 +459,8 @@ class ExpressionAnalyser:
             self.library_shapes(lib.name, call.name, got, line)
         if isinstance(lib.result, Type):
             return lib.result, Shape.SCALAR
+        if lib.name == "INV" and not self.is_1967:
+            return Type.FLOAT, lib.result
         return got[0][0], lib.result
 
     def own_call(self, call: Call, line: int) -> None:

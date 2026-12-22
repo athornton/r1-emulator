@@ -102,6 +102,10 @@ Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
   a floating result is copied to U* with *220 and floated there by
   *231 (p.56), never floated in place (call 68).  The forms milestone 1
   compiled keep their code.
+- INV and TRAN (*224, *225) take the argument's ``*`` codeword address
+  in T7 (p.80), a formula's computed into U* and passed as ``@240``,
+  and leave the result in U* (p.78; planner's call 71), as a program
+  with a vector or matrix result does (call 74).
 """
 
 from __future__ import annotations
@@ -110,7 +114,7 @@ from typing import override
 
 from ..asm import ap2_name
 from .analyse import ProgramInfo, Symbol, rearrange_in
-from .codegen import calls_in, mentions, name_order_fields
+from .codegen import mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
 from .library import Shape, Type
@@ -190,14 +194,17 @@ class Generator1964(NonScalarWalk):
         """Call a library function by its fixed codeword, and a program
         by its reference word (``@*REF``, p.80) or its LET codeword.
 
-        INV, TRAN and other vector and matrix results are milestone 3.
+        A vector or matrix result, INV's and TRAN's (*224, *225) or a
+        program's, is left in U* (p.78; planner's calls 71 and 74), so it
+        is generated only where `accumulate` wants it there.
         """
         key = ap2_name(c.name)
+        accumulate = self.accumulating()
         lib = self.library.get(key)
         if lib is not None:
-            if key in ("INV", "TRAN"):
-                self.not_yet(f"{c.name} (milestone 3)")
-            if isinstance(lib.result, Shape) and not lib.explicit_only:
+            if isinstance(lib.result, Shape) and not (
+                lib.explicit_only or accumulate
+            ):
                 self.not_yet("vector and matrix results")
             return self.routine(key)
         if key in self.fast_callees:
@@ -207,11 +214,35 @@ class Generator1964(NonScalarWalk):
             # across files passes T7, and is not caught.
             self.not_yet(f"a call of {c.name}, whose parameter is fast")
         sym = self.symbol(c.name)
-        if sym.shape is not Shape.SCALAR:
+        if sym.shape is not Shape.SCALAR and not accumulate:
             self.not_yet("vector and matrix results")
         if sym.fixed is not None:
             return f"@*{sym.fixed:o}"
         return "@*" + self.ref(sym)
+
+    @override
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """Pass a vector or matrix formula, such as ``INV(A+B)``'s, by
+        computing it into U* and passing ``@240``, U*'s codeword address
+        (p.80, p.82; planner's call 71); the rest as `Generator.single`.
+        """
+        if not isinstance(arg, Name) and self.shape_of(arg) is not (
+            Shape.SCALAR
+        ):
+            self.accumulate(rearrange_in(self.info, arg), self.type_of(arg))
+            self.emit("CLA", f"@{self.accumulator:o}", "U->T7")
+            self.tsr(target)
+            return
+        super().single(arg, key, target)
+
+    @override
+    def type_of(self, e: Expr) -> Type:
+        """Return E's type; TRAN's result has its argument's (1964 p.14:
+        the transpose of A; planner's call 71), INV's is floating.
+        """
+        if isinstance(e, Call) and ap2_name(e.name) == "TRAN" and e.args:
+            return self.type_of(e.args[0])
+        return super().type_of(e)
 
     # -------------------------------------------------------- non-scalars
 
@@ -252,11 +283,13 @@ class Generator1964(NonScalarWalk):
         (planner's call 10; SUBR words 31-33); a named operand times a
         scalar is copied, then ``LDR`` the scalar and ``R TSR *226``
         (words 34-36), or the scalar computed into U.  Every other value
-        is `accumulate`'s.  INV and TRAN are milestone 3.
+        is `accumulate`'s.  A call's result, INV's, TRAN's or a
+        program's, is stored as it comes, as a named copy is: ``T =
+        TRAN(K)`` keeps K's integers (planner's call 71).
+
+        A non-scalar RESULT is left in U* (p.78), not stored: the caller
+        takes it from there (planner's call 74).
         """
-        for n in calls_in(value):
-            if ap2_name(n) in ("INV", "TRAN"):
-                self.not_yet(f"{n} (milestone 3)")
         value = rearrange_in(self.info, value)
         if (sym := self.nonscalar(value)) is not None:
             self.copy_to_accumulator(sym)
@@ -264,9 +297,12 @@ class Generator1964(NonScalarWalk):
             sym, scalar = named
             self.copy_to_accumulator(sym)
             self.scale(scalar)
+        elif isinstance(value, Call):
+            self.accumulate(value, self.type_of(value))
         else:
             self.accumulate(value, target.type)
-        self.store_accumulator(target)
+        if target.fixed != self.accumulator:
+            self.store_accumulator(target)
 
     def named_times_scalar(self, value: Expr) -> tuple[Symbol, Expr] | None:
         """Return the named non-scalar and the scalar of VALUE if it is
@@ -439,9 +475,8 @@ def generate(info: ProgramInfo, dialect: Dialect) -> str:
     Raises
     ------
     GenieError
-        For a construct this milestone does not generate yet, ``"not
-        implemented yet: <what>"`` (INV and TRAN add ``" (milestone
-        2)"``); for 1967 GENIE, which `compiler.generate_program`
+        For a construct not generated yet, ``"not implemented yet:
+        <what>"``; for 1967 GENIE, which `compiler.generate_program`
         generates.
     """
     if dialect is not Dialect.GENIE_1964:

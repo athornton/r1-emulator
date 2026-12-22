@@ -56,7 +56,6 @@ from .matrices import (
     mpowe,
     mspace,
     msub,
-    read_array,
     smdiv,
     smmpy,
     soln,
@@ -70,25 +69,22 @@ from .runtime import (
     SL14,
     STAR,
     Operand,
-    array_control,
-    array_dimensions,
     control,
-    create,
     data_array,
     decode_parameter,
     dimensions,
     fail,
-    fill,
     format_lines,
     format_number,
     number,
+    punch_array,
     punch_scalar,
-    punch_words,
+    read_array,
     read_decimal,
     read_scalar,
-    read_words,
     result,
     result_word,
+    rows,
 )
 from .scribe import prescribe, scribe
 
@@ -468,15 +464,15 @@ def format_print_1967(
         )
         fields.clear()
 
-    for name, shape, rows in items:
+    for name, shape, words in items:
         if shape is Shape.SCALAR:
-            if rows is None:
+            if words is None:
                 msg = "a scalar has a value"
                 raise ValueError(msg)
-            fields.append(f"{name:<6}{format_number(rows[0][0]):<19}")
+            fields.append(f"{name:<6}{format_number(words[0][0]):<19}")
             continue
         flush()
-        lines.extend(format_lines(name, shape, rows))
+        lines.extend(format_lines(name, shape, words))
     flush()
     return lines
 
@@ -583,7 +579,7 @@ def _print_item(
 
     Its codeword's ``*`` bit tells a matrix; a null one prints its name.
     """
-    words = read_array(s, operand.address)
+    words = rows(s, operand.address)
     matrix = s.machine.mem[operand.address] & STAR
     return operand.name, Shape.MATRIX if matrix else Shape.VECTOR, words
 
@@ -616,48 +612,22 @@ def _array(
         )
         return ""
     if op == _READ:
-        return _read_array(s, m, operand, name_bits, then)
-    words = read_array(s, operand.address)
+        read_array(s, m, operand, name_bits, then)
+        return ""
+    words = rows(s, operand.address)
     if words is None:
         return f"{verb} {operand.name}: a null vector or matrix"
     dims = dimensions(s, operand.address)
     if op == _PUNCH:
-        flat = [w for row in words for w in row]
-        punch_words(m, array_control(dims), name_bits, flat)
+        matrix = m.mem[operand.address] & STAR
+        shape = Shape.MATRIX if matrix else Shape.VECTOR
+        punch_array(s, m, name_bits, words, shape)
     else:
         lengths = [n for n in dims if n is not None]
         return _dpunch(
             s, m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
         )
     return None
-
-
-def _read_array(
-    s: Spirel1968,
-    m: Machine,
-    operand: Operand,
-    name_bits: int,
-    then: Callable[[Machine], None],
-) -> str:
-    """READ a vector or matrix as PUNCH writes it, made anew through
-    STEX (1967 p.39-40; SP68 p.20-21); then THEN.
-    """
-    got = read_words(m, operand.name, name_bits)
-    if isinstance(got, str):
-        return got
-    control, words = got
-    dims = array_dimensions(control)
-    if dims is None:
-        return f"READ {operand.name}: the tape holds a scalar"
-    cols = dims[1] or len(words)
-    values = [words[k : k + cols] for k in range(0, len(words), cols)]
-
-    def made(m: Machine) -> None:
-        fill(s, operand.address, values)
-        then(m)
-
-    create(s, m, operand.address, dims, made)
-    return ""
 
 
 def _read_data(s: Spirel1968, m: Machine) -> int | str:

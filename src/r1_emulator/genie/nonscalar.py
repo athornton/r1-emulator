@@ -47,9 +47,6 @@ def minus(n: int) -> str:
 class NonScalarWalk(Generator):
     """The non-scalar walk of both dialects' code generators."""
 
-    into_accumulator: bool = False
-    """The next call's non-scalar result goes to U* and is stored."""
-
     # ------------------------------------------------------ dialect hooks
 
     def float_operand(self, sym: Symbol) -> None:
@@ -101,8 +98,7 @@ class NonScalarWalk(Generator):
                     self.copy_to_accumulator(sym)
                 return
             case Call():
-                self.into_accumulator = True
-                self.call(e)
+                self.call_into_accumulator(e)
             case Sub() if self.is_array(e.base):
                 self.element_codeword(e, "B2")
                 self.tsr(self.routine("copy"), "U->B1", setu="Z")

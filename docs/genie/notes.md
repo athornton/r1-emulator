@@ -119,6 +119,10 @@ Both dialects:
   A scalar times a computed non-scalar is \*226 on U\*, B1 cleared first; a computed scalar is computed before the non-scalar and kept in a temporary.
   A named integer operand of a floating result is copied to U\* with \*220 and floated there with \*231, never floated in place (call 68).
   The forms milestone 1 compiled keep their code: `W = V`, `W = 2.0 V` (copy, then \*226) and `D = V * W` of two named vectors, whatever their types.
+- **INV and TRAN** (\*224, \*225; call 71) take the argument's `*` codeword address in T7 (`CLA A,U->T7`, p.80) and leave the result in U\* (p.78); a formula argument is computed into U\* and passed as `CLA @240,U->T7`.
+  INV's result is floating; TRAN's has its argument's type, and `T = TRAN(K)`, like `T = K`, stores it unconverted, so T holds K's integers.
+- **A program's vector or matrix result** is left in U\*, as `RESULT = ...` of a non-scalar leaves it (p.78), and the caller takes it from there as it takes INV's (call 74).
+- **Implicit-only names** (call 72): `EXECUTE` of a library function that 1964 p.14 lists for implicit use (the eight functions, LENGTH, ROW, COL, FIX, INV, TRAN and EVEN) is the error `NAME may be used only implicitly (1964 p.14)`.
 
 1967 GENIE (the module docstring of `genie.codegen67` has them too):
 
@@ -175,6 +179,10 @@ Both dialects:
   A negative base stops the run, as LOG would (p.55).
 - FIX rounds to the nearest integer, halves away from zero.
 - EVEN of a word that is not an integer stops the run.
+- INV (\*224) stops the run on a singular matrix (`GENIE: INV of a singular matrix`, by the test of [`singular-stops`](reconstructions.md)), a non-square one (`INV of a 2 by 3 matrix`), a null one (`INV of a null matrix`) or a vector (`INV of a vector`); TRAN (\*225) on a null matrix (`TRAN: a null matrix`) or a vector (`TRAN: a vector`).
+  1964 p.14 gives INV "if A non-singular" and no errors (call 71); the null and vector messages are ours.
+- PUNCH and READ of a vector or matrix punch and read 1967's tape forms (see the non-scalar routines below).
+  READ makes what the tape holds, whatever the name was declared; a scalar's tape read into a vector or matrix, or the reverse, stops the run (call 73).
 - \*221, \*222 and \*223 give integer elements when both operands' are integers, and \*223 an integer scalar product when every element of both vectors is an integer word.
 - \*221-\*223 stop the run on a null operand, a vector with a matrix (\*221, \*222) or sizes that do not fit, with call 67's messages; a vector times a matrix takes the vector as a row, a matrix times a vector takes it as a column.
 - DATA's reader is in lower case at the start of each tape, as SPIREL's decimal tapes begin (SP64 p.32); a case shift holds from one item to the next of the same tape, as on a typed tape, and a tape mounted since starts again in lower case.

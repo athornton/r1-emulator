@@ -1,12 +1,17 @@
 """1964 GENIE vector and matrix arithmetic: *221, *222, *223 and *231
-(1964 p.21, p.55-56, p.82-83; planner's calls 67-70).
+(1964 p.21, p.55-56, p.82-83; planner's calls 67-70); INV and TRAN
+(*224, *225), non-scalar results of programs, and PUNCH and READ of
+vectors and matrices (1964 p.14, p.32-33, p.78; planner's calls 71-74).
 """
 
 from __future__ import annotations
 
 import pytest
 
+from r1_emulator.asm import name_word
 from r1_emulator.cpu import Halt
+from r1_emulator.devices import FLEX_CR
+from r1_emulator.genie.dialect import GenieError
 from r1_emulator.genie.library import Shape
 from r1_emulator.genie.run import RunResult, run_1964
 from r1_emulator.genie.runtime64 import format_lines
@@ -25,11 +30,15 @@ def wrap(*lines: str, define: tuple[str, ...] = ()) -> str:
 
 
 def run(
-    *body: str, data: str = "", define: tuple[str, ...] = ()
+    *body: str,
+    data: str = "",
+    define: tuple[str, ...] = (),
+    data_frames: tuple[int, ...] = (),
 ) -> tuple[str, RunResult]:
     """Compile TP(DUMMY) with BODY, run it; return its AP1 and the run."""
     cs = compile64(wrap("TP(DUMMY).=SEQ", *body, "END", define=define))
-    return cs.programs[0].ap1, run_1964(cs.programs, data=data)
+    run_ = run_1964(cs.programs, data=data, data_frames=data_frames)
+    return cs.programs[0].ap1, run_
 
 
 def ok(result: RunResult) -> None:
@@ -339,3 +348,221 @@ def test_existing_forms_keep_their_code() -> None:
         )
     )
     assert cs.programs[0].ap1 == EXISTING_FORMS_AP1
+
+
+# ------------------------------------------------- INV, TRAN (Task 5)
+
+INV_TRAN_DATA = "2, 2, 2.0, 1.0, 1.0, 1.0\n2, 3, 1, 2, 3, 4, 5, 6\n"
+
+
+def test_inv_and_tran() -> None:
+    # 1964 p.14: INV(A) and TRAN(A), used implicitly; INV's result is
+    # floating, TRAN keeps A's type (planner's call 71).
+    ap1, result = run(
+        "    DATA A,K",
+        "    B = INV(A)",
+        "    T = TRAN(K)",
+        "    C = TRAN(A) * A",
+        "    PRINT B,T,C",
+        define=("MATRICES A,B,T,C", "INTEGER MATRIX K"),
+        data=INV_TRAN_DATA,
+    )
+    ok(result)
+    assert "TSR @*224" in ap1
+    assert "TSR @*225" in ap1
+    integers = [
+        [int_to_word(k) for k in row] for row in ((1, 4), (2, 5), (3, 6))
+    ]
+    assert_printout(
+        result.printer,
+        [
+            "DATA A",
+            "DATA K",
+            *matrix("B", [[1.0, -1.0], [-1.0, 2.0]]),
+            *format_lines("T", Shape.MATRIX, integers),
+            *matrix("C", [[5.0, 3.0], [3.0, 2.0]]),
+        ],
+    )
+
+
+def test_inv_of_a_formula() -> None:
+    # A formula argument is computed into U* and passed as @240 (call 71).
+    ap1, result = run(
+        "    DATA A",
+        "    B = INV(A + A)",
+        "    PRINT B",
+        define=("MATRICES A,B",),
+        data="2, 2, 2.0, 1.0, 1.0, 1.0\n",
+    )
+    ok(result)
+    assert "CLA @240,U->T7" in ap1
+    assert_printout(
+        result.printer,
+        ["DATA A", *matrix("B", [[0.5, -0.5], [-0.5, 1.0]])],
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ("2, 2, 1.0, 2.0, 2.0, 4.0\n", "INV of a singular matrix"),
+        ("2, 3, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0\n", "INV of a 2 by 3 matrix"),
+    ],
+)
+def test_inv_errors(data: str, message: str) -> None:
+    _, result = run(
+        "    DATA A",
+        "    B = INV(A)",
+        define=("MATRICES A,B",),
+        data=data,
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: " + message
+
+
+def test_tran_of_a_null_matrix_stops() -> None:
+    _, result = run("    B = TRAN(A)", define=("MATRICES A,B",))
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: TRAN: a null matrix"
+
+
+@pytest.mark.parametrize("call", ["INV(A)", "SIN(Y)"])
+def test_implicit_only_names(call: str) -> None:
+    # Planner's call 72: 1964 p.14 lists these as used only implicitly.
+    name = call.split("(", maxsplit=1)[0]
+    src = wrap(
+        "TP(DUMMY).=SEQ", f"    EXECUTE {call}", "END", define=("MATRIX A",)
+    )
+    with pytest.raises(
+        GenieError, match=rf"{name} may be used only implicitly \(1964 p\.14\)"
+    ):
+        compile64(src)
+
+
+def test_matrix_result_of_a_user_program() -> None:
+    # Planner's call 74: F leaves its result in U* (240), as RESULT of a
+    # non-scalar is (1964 p.78), and the caller stores it from there.
+    cs = compile64(
+        wrap(
+            "F(Q).=SEQ",
+            "    RESULT = Q + Q",
+            "END",
+            "TP(DUMMY).=SEQ",
+            "    DATA A",
+            "    B = F(A)",
+            "    PRINT B",
+            "END",
+            define=("MATRICES A,B,Q", "MATRIX FUNCTION F"),
+        )
+    )
+    result = run_1964(cs.programs, data=MATRICES, entry="TP")
+    ok(result)
+    assert_printout(
+        result.printer,
+        ["DATA A", *matrix("B", [[2.0, 4.0], [6.0, 8.0]])],
+    )
+    f = next(p for p in cs.programs if p.name == "F")
+    lines = [line.split(";")[0].strip() for line in f.ap1.splitlines()]
+    at = lines.index("TSR @*221")
+    # Nothing stores U* after *221: the result is left at 240.
+    assert not any("@*135" in line for line in lines[at:])
+    assert lines[at + 1 :][:2] == ["SPF @*END+1", "END TRA @*137"]
+
+
+# ------------------------------------------- PUNCH and READ (Task 5)
+
+
+def _hexads(frames: list[int]) -> int:
+    value = 0
+    for frame in frames:
+        value = value << 6 | frame
+    return value
+
+
+@pytest.mark.parametrize(
+    ("declare", "data", "control", "length", "printed"),
+    [
+        (
+            "VECTOR V",
+            "3, 1.5, 2.5, -4.0\n",
+            "000030240000000000",
+            65,
+            vector("V", 1.5, 2.5, -4.0),
+        ),
+        (
+            "MATRIX V",
+            "2, 2, 1.0, 2.0, 3.0, 4.0\n",
+            "000020440000200000",
+            75,
+            matrix("V", [[1.0, 2.0], [3.0, 4.0]]),
+        ),
+    ],
+    ids=["vector", "matrix"],
+)
+def test_punch_then_read(
+    declare: str, data: str, control: str, length: int, printed: list[str]
+) -> None:
+    # 1964 p.32-33: PUNCH in SPIREL's form, READ reads it back
+    # (reconstruction punch-tape-form; planner's call 73).
+    _, first = run("    DATA V", "    PUNCH V", define=(declare,), data=data)
+    ok(first)
+    frames = list(first.punch)
+    assert frames[0] == FLEX_CR
+    assert "".join(str(d) for d in frames[1:19]) == control
+    assert frames[19] == FLEX_CR
+    assert _hexads(frames[20:25]) == name_word("V") >> 24
+    assert len(frames) == length
+    _, second = run(
+        "    READ V",
+        "    PRINT V",
+        define=(declare,),
+        data_frames=tuple(frames),
+    )
+    ok(second)
+    assert_printout(second.printer, printed)
+
+
+def test_read_makes_what_the_tape_holds() -> None:
+    # Planner's call 73: a vector's tape read into a name declared a
+    # matrix makes it a vector (reconstruction read-shape).
+    _, first = run(
+        "    DATA V", "    PUNCH V", define=("VECTOR V",), data="2, 1.0, 2.0\n"
+    )
+    ok(first)
+    _, second = run(
+        "    READ V",
+        "    PRINT V",
+        define=("MATRIX V",),
+        data_frames=tuple(first.punch),
+    )
+    ok(second)
+    assert_printout(second.printer, vector("V", 1.0, 2.0))
+    assert "read-shape" in second.reconstructions
+
+
+def test_punch_of_a_null_vector_stops() -> None:
+    _, result = run("    PUNCH V", define=("VECTOR V",))
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: PUNCH V: a null vector or matrix"
+
+
+def test_read_scalar_tape_into_vector_stops() -> None:
+    _, first = run("    V = 17", "    PUNCH V", define=("INTEGER V",))
+    ok(first)
+    _, second = run(
+        "    READ V", define=("VECTOR V",), data_frames=tuple(first.punch)
+    )
+    assert second.halt is Halt.HANG
+    assert second.detail == "GENIE: READ V: the tape holds a scalar"
+
+
+def test_read_vector_tape_into_scalar_stops() -> None:
+    _, first = run(
+        "    DATA V", "    PUNCH V", define=("VECTOR V",), data="1, 1.0\n"
+    )
+    ok(first)
+    _, second = run(
+        "    READ V", define=("INTEGER V",), data_frames=tuple(first.punch)
+    )
+    assert second.halt is Halt.HANG
+    assert second.detail == "GENIE: READ V: the tape holds a vector or matrix"

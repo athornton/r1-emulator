@@ -117,11 +117,30 @@ def test_objfile_round_trip() -> None:
     assert program(cs, "F").refs == ((program(cs, "F").end + 3, 2),)
 
 
-def test_inv_and_tran_are_milestone_2() -> None:
-    for line in ("    EXECUTE INV(A)", "    B = TRAN(A)"):
-        src = wrap("F(W).=SEQ", line, "END", define=("MATRICES A,B",))
-        with pytest.raises(GenieError, match="milestone 3"):
-            compile64(src)
+def test_inv_and_tran() -> None:
+    # Rewritten from test_inv_and_tran_are_milestone_2 by the plan's
+    # ruling (milestone 3, Task 5): TRAN takes A's codeword address in T7
+    # and leaves the result in U* (planner's call 71), which p.83's store
+    # template stores; INV may be used only implicitly (call 72).
+    src = wrap("F(W).=SEQ", "    B = TRAN(A)", "END", define=("MATRICES A,B",))
+    lines = [
+        line.split(";")[0].strip()
+        for line in compile64(src).programs[0].ap1.splitlines()
+    ]
+    at = lines.index("TSR @*225")
+    assert lines[at - 1] == "CLA A,U->T7"
+    assert lines[at + 1 : at + 6] == [
+        "CLA B,U->B1",
+        "Z TSR @*135,U->B2",
+        "Z LDR-> 240,R->B2",
+        "R STO @B1",
+        "B1 RPA,WTG B2",
+    ]
+    src = wrap("F(W).=SEQ", "    EXECUTE INV(A)", "END", define=("MATRIX A",))
+    with pytest.raises(
+        GenieError, match=r"INV may be used only implicitly \(1964 p\.14\)"
+    ):
+        compile64(src)
 
 
 def test_vector_sum_compiles_to_221() -> None:

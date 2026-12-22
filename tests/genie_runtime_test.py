@@ -317,6 +317,8 @@ def test_stand_ins_are_listed() -> None:
         0o221,
         0o222,
         0o223,
+        0o224,
+        0o225,
         0o226,
         0o227,
         0o230,

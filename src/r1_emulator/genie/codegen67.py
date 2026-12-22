@@ -149,8 +149,6 @@ class Generator1967(NonScalar1967, Text1967, Generator):
     def __init__(
         self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
     ) -> None:
-        self.into_accumulator = False
-        """The next call's non-scalar result goes to U* and is stored."""
         self.recursive = info.kind == "RSEQ"
         """An RSEQ program: its private storage is on the B6-list."""
         self.on_list = 0
@@ -345,7 +343,7 @@ class Generator1967(NonScalar1967, Text1967, Generator):
         for a non-scalar equation, which stores it (`nonscalar_assign`).
         """
         key = ap2_name(c.name)
-        accumulate, self.into_accumulator = self.into_accumulator, False
+        accumulate = self.accumulating()
         lib = self.library.get(key)
         if lib is not None:
             result = lib.result

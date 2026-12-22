@@ -150,6 +150,8 @@ class Generator(Commands):
         """Parameters are addressed through PF."""
         self.reserved: set[str] = set()
         """Registers held all through the program, never temporaries."""
+        self.into_accumulator = False
+        """The next call's non-scalar result goes to U* (`accumulating`)."""
         self.frame()
 
     # -------------------------------------------------------- hooks
@@ -853,6 +855,23 @@ class Generator(Commands):
         for arg in c.args:
             self.push(arg)
         self.tsr(target)
+
+    def call_into_accumulator(self, c: Call) -> None:
+        """Execute C, whose result is a vector or matrix: the callee
+        leaves it in U* (1964 p.78; 1967 p.87; PFIT words 113-123), for
+        the caller to store or operate on.  `call_target` asks
+        `accumulating` whether a non-scalar result is wanted.
+        """
+        self.into_accumulator = True
+        self.call(c)
+
+    def accumulating(self) -> bool:
+        """Say whether the call being coded was made by
+        `call_into_accumulator`, and clear the flag for the calls in its
+        arguments.
+        """
+        accumulate, self.into_accumulator = self.into_accumulator, False
+        return accumulate
 
     def single(self, arg: Expr, key: str, target: str) -> None:
         """One argument goes to T7 (p.80; SUBR word 4, REMND word 7)."""

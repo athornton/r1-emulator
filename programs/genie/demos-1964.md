@@ -102,3 +102,25 @@ Input and output.
 `READ KEEP` reads back the tape io punched (1964 p.33) and prints
 `KEEP  +17`. Run it with io's punched frames after the run tape
 (`run_1964(..., data_frames=punch)`).
+
+## `demo-1964-matrices.genie`: MATS, with `demo-1964-matrices.data`
+
+Vectors and matrices (1964 p.14, p.21-24, p.55-56, p.78, p.82-83).
+
+- `DATA A,B,V,W,J,E,K` reads two 2 × 2 matrices, A = (1 2 / 3 4) and
+  B = (0 1 / 1 0); two vectors, V = (1, 2, 3) and W = (0.5, 0.25, 4);
+  an integer vector J = (1, 2, 3); E = (2 1 / 1 1); and an integer
+  2 × 3 matrix K = (1 2 3 / 4 5 6). A matrix's data is its rows and
+  columns, then the rows (1964 p.31-32).
+- `C = A + B` (\*221) is (1 3 / 4 4); `D = A * B` (\*223) is (2 1 / 4 3).
+- `G = (A+B)*(A-B)` keeps A+B in a temporary on the B6-list while A−B is
+  made (1964 p.24, p.82): (7 13 / 12 20).
+- `P = V - W` (\*222) is (0.5, 1.75, −1); `H = J + V` floats the integer
+  J in U\* (\*220 then \*231), never in place: (2, 4, 6).
+- `DOT = V * W`, two vectors' product, is the scalar 13.
+- `EI = INV(E)` (\*224) is (1 −1 / −1 2), and `T = TRAN(K)` (\*225) is
+  K's transpose, still integers: (1 4 / 2 5 / 3 6).
+- `ATA = TRAN(A) * A` uses TRAN inside a formula: (10 14 / 14 20).
+- `F = TWICE(A)` calls a `MATRIX FUNCTION` program whose
+  `RESULT = ARG + ARG` is left in U\* (1964 p.78), where the caller
+  takes it: (2 4 / 6 8).

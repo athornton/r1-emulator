@@ -29,7 +29,7 @@ The routines below are Python, not R1 code.
 | \*207 | COT | 1964 p.14, p.54 | as SIN; a multiple of pi stops the run |
 | \*210 | LENGTH, ROW | 1964 p.14, p.54 | `*` codeword address in T7; integer result in U and T7; returns through PF |
 | \*211 | COL | 1964 p.14, p.54 | as LENGTH; a matrix only |
-| \*212 | I/O | 1964 p.31-33, p.54, p.65 | reached by TRA; (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ, 5 DATA of matrices; the parameter words follow the TRA and end with a null word; returns after the null |
+| \*212 | I/O | 1964 p.31-33, p.54, p.65 | reached by TRA; (B1) is 1 DATA, 2 PRINT, 3 PUNCH, 4 READ, 5 DATA of matrices; the parameter words follow the TRA and end with a null word; returns after the null; READ of a vector or matrix makes what the tape holds (call 73) |
 | \*213 | VSPACE | 1964 p.14, p.54 | two parameters on the B6-list, dropped; returns through PF |
 | \*214 | MSPACE | 1964 p.14, p.54 | three parameters on the B6-list, dropped; returns through PF |
 | \*215 | integer power | 1964 p.21, p.55 | base in U, exponent in R; result in U and T7; returns through PF |
@@ -39,6 +39,8 @@ The routines below are Python, not R1 code.
 | \*221 | add | 1964 p.55-56 | the non-scalars at (B1) and (B2) (null: U\*) added element by element into a new U\*; integer and integer stay integer; returns through PF |
 | \*222 | subtract | 1964 p.55-56 | as \*221, (B1) minus (B2) |
 | \*223 | multiply | 1964 p.55-56 | (B1) times (B2) (null: U\*): two vectors' scalar product to U and T7; a vector and a matrix, or two matrices, into a new U\*; returns through PF |
+| \*224 | INV | 1964 p.14, p.54, p.78, p.80 | `*` codeword address in T7; the inverse, floating, in a new U\*; T7 left as it was; a singular, null or non-square matrix, or a vector, stops the run; returns through PF |
+| \*225 | TRAN | 1964 p.14, p.54, p.78, p.80 | as INV; the transpose, of A's type; a null matrix or a vector stops the run |
 | \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
 | \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
 | \*230 | CONTROL | 1964 p.14, p.36, p.80 | four addresses on the B6-list, dropped; only the hexad print form 4010; returns through PF |
@@ -97,9 +99,6 @@ Every routine called by TSR returns through PF.
 
 ## Not here yet
 
-- 1964 GENIE: INV, TRAN, non-scalar results of programs, and PUNCH and READ of vectors and matrices.
-  1967 GENIE has all of these.
-  The 1964 refusals say `(milestone 3)`.
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
   - complex numbers and their routines;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);

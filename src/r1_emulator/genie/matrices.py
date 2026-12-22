@@ -553,7 +553,8 @@ def _eliminate(
     order, makes the matrix singular; INV and MPOWE to a negative power
     then print the error line with ``SINGULAR`` and leave U* null, INV
     with 0.0 in T7; SOLN prints it and does nothing; DET gives 0 with
-    no error line.
+    no error line. 1964's INV (*224; 1964 p.14, "if A non-singular")
+    makes the same test and stops the run (planner's call 71).
     """
     used(s, "singular-stops")
     n = len(a)
