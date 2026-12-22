@@ -199,11 +199,24 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     The argument counts are checked against N when N is a constant, otherwise at run time.
     Amended (user's ruling, 2026-12-22): a MATRIX takes N ≥ 2, not only N = 2, so it may be made 3-D or higher; its elements are reached with N subscripts (1967 p.93, p.26 rule 12), and PRINT refuses it as not standard (call 93).
     The plan's example, `ARRAY C; MTAKE(C,2,3,4,3); C_(2,3,4)=5.0`, cannot work, as an ARRAY's elements are non-scalars (calls 47 and 76).
+95. **Ditto linking.**
+    A complex external is two Symbol and Value Table entries, the name, then ditto (`←←←←←`) at +1 (SP68 p.48); its reference words are the name's, then ditto's, the name's at the lower address (1967 p.80).
+    The loader links a ditto reference word to the entry after the one the word before it links to, and makes a name followed by a ditto word a pair (`Spirel1968.define_pair`), so two complex externals in one program each reach their own ditto.
+    A ditto word first in a program's prefix, or after another ditto word, is the load error `a ditto reference word with no name before it`; a name already in the Symbol Table without its ditto after it is the load error `NAME is in the Symbol Table without its ditto (SP68 p.48)`.
+    A run reports either as `GENIE: loading PROGRAM: ...`, and READ of a function's block (`function-punch`) stops the run with `GENIE: READ NAME: ...`.
+    CMPLX and CSTAR are installed as pairs (LIB67 p.16).
+98. **Complex scalar arithmetic** passes operands by the address of their real part, with the imaginary part at +1: in B1 and B2 for CADD, CSUB, CMPY and CDIV (LIB67 p.30, p.74, p.55, p.44); the base's in U's address part for CXEXP, CFEXP and CCEXP, with R the integer power, the floating power, or the complex power's address in its address part (LIB67 p.79, p.46, p.37).
+    The result is in U (real part), R (imaginary part) and CMPLX.
+    MOD's complex argument is two arguments on the B6-list, the addresses of the real and the imaginary part (LIB67 p.17-19: "Two words are used on the B6-list for each complex argument"), dropped; its real result is in U and T7.
+    A zero base gives 0, with the error line `ERROR IN NAME ARGUMENT x`, x the base's real part as PRINT prints it, except for CXEXP to a positive power, which gives 0 alone (LIB67 p.79).
+    A part of a result that no word holds stops the run (call 13); CXEXP takes a floating R at its mantissa, as FXEXP does.
 102. **Mixed stores** (1967 p.96).
     A real or integer value stored into a complex name gets p.96's comment, `equating unlike types: G is complex, right side is floating point`; it is made complex, with a zero imaginary part.
     A complex value stored into any other name is the error `X is floating point; a complex value cannot be stored in it (1967 p.96)`, since a two-word store over one word would overwrite the next word.
     A register is one word whatever its type, so `T4 = G` is the same error, and `LET G=T4` with G complex is an error; a complex function's RESULT is CMPLX (1967 p.87).
     The elements of FOR may not be complex: "All elements must be scalars, either integer or floating point" (1967 p.33).
+103. **CDIV by zero** ([`cdiv-zero`](reconstructions.md)) stops the run with `GENIE: CDIV: division by zero`.
+    LIB67 p.44 says "Errors: none", and call 13 covers what the manual does not.
 105. **`+/` and `-/` grammar** (1967 p.23).
     An operand of `+/` is a primary (a name, a number, an element, a call) or a parenthesised expression, or a minus and a number, as LET's `-3.2+/5.19` (1967 p.18).
     Any other operand, or `x+/y` as one term of a larger formula, is the error `x+/y in a larger formula must be in parentheses (1967 p.23)`; `x+/y` may stand alone as a whole right side or a whole argument.

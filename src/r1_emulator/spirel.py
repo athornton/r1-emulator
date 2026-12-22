@@ -58,6 +58,8 @@ __all__ = [
     "ACTIVATE_STEX",
     "B6_LIST",
     "CHECK",
+    "DITTO",
+    "DITTO_BITS",
     "EXECUTE_BY_NAME",
     "FIRST_BLOCK",
     "GENIE_ACCUMULATOR",
@@ -1019,6 +1021,20 @@ class GenieSpirel1964(GenieSpirel):
 # ------------------------------------------------------------ 1968 SPIREL
 
 _SAVE_SLOTS = 9  # PF B5 B4 B3 B2 B1 T6 T5 T4, then (R) (SP68 p.89)
+DITTO = "\u2190" * 5
+"""The name "ditto" of the second component of a double operand, printer
+code 75 five times, as 1967 p.39 and p.80 print it (SP68 p.48)."""
+DITTO_BITS = name_word(DITTO)
+"""The name bits of `DITTO` (bits 1-30, as a reference word holds them)."""
+
+
+def _name_of(key: int) -> str:
+    """Return the name whose bits 1-30 are KEY's, blanks dropped."""
+    return "".join(
+        printer_char(key >> 24 + 6 * (4 - k) & 0o77) for k in range(5)
+    ).rstrip()
+
+
 _ARRAY_BITS = 1 << 26 | 1 << 23  # the a-bit and the * bit (SP68 p.7)
 
 
@@ -1094,8 +1110,9 @@ class Spirel1968(GenieSpirel):
                 "*136": "SAVE, fixed frame (SP68 p.89; planner's call 27)",
                 "*137": "UNSAVE, fixed frame (SP68 p.90; planner's call 27)",
                 "loader": (
-                    "SPIREL's load by name and CHINDX *141"
-                    " (SP68 p.34, AL p.38)"
+                    "SPIREL's load by name and CHINDX *141, a ditto word"
+                    " linked after its name's entry (SP68 p.34, p.48,"
+                    " AL p.38; 1967 p.80; planner's call 95)"
                 ),
             }
         )
@@ -1206,6 +1223,83 @@ class Spirel1968(GenieSpirel):
         (`genie.blocks.read_program`).
         """
         self.link(at, prefix)
+
+    def define_pair(self, name: str) -> int:
+        """Return the VT address of the double operand NAME, making its ST
+        and VT entries if new: NAME, then ``ditto`` at +1, each VT entry
+        0 (SP68 p.48: "For any double operand, its name and 'ditto'
+        appear consecutively on the Symbol Table"; planner's call 95).
+
+        Raises
+        ------
+        ValueError
+            If NAME is in ST without its ditto after it, or there is no
+            room for the pair.
+        """
+        return self._define_pair(name_word(name))
+
+    def _define_pair(self, key: int) -> int:
+        mem = self.machine.mem
+        st = self.block(SYMBOL_TABLE)[0]
+        vt = self.block(VALUE_TABLE)[0]
+        index = self._find(key)
+        if index is not None:
+            after = index + 1
+            if after < mem[TABLE_LENGTH] and mem[st + after] == DITTO_BITS:
+                return vt + index
+            name = _name_of(key)
+            msg = (
+                f"{name} is in the Symbol Table without its ditto (SP68 p.48)"
+            )
+            raise ValueError(msg)
+        index = mem[TABLE_LENGTH]
+        if index + 2 > self.st_size:
+            msg = (
+                f"more than {self.st_size} external names ({self._st_source})"
+            )
+            raise ValueError(msg)
+        mem[st + index], mem[st + index + 1] = key, DITTO_BITS
+        mem[vt + index] = mem[vt + index + 1] = 0
+        mem[TABLE_LENGTH] = index + 2
+        return vt + index
+
+    @override
+    def link(self, first: int, count: int) -> None:
+        """Link COUNT reference words from FIRST, as `GenieSpirel.link`
+        does, with the 1968 rule for double operands (planner's call 95).
+
+        A word named ``ditto`` at X links to the VT entry after the one
+        the word at X - 1 links to: 1967 p.80 gives a complex external A
+        the reference words "name 'A' ... VT address for A", then "name
+        'ditto' ... VT address for A's ditto", and SP68 p.48 makes
+        ``ditto`` the second component of the name given before it.  A
+        name followed by a ditto word is made a pair (`define_pair`).  So
+        two complex externals in one program each reach their own ditto,
+        where linking by name would give every ditto the first one.
+
+        Raises
+        ------
+        ValueError
+            "a ditto reference word with no name before it", for a ditto
+            word first in the block or after another ditto: no page says
+            what CHINDX did with one (our choice).
+        """
+        mem = self.machine.mem
+        end = first + count
+        before: int | None = None  # the VT address the name before links to
+        for addr in range(first, end):
+            word = mem[addr]
+            key = word & _NAME_BITS
+            if key == DITTO_BITS:
+                if before is None:
+                    msg = "a ditto reference word with no name before it"
+                    raise ValueError(msg)
+                vt, before = before + 1, None
+            elif addr + 1 < end and mem[addr + 1] & _NAME_BITS == DITTO_BITS:
+                vt = before = self._define_pair(key)
+            else:
+                vt, before = self._define(key), None
+            mem[addr] = word & WORD_MASK & ~SHORT_MASK | vt
 
     # ------------------------------------------------------- the reader
 

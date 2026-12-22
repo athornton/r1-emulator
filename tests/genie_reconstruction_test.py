@@ -19,11 +19,12 @@ from .support.genie import compile64, compile67
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "r1_emulator"
 PAGE = ROOT / "docs" / "genie" / "reconstructions.md"
-COUNT = 39  # Task 3's 18, the 6 ruled after it, Task 5's read-shape,
+COUNT = 40  # Task 3's 18, the 6 ruled after it, Task 5's read-shape,
 # Task 7's fast-call, rseq-io-copy and function-punch; Task 8's
 # stndv-divisor, qconf-normalised, randm-generator and modul-sign;
 # Task 9's crcor-lags, convl-direction, diag-order, orthog-threshold,
-# standard-forms-only, printer-page and plot-layout; Task 20 unpins it
+# standard-forms-only, printer-page and plot-layout; Task 12's
+# cdiv-zero; Task 20 unpins it
 
 # 1967: make a vector and PRINT it (planner's call 31's layout).
 PRINTS_A_VECTOR = """\

@@ -180,7 +180,11 @@ def read_program(
             return
         m.load_words(first, words)
         m.mem[vt] = program_codeword(len(words), first + refs, refs)
-        s.link_block(first, refs)
+        try:
+            s.link_block(first, refs)
+        except ValueError as exc:  # a full ST, or a ditto with no name
+            fail(m, f"READ {operand.name}: {exc}")
+            return
         resume()
 
     s.call_stex(vt, len(words), made)

@@ -8,17 +8,23 @@ from r1_emulator import isa
 from r1_emulator.asm import assemble
 from r1_emulator.cpu import Halt, Machine
 from r1_emulator.era import Era
+from r1_emulator.genie.blocks import unlink
+from r1_emulator.genie.runtime67 import install67
 from r1_emulator.spirel import (
     ACCUMULATOR_1968,
     ACTIVATE_STEX,
     B6_LIST,
     CHECK,
+    DITTO,
+    DITTO_BITS,
     LISTB6,
     LISTB6_LENGTH,
     READER_1968,
     SAVE_FRAME_1968,
     ST_SIZE_1968,
     STOP_1968,
+    SYMBOL_TABLE,
+    VALUE_TABLE,
     Spirel,
     Spirel1968,
     name_word,
@@ -300,3 +306,97 @@ def test_stand_in_names() -> None:
         "trampoline",
     }
     assert all(names.values())
+
+
+# ------------------------------------- milestone 3, Task 12: dittos
+
+
+def _ditto_program(*names: str) -> tuple[list[int], list[int]]:
+    """Assemble a program whose prefix is a REF for each of NAMES (``"``
+    for ditto, labelled ``Dk``) and whose code loads T6 through the
+    ditto word at D3, then halts; return (prefix, code).
+    """
+    refs = "".join(
+        f"D{k} REF {DITTO}\n" if n == '"' else f" REF {n}\n"
+        for k, n in enumerate(names)
+    )
+    assembled = assemble(f" ORG\n{refs} CLA *D3,U->T6\n OCT 0\n END\n")
+    k = len(names)
+    return [assembled.words[j] for j in range(1 - k, 1)], assembled.block()
+
+
+def test_two_complex_externals_link_their_own_dittos() -> None:
+    # Review Focus 2; planner's call 95: a ditto word links to the entry
+    # after the one the word before it links to (1967 p.80; SP68 p.48).
+    s = Spirel1968()
+    m = s.machine
+    a = s.define_pair("A")
+    s.define("X")  # A and B are not neighbours in ST
+    prefix, code = _ditto_program("A", '"', "B", '"')
+    first = s.load_program("PE", code, prefix=prefix)
+    b = s.lookup("B")
+    assert b is not None
+    assert b != a
+    linked = [w & SHORT_MASK for w in m.mem[first - 4 : first]]
+    assert linked == [a, a + 1, b, b + 1]
+    assert linked[3] != linked[1]  # B's ditto is not A's
+    # Each name has its ditto after it in ST (SP68 p.48).
+    st, vt = s.block(SYMBOL_TABLE)[0], s.block(VALUE_TABLE)[0]
+    assert m.mem[st + b + 1 - vt] == DITTO_BITS
+    assert m.mem[st + a + 1 - vt] == DITTO_BITS
+    # The names stay in the words: the ditto words are both ditto's.
+    assert [w & ~SHORT_MASK for w in m.mem[first - 4 : first]] == [
+        name_word("A"),
+        DITTO_BITS,
+        name_word("B"),
+        DITTO_BITS,
+    ]
+    # The code reads B's imaginary part through its ditto word.
+    m.mem[a + 1], m.mem[b + 1] = 0o111, 0o222
+    m.start(first)
+    assert m.run(100) is Halt.HTR
+    assert m.a[6] == 0o222
+    # PUNCH of a block gives the ditto words back as ditto (call 95).
+    assert unlink(s, m.mem[first - 1]) == DITTO_BITS
+
+
+def test_define_pair_keeps_its_pair() -> None:
+    s = Spirel1968()
+    a = s.define_pair("A")
+    assert s.define_pair("A") == a
+    assert s.lookup("A") == a
+    s.define("Y")
+    with pytest.raises(ValueError, match=r"Y is in the Symbol Table without"):
+        s.define_pair("Y")
+    prefix, code = _ditto_program("Y", '"', "B", '"')
+    with pytest.raises(ValueError, match=r"Y is in the Symbol Table without"):
+        s.load_program("PF", code, prefix=prefix)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [('"', "A", "B", '"'), ("A", "B", '"', '"')],
+    ids=["first", "after-a-ditto"],
+)
+def test_ditto_without_name_is_a_load_error(names: tuple[str, ...]) -> None:
+    s = Spirel1968()
+    prefix, code = _ditto_program(*names)
+    with pytest.raises(
+        ValueError, match="a ditto reference word with no name before it"
+    ):
+        s.load_program("PG", code, prefix=prefix)
+
+
+def test_cmplx_and_cstar_are_pairs() -> None:
+    # LIB67 p.16; 1967 p.80, p.87; planner's call 95.
+    s = Spirel1968()
+    install67(s)
+    m = s.machine
+    st, vt = s.block(SYMBOL_TABLE)[0], s.block(VALUE_TABLE)[0]
+    for name in ("CMPLX", "CSTAR"):
+        at = s.lookup(name)
+        assert at is not None, name
+        assert m.mem[st + at - vt] == name_word(name)
+        assert m.mem[st + at + 1 - vt] == DITTO_BITS, name
+        assert m.mem[at] == m.mem[at + 1] == 0
+        assert s.define_pair(name) == at

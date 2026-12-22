@@ -187,6 +187,8 @@ Both dialects:
 - XCWD makes zeros with tag z = 0 only, the tag GENIE's programs give; any other control word, or 1150 before STEX is active, stops the run with `GENIE: XCWD: ...` (call 13), as it can be reached only from an AP2 line.
 - The B6-list block is taken after the base stand-ins and the ST, VT and STEX blocks, not literally first; nothing depends on the order.
 - The printer's code 75 is `←`: EXAMPLE3's reference word for ←INOU is `755055566440000000` (1967 p.70), and "ditto" prints `←←←←←` (1967 p.39).
+- A double operand's ditto is linked by position, not by name (call 95): every ditto has the same name, so a link by name would give each ditto word the first ditto in the Symbol Table.
+  A pair made by the loader takes two new entries together; a name met first alone and later with a ditto word after it is a load error, since its +1 entry may belong to another name.
 
 ## The runtime
 

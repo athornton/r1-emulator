@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import math
+from typing import Any
+
 import pytest
 
+from r1_emulator.asm import assemble
+from r1_emulator.cpu import Halt, Machine
 from r1_emulator.genie import Dialect, GenieError, parse
 from r1_emulator.genie.analyse import (
     ProgramInfo,
@@ -34,6 +39,9 @@ from r1_emulator.genie.nodes import (
     Stmt,
     Sub,
 )
+from r1_emulator.genie.runtime67 import install67
+from r1_emulator.spirel import Spirel1968
+from r1_emulator.word import float_value, float_word, int_to_word
 
 G67 = Dialect.GENIE_1967
 NOT_YET = "not implemented yet: complex code generation (milestone 3)"
@@ -441,3 +449,166 @@ def test_complex_in_a_loop_is_refused() -> None:
     with pytest.raises(GenieError) as err:
         compile_source(text, G67)
     assert (err.value.line, err.value.message) == (4, NOT_YET)
+
+
+# ------------------------------- Task 12: the scalar complex routines
+
+
+def _c_routine(
+    name: str,
+    *,
+    b1: complex | None = None,
+    b2: complex | None = None,
+    u: complex | None = None,
+    r: float = 0,
+    power: complex | None = None,
+    push: complex | None = None,
+) -> tuple[Spirel1968, dict[str, int]]:
+    """Call the stand-in NAME by ``TSR *NAME`` from an AP1 program (AP2
+    has no REF, AL p.32), with each complex operand a pair in memory:
+    B1 and B2 hold the real parts' addresses, U's address part a base's,
+    R the integer or floating power R or the address of POWER, and PUSH's
+    parts' addresses go on the B6-list (LIB67 p.17-19; planner's call
+    98).  Return the layout and the registers on return.
+    """
+    s = Spirel1968()
+    install67(s)
+    m = s.machine
+
+    def pair(z: complex) -> int:
+        at = s.take(2)
+        m.mem[at : at + 2] = [float_word(z.real), float_word(z.imag)]
+        return at
+
+    if b1 is not None:
+        m.b[1] = pair(b1)
+    if b2 is not None:
+        m.b[2] = pair(b2)
+    if u is not None:
+        m.u = pair(u)
+    if power is not None:
+        m.r = pair(power)
+    else:
+        m.r = int_to_word(r) if isinstance(r, int) else float_word(r)
+    if push is not None:
+        at = pair(push)
+        b6 = m.b[6]
+        m.mem[b6 : b6 + 2] = [at, at + 1]
+        m.b[6] = b6 + 2
+    b6 = m.b[6]
+    assembled = assemble(
+        f" ORG\n{name} REF *{name}\n TSR *{name}\n OCT 0\n OCT 0\n END\n"
+    )
+    first = s.load_program(
+        "TC", assembled.block(), prefix=[assembled.words[0]]
+    )
+    seen: dict[str, int] = {}
+
+    def returned(mm: Machine) -> None:  # the word after the TSR
+        seen.update(u=mm.u, r=mm.r, t7=mm.a[7], b6=mm.b[6] - b6)
+        mm.b[0] = first + 2
+
+    m.native[first + 1] = returned
+    m.start(first)
+    assert m.run(1000) is Halt.HTR, m.halt_detail
+    return s, seen
+
+
+def _cmplx(s: Spirel1968) -> complex:
+    at = s.lookup("CMPLX")
+    assert at is not None
+    m = s.machine
+    return complex(float_value(m.mem[at]), float_value(m.mem[at + 1]))
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs", "want"),
+    [
+        ("CADD", {"b1": 1 + 2j, "b2": 3 - 4j}, 4 - 2j),
+        ("CSUB", {"b1": 1 + 2j, "b2": 3 - 4j}, -2 + 6j),
+        ("CMPY", {"b1": 1 + 2j, "b2": 3 - 4j}, 11 + 2j),
+        ("CDIV", {"b1": 1 + 2j, "b2": 3 - 4j}, -0.2 + 0.4j),
+        ("CXEXP", {"u": 1 + 1j, "r": 3}, -2 + 2j),
+        ("CFEXP", {"u": -4 + 0j, "r": 0.5}, 2j),
+        ("CCEXP", {"u": 1j, "power": 1j}, complex(math.exp(-math.pi / 2))),
+    ],
+)
+def test_scalar_c_routines(
+    name: str, kwargs: dict[str, Any], want: complex
+) -> None:
+    # LIB67 p.30, p.74, p.55, p.44, p.79, p.46, p.37: the result in U
+    # (real part), R (imaginary part) and CMPLX.
+    s, seen = _c_routine(name, **kwargs)
+    got = complex(float_value(seen["u"]), float_value(seen["r"]))
+    assert got == pytest.approx(want, abs=1e-12)
+    assert _cmplx(s) == pytest.approx(want, abs=1e-12)
+    assert s.machine.printer.lines == []
+
+
+def test_mod() -> None:
+    # LIB67 p.117: MOD(3+4i) = 5.0 in U and T7; the two B6-list words
+    # are dropped (LIB67 p.17-19).
+    s, seen = _c_routine("MOD", push=3 + 4j)
+    assert seen["u"] == seen["t7"] == float_word(5.0)
+    assert seen["b6"] == -2
+    assert s.machine.printer.lines == []
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs", "line"),
+    [
+        ("CXEXP", {"u": 0j, "r": 2}, None),  # "zero if base = 0 and (R) > 0"
+        ("CXEXP", {"u": 0j, "r": 0}, "ERROR IN CXEXP ARGUMENT"),
+        ("CFEXP", {"u": 0j, "r": 0.5}, "ERROR IN CFEXP ARGUMENT"),
+        ("CCEXP", {"u": 0j, "power": 1j}, "ERROR IN CCEXP ARGUMENT"),
+    ],
+)
+def test_zero_base(
+    name: str, kwargs: dict[str, Any], line: str | None
+) -> None:
+    # LIB67 p.79, p.46, p.37: a zero base gives 0, with the error line
+    # but for CXEXP to a positive power; the run goes on.
+    s, seen = _c_routine(name, **kwargs)
+    assert seen["u"] == seen["r"] == float_word(0.0)
+    assert _cmplx(s) == 0
+    lines = s.machine.printer.lines
+    if line is None:
+        assert lines == []
+    else:
+        assert len(lines) == 1
+        assert lines[0].startswith(line)
+
+
+def test_cdiv_by_zero_stops() -> None:
+    # Planner's call 103 (reconstruction cdiv-zero).
+    s = Spirel1968()
+    install67(s)
+    m = s.machine
+    at = s.take(4)
+    m.mem[at : at + 4] = [float_word(1.0), float_word(2.0), 0, 0]
+    m.b[1], m.b[2] = at, at + 2
+    assembled = assemble(" ORG\nCDIV REF *CDIV\n TSR *CDIV\n OCT 0\n END\n")
+    first = s.load_program(
+        "TC", assembled.block(), prefix=[assembled.words[0]]
+    )
+    m.start(first)
+    assert m.run(1000) is Halt.HANG
+    assert m.halt_detail == "GENIE: CDIV: division by zero"
+    assert "cdiv-zero" in s.reconstructions_used
+
+
+def test_a_part_out_of_range_stops() -> None:
+    # Planner's call 13: a result no word holds stops the run.
+    s = Spirel1968()
+    install67(s)
+    m = s.machine
+    at = s.take(4)
+    m.mem[at : at + 4] = [float_word(1e60), 0, float_word(1e60), 0]
+    m.b[1], m.b[2] = at, at + 2
+    assembled = assemble(" ORG\nCMPY REF *CMPY\n TSR *CMPY\n OCT 0\n END\n")
+    first = s.load_program(
+        "TC", assembled.block(), prefix=[assembled.words[0]]
+    )
+    m.start(first)
+    assert m.run(1000) is Halt.HANG
+    assert m.halt_detail == "GENIE: CMPY: the result is too large"

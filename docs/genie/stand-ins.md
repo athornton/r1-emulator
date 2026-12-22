@@ -55,6 +55,7 @@ That differs from the 1964 layout in the design, which has SMBLZ, SXREF and CNTX
 `Spirel1968` after `runtime67.install67`.
 The library routines are entered in the Symbol and Value Tables by name, each a one-word native block with the `*` codeword (LIB67 p.3, p.20; planner's call 29), and are called by name through the program's reference words.
 The library constants LINCT and PAGCT (LIB67 p.16) are scalars in the Value Table, 0 at the start (LIB67 p.79).
+The complex accumulators CMPLX and CSTAR (LIB67 p.16) are pairs, each name with its ditto after it, 0 at the start (call 95).
 Every routine called by TSR returns through PF.
 
 | Number or name | Source | Registers and behaviour |
@@ -65,7 +66,7 @@ Every routine called by TSR returns through PF.
 | \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
 | \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
 | \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |
-| loader | load by name and CHINDX \*141, SP68 p.34, AL p.38 | Python, before the run: loads each program by name, with its reference words before word 1, and links them |
+| loader | load by name and CHINDX \*141, SP68 p.34, p.48, AL p.38; 1967 p.80; call 95 | Python, before the run: loads each program by name, with its reference words before word 1, and links them; a ditto word links to the entry after its name's |
 | SIN, COS | LIB67 p.4, p.144, p.63 | argument in T7; result in U and T7; the other function in R |
 | SINH | LIB67 p.4, p.145 | as SIN; COSH in R |
 | SQR EXP LOG LOG10 ASIN ATAN COSH TANH ASINH ACOSH ATANH GAMMA LGAMM | LIB67 p.4-5 | argument in T7; result in U and T7 |
@@ -110,6 +111,9 @@ Every routine called by TSR returns through PF.
 | MTAKE | LIB67 p.125; call 94 | A, D1 … DN, N on the B6-list, dropped; A made an N-dimensional array of zeros |
 | ATAKE | LIB67 p.26; call 94 | A, D1 … Dm, Z, D1 … Dn, N on the B6-list, dropped; A made an ARRAY of n-dimensional arrays |
 | PLOT | LIB67 p.129-130; call 90 | A, B (Z: the indices) on the B6-list, dropped; printer lines (`genie.plot`) |
+| CADD, CSUB, CMPY, CDIV | LIB67 p.30, p.74, p.55, p.44; calls 98 and 103 | the addresses of the operands' real parts in B1 and B2 → U (real part), R (imaginary part) and CMPLX; CDIV by zero stops the run (`genie.complexes`) |
+| CXEXP, CFEXP, CCEXP | LIB67 p.79, p.46, p.37; call 98 | the base's address in U's address part; R the integer power, the floating power, or the complex power's address → U, R and CMPLX; a zero base gives 0 and the error line (not CXEXP to a positive power) |
+| MOD | LIB67 p.117, p.17-19 | the addresses of A's real and imaginary parts on the B6-list, dropped → U, T7 (floating point) |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
@@ -117,7 +121,7 @@ Every routine called by TSR returns through PF.
 ## Not here yet
 
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
-  - complex numbers and their routines;
+  - complex code generation, and the complex routines not in the table above;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

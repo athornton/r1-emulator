@@ -42,7 +42,7 @@ from ..devices import (
     FLEX_UPPER_CASE,
     octal_word_frames,
 )
-from ..spirel import codeword
+from ..spirel import DITTO, DITTO_BITS, codeword
 from ..word import (
     SHORT_MASK,
     WORD_MASK,
@@ -61,6 +61,8 @@ if TYPE_CHECKING:
     from ..spirel import GenieSpirel
 
 __all__ = [
+    "DITTO",
+    "DITTO_BITS",
     "INTEGER_RANGE",
     "NAME_BITS",
     "PROGRAM_FORM",

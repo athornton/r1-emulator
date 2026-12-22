@@ -42,6 +42,7 @@ from ..devices import flex_frames
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
+from .complexes import cadd, ccexp, cdiv, cfexp, cmpy, csub, cxexp, mod
 from .dialect import not_yet
 from .forms import atake, mindex, minsert, mpatch, mtake, standard, ttake
 from .library import Shape
@@ -164,6 +165,9 @@ _VERBS = {
     _READ_PROGRAM: "READ",
 }
 _LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
+# The complex accumulators, each a name and its ditto (LIB67 p.16; 1967
+# p.80, p.87; planner's call 95): CMPLX a scalar pair, CSTAR two codewords.
+_LIBRARY_PAIRS = ("CMPLX", "CSTAR")
 
 
 @dataclass(frozen=True)
@@ -801,6 +805,9 @@ def _resume(s: Spirel1968, m: Machine) -> None:
 def _registry() -> dict[str, NamedStandIn]:
     t7 = "T7 -> U, T7"
     table = "LIB67 p.4-5"
+    # The complex scalar routines: B1 and B2, or U and R, hold the
+    # address of an operand's real part (planner's call 98).
+    pair = "U, R, CMPLX"
     entries = [
         NamedStandIn(
             "SIN",
@@ -1057,6 +1064,39 @@ def _registry() -> dict[str, NamedStandIn]:
             "B6-list A, B (Z: indices) (dropped); printer lines",
             reconstruction="plot-layout",
         ),
+        NamedStandIn("CADD", cadd, "LIB67 p.30", "B1 + B2 -> " + pair),
+        NamedStandIn("CSUB", csub, "LIB67 p.74", "B1 - B2 -> " + pair),
+        NamedStandIn("CMPY", cmpy, "LIB67 p.55", "B1 x B2 -> " + pair),
+        NamedStandIn(
+            "CDIV",
+            cdiv,
+            "LIB67 p.44; planner's call 103",
+            "B1 / B2 -> " + pair + "; a zero divisor stops",
+        ),
+        NamedStandIn(
+            "CXEXP",
+            cxexp,
+            "LIB67 p.79",
+            "U base's address, R integer power -> " + pair,
+        ),
+        NamedStandIn(
+            "CFEXP",
+            cfexp,
+            "LIB67 p.46",
+            "U base's address, R floating power -> " + pair,
+        ),
+        NamedStandIn(
+            "CCEXP",
+            ccexp,
+            "LIB67 p.37",
+            "U base's address, R power's address -> " + pair,
+        ),
+        NamedStandIn(
+            "MOD",
+            mod,
+            "LIB67 p.117, p.17-19",
+            "B6-list real and imaginary parts (dropped) -> U, T7 (float)",
+        ),
         NamedStandIn(
             "←INOU",
             _inou,
@@ -1077,7 +1117,9 @@ def install67(s: Spirel1968) -> None:
     Each is a one-word native block whose codeword is the VT entry, as a
     library program's is (LIB67 p.3, p.20; planner's call 29).  The
     library constants LINCT and PAGCT are VT scalars, 0 at start (LIB67
-    p.16, p.79).  It also takes the word INPUT and OUTPUT programs
+    p.16, p.79).  The complex accumulators CMPLX and CSTAR are pairs,
+    each name with its ditto after it, 0 at start (LIB67 p.16; planner's
+    call 95).  It also takes the word INPUT and OUTPUT programs
     return to, which must be done before STEX is activated.
     """
     for name, stand_in in STAND_INS_67.items():
@@ -1085,6 +1127,8 @@ def install67(s: Spirel1968) -> None:
         s.stand_ins_named[name] = f"{stand_in.registers} ({stand_in.source})"
     for name in _LIBRARY_CONSTANTS:
         s.define(name)
+    for name in _LIBRARY_PAIRS:
+        s.define_pair(name)
     resume = s.take(1)
     s.machine.native[resume] = functools.partial(_resume, s)
     _INOU[s] = _Inou(resume)
