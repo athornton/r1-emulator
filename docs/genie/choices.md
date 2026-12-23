@@ -176,6 +176,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 57. **The store template is inline** (`LDR-> 10,R->B2 / STO B1 / RPA,WTG B2`), as the 1966 listings have it (1967 p.62-64; ML p.106), not the later ←RSWP helpers (LIB67 p.157-160, July 1968).
 58. **The entry program** gets T7 = 0 and PF = 21 under the run tape, as in 1964 (SP68 p.24 leaves T7 unstated).
 59. **Library names this milestone does not implement** (the rest of the p.8 vocabulary: FFT, PLOT, RANDM, MEAN, …) parse as calls and are refused by analysis with `not implemented yet: NAME`; complex ones with ` (milestone 3)`.
+    Since milestone 3 every name of the vocabulary is implemented (calls 79-91, 110, 112).
 60. **Singular matrices.**
     INV, DET, SOLN and MPOWE follow LIB67 p.96, p.80, p.148 and p.121, which each say what happens, so the fallback of the plan (a halt where the page is silent) is not needed.
     See [The runtime](notes.md#the-runtime) for what each does.
@@ -187,8 +188,69 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 
 ## The planner's calls for milestone 3
 
-The rest of calls 64-112 are recorded here with the milestone's documents.
+Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstructions among them have their rows in [Reconstructions](reconstructions.md).
 
+64. **Only deferred refusals are meant to outlive the milestone.**
+    `dialect.not_yet(line, construct, needs=what)` gives `not implemented yet: CONSTRUCT (needs WHAT)`, and a run-time halt the same text after `GENIE: `; it is for a construct whose sources exist but which waits for work outside GENIE, and `needs` and `milestone` are exclusive.
+    There is no "not supported" form: a permanent refusal would be added when one is needed.
+    Three refusals without `needs` remain after Task 20's triage, each waiting for a ruling: a store into SL or IL (`SL = 5`; an R1 store into the lights ORs them, BMO IX-6, so `SL = FALSE` could not clear them), a 1964 scalar with subscripts (1964 p.22 rule 9 lets any operand be subscripted, "indirectly addressed", which needs a rule per kind of storage), and `LET #G=+n` of a complex external (where ditto's word goes).
+    `not implemented yet: Odd` stays as the guard on an unknown statement class, pinned by a milestone-1 test.
+65. **ACCEPT and DISPLAY are deferred** to a future console-device project (user's ruling, 2026-12-20), not refused for good: see [Deferred](stand-ins.md#deferred).
+    They compile, as call 52 has them, and stop the run with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `... DISPLAY (needs the storage scope model)`.
+66. **EVEN of a non-scalar is not a 1964 construct**: 1964 p.14 gives EVEN an integer scalar, and analysis refuses EVEN of a vector citing p.14.
+67. **1964 non-scalar errors stop the run** (call 13), with our messages in \*223's style: `*221: a null vector or matrix`, `*221: vectors of lengths 2 and 3`, `*221: a 2 by 2 matrix and a 2 by 3 matrix`, `*221: a vector and a matrix`, `*223: a 2 by 3 matrix times a 2 by 2 matrix`, `*223: a vector of length 3 times a 2 by 2 matrix`, `*223: a 2 by 2 matrix times a vector of length 3`, `INV of a singular matrix`, `INV of a 2 by 3 matrix`, `TRAN: a null matrix`; \*222 uses \*221's texts with its own number.
+    LIB67's print-and-continue lines are 1967's and are not carried back.
+68. **\*231 floats the non-scalar at (B1) in place,** a null B1 meaning U\* (1964 p.56, p.82).
+    The compiler aims it only at U\*, a named integer operand being copied there first by \*220; it is generated only on paths milestone 2 refused, so 1964 output is as it was; floating elements are left as they are.
+69. **An integer scalar times an integer non-scalar in 1964 is floating**, as milestone 1 compiled it and as p.55 calls \*226 "multiplication of floating point scalar and vector or matrix", against p.21 rule 4 ([Differences](differences.md)).
+70. **The temporaries protocol is shared.** When both operands are computed, the left goes to the B6-list as milestone 2's `push_accumulator` and `pop_temporary` do (1967 p.95; 1964 p.24 and p.82 in words), our template in both dialects.
+71. **1964 INV and TRAN.** The argument's `*` codeword address goes in T7 (1964 p.80) and the result is left in U\* (p.78); a formula argument is computed into U\* and passed as `@240`.
+    INV's result is floating whatever A's type, TRAN keeps A's type.
+    INV stops the run on a singular, non-square or null matrix, or a vector ("if A non-singular", p.14), with the singularity test of [`singular-stops`](reconstructions.md).
+72. **Implicit-only names in 1964.** `EXECUTE` of the eight functions, LENGTH, ROW, COL, FIX, INV, TRAN or EVEN is the error `NAME may be used only implicitly (1964 p.14)`; 1967's execution types are LIB67's (call 79).
+73. **READ makes what the tape holds** ([`read-shape`](reconstructions.md)), in both dialects: a vector's or matrix's tape replaces the variable whatever was declared; a scalar's tape into a vector or matrix, or the reverse, stops the run with `READ V: the tape holds a scalar` (or `a vector or matrix`).
+74. **Non-scalar results of 1964 programs** are left in U\* (240), as RESULT of a non-scalar is (1964 p.78), and the caller takes them from there as from INV, on 1967's `into_accumulator` path.
+    A 1967 real vector or matrix RESULT is left in U\* (+10) the same way (1967 p.87), declared or not (user's ruling, 2026-12-23: "Fix both now").
+    `EXECUTE F(V)` of such a function calls it the same way and leaves the value in U\*, unstored (Task 20).
+75. **Conditional non-scalar equations** (1967 p.30; 1964 p.25) use the scalar template of SUBR words 146-173: each case builds its value in U\* and jumps to one shared store, p.83's and p.95's template; with no default and every predicate false nothing is made or stored; a non-scalar target has no preload of T4-T6; an ARRAY element target stores through its element codeword.
+76. **ARRAY elements in formulas.** Analysis records the element shape it used for each node (`ProgramInfo.element_shapes`), which code generation reads; the contents must match the INFER shape at run time, as call 47 assumes.
+77. **Calls of fast-parameter programs** ([`fast-call`](reconstructions.md)) are ordinary one-argument calls, the value in T7, then `TSR`.
+    Within one compile the argument must be the callee's own register, or anything for a `Z` parameter; otherwise `F's parameter is the fast register T4; pass T4 itself (1964 p.76)` (1967 p.83).
+    The caller holds no preloaded T4-T6 or B3-B5 across the call, since a fast SEQ saves only PF; a fast RSEQ restores registers (1967 p.86).
+78. **I/O lists.**
+    - A fast parameter, or any fast register, is `VERB T4: fast registers may not be listed (1967 p.38)`, in 1964 citing 1964 p.76; since Task 20 a 1964 REGISTER name is refused the same way, where it compiled before to a parameter word with no address.
+    - An RSEQ's private word is copied around the ←INOU call through a word `←IOn` after END ([`rseq-io-copy`](reconstructions.md)).
+    - A function in PRINT, DATA, DPUNCH, INPUT or OUTPUT is an error citing 1967 p.39, p.38, p.41 and LIB67 p.95; PUNCH and READ of a function are implemented (user's ruling, 2026-12-20; [`function-punch`](reconstructions.md)); in 1964, `VERB of a function is not 1964 GENIE (1964 p.31)`.
+    - RESULT in a list is `RESULT may appear only on the left hand side (1964 p.78)` (1967 p.87) (Task 20).
+79. **LIB67's special routines** (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex ones, call 110) named by a program are `NAME is a library routine for special execution, not a function (LIB67 p.18)`; CALL is `CALL is the Magnetic Tape System's resident program (MT p.8), not a library function (LIB67 p.18)`.
+80. **MAX and MIN** compare signed values and return the first index on a tie, counted from the vector's initial index, as an integer (LIB67 p.104, p.112).
+81. **STNDV divides by n** ([`stndv-divisor`](reconstructions.md)): LIB67 p.150, rendered at 3×, gives no formula.
+82. **QCONF** is the normalised Q(χ²|ν) of Abramowitz and Stegun 26.4.2, ν = length − 1 ([`qconf-normalised`](reconstructions.md)).
+83. **RANDM's generator is ours** ([`randm-generator`](reconstructions.md)): x ← x · 5<sup>17</sup> mod 2<sup>47</sup> from the seed 1, the value x / 2<sup>47</sup>; an argument other than 0 restarts, `RANDM(Z)` continues (LIB67 p.135).
+84. **MODUL's remainder takes A's sign** ([`modul-sign`](reconstructions.md)), as the R1's divide does; B = 0 stops the run.
+85. **CRCOR** gives unnormalised sums over the lags of [`crcor-lags`](reconstructions.md); C ≡ Z gives the longest result, a C too large the error line and the longest.
+86. **CONVL is a true convolution** ([`convl-direction`](reconstructions.md)), the filter reversed, as its VREV support implies, of length nB − nA + 1; A longer than B is `ERROR IN CONVL DIMENSIONS` and no operation.
+87. **DIAG** uses cyclic Jacobi rotations ([`diag-order`](reconstructions.md)); a null C is 2<sup>−48</sup> × the smallest diagonal element; it takes a full symmetric matrix or TTAKE's upper triangular one.
+88. **ORTHOG**'s rows are dependent when a residual's norm is at most 2<sup>−44</sup> × the row's ([`orthog-threshold`](reconstructions.md)): `ERROR IN ORTHO DEPENDENT` and no operation.
+89. **Library error lines and integer operands.** The new routines print `ERROR IN NAME WHAT` through one helper, `matrices.error_line`; MEAN, STNDV, MAX, MIN, CHISQ, QCONF, CONVL, CRCOR and ORTHOG float an integer vector first, as INV does (1967 p.97).
+90. **PLOT, and the printer model it assumes** (LIB67 p.129-130; user's ruling, 2026-12-20): a declared stand-in whose layout is ours ([`plot-layout`](reconstructions.md)) on our printer page ([`printer-page`](reconstructions.md)), 108 positions and 60 printed lines (`plot.PAGE_LINES`).
+    PLOT(A,B) is one page, x = A across and y = B down, min at the left and max at the top; PLOT(Z,B) takes x = k; PLOT(A,Z) prints one line per index on as many pages as it takes.
+    Each point is a `*` at the nearest position and line, a half going toward the left and the top; a constant vector is in the middle.
+    p.129-130, rendered at 3×, show ruled sketches of the axes' directions, which a chain printer cannot make, so no axes are printed ([Notes](notes.md#the-runtime)).
+    A non-vector or null operand is `ERROR IN PLOT OPERAND` and no operation.
+91. **FFT, FFTC, RTRAN, FTRAN and ITRAN** (Task 19; `genie.transforms`).
+    - FFT(A,B,C) (LIB67 p.85) transforms A in place: A′_j = (1/B) Σ_k A_k e^(∓i2πjk/N), element 1 ↔ k = 0, the minus sign when C is TRUE; a mixed-radix recursion, a prime length summed directly; any N ≥ 1, as p.85 sets no length.
+      A null A is `ERROR IN FFT OPERAND` and no operation; B = 0 stops the run (call 13).
+    - FFTC(A,B,C,D,E) (p.86-87): D TRUE is a transform (the minus sign); C multiplies (p.87: "C=1.0/length N" gives the inverse, FFTC's alone); E TRUE with an even length takes the real-symmetric path, FFT on N/2 packed values and RTRAN, else the whole transform.
+      p.87's forbidden combinations (A and B real; A and B complex with E TRUE; A complex, B real, E FALSE), and a symmetric complex A with D TRUE, are `ERROR IN FFTC PARAMETERS` and no operation.
+      A real or complex argument is told from its words on the B6-list ([`fftc-arguments`](reconstructions.md)); A and B may be one vector (p.86).
+    - RTRAN(A,B,C) (p.138) is user-callable; its formula is [`rtran-formula`](reconstructions.md), the split step of a real FFT with M = N/2 and w = e<sup>∓i2π/N</sup>: X_k = ½(Z_k + conj Z_(M−k)) − ½i(Z_k − conj Z_(M−k))w<sup>k</sup>, k = 0 … M.
+      The second term's sign is − for both signs of the exponent, the sign being carried by w; the plan's `∓` before it was wrong (Task 19's finding; the plan is amended).
+      It needs N/2+1 ≥ 2 elements; fewer stops the run.
+    - FTRAN(A,B,C,D,E,F) and ITRAN (p.91, p.98) integrate by the trapezoidal rule over A's equally spaced samples from C to B, at E, E+F, … up to and including D, with a slack of 10⁻⁹ of F for rounding ([`ftran-rules`](reconstructions.md)); FTRAN leaves a complex vector in CSTAR and ITRAN a real one in U\*.
+      B − C ≤ 0 or D − E < 0 is `ERROR IN NAME LIMITS` and no operation, as is a null A with `OPERAND`; F not positive with D > E, or fewer than two samples, stops the run.
+    - FFT, FFTC and RTRAN may be used only with EXECUTE (p.85-87, p.138: no result); their output argument must be a simple name (p.18), and their arguments are checked by type at compile time.
+92. **`Z` as an argument** pushes the address of the Z register, 0, `CLA+2 @Z,B6+1`: LIB67 p.129's "actually zero on the B6-list", which a routine can test for null.
 93. **Non-standard forms** ([`standard-forms-only`](reconstructions.md)).
     MINDEX and TTAKE make vectors and matrices whose initial index is not 1, and GENIE subscripting copes (1967 p.93).
     The standard form is indexed by B1, with a matrix's columns by B2 (1967 p.94).
@@ -199,6 +261,7 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     The argument counts are checked against N when N is a constant, otherwise at run time.
     Amended (user's ruling, 2026-12-22): a MATRIX takes N ≥ 2, not only N = 2, so it may be made 3-D or higher; its elements are reached with N subscripts (1967 p.93, p.26 rule 12), and PRINT refuses it as not standard (call 93).
     The plan's example, `ARRAY C; MTAKE(C,2,3,4,3); C_(2,3,4)=5.0`, cannot work, as an ARRAY's elements are non-scalars (calls 47 and 76).
+    CMTAKE and CATAKE (LIB67 p.58, p.34) are MTAKE and ATAKE on both halves, with one DIMENSIONS line for the pair; CCONTROL (p.39) is CONTROL on the real part, then the imaginary part (Task 19).
 95. **Ditto linking.**
     A complex external is two Symbol and Value Table entries, the name, then ditto (`←←←←←`) at +1 (SP68 p.48); its reference words are the name's, then ditto's, the name's at the lower address (1967 p.80).
     The loader links a ditto reference word to the entry after the one the word before it links to, and makes a name followed by a ditto word a pair (`Spirel1968.define_pair`), so two complex externals in one program each reach their own ditto.
@@ -262,7 +325,7 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     No traceback and no `GENIE:` stop (Review Focus 5; `test_invert_singular`).
     Amended (user's ruling, 2026-12-23): the plan's call 107 is amended to this: INVERT on a singular matrix prints its SCRIBE line, no `ERROR IN CMCPY OPERAND` prints, the driver's MI ends up null, PRINT shows MI with no elements, and the run ends normally.
 108. **INVERT's END** is `TRA @*137`, `SB6 @0`, `T7 TRA @PF` (p.80 words 553-555), as milestone 2's rule gives for a program whose one complex parameter counts as two (p.83): the words match p.80's octal.
-    Amended (user's ruling, 2026-12-23): a called routine's reference word comes after its arguments' (1967 p.73, p.80; notes.md, "Reference-word order of calls"), which gives p.80's 19 reference words exactly.
+    Amended (user's ruling, 2026-12-23): a called routine's reference word comes after its arguments' (1967 p.73, p.80; [Reference-word order of calls](notes.md#code-generation)), which gives p.80's 19 reference words exactly.
     The rule reorders the reference words in the AP1 of ADAMS (EXAMPLE3), the PFIT driver, demo-1967-control and demo-1967-scribe, with no change in their run output; this is accepted as a ruled AP1 change.
 109. **The complex store template is inline,** 1967 p.95 as printed (Task 14): `CLA A,U->B2`, `Z TSR *CMCPY,U->B1` unless the value is already in CSTAR; `CLA,DBL B,R->B1`, `Z TSR *+135,U->B2`, `NOP Z,B1-1`, `Z TSR *+135,U->B2` to free both halves of B, with no `SPF *END+1` after the two STEX calls, as printed; then `CLA CSTAR,U->PF`, `CLA,DBL PF,U->B2`, `STO,DBL B1`, `B1 RPA B2,R->B2`, `NOP Z,B1+1`, `B1 RPA B2,R->Z`, `Z STO,DBL PF`, and `SPF *END+1` in a program that addresses through PF.
     Complex vectors and matrices (Task 14; `genie.complexns67`, `genie.complexes`):
@@ -274,7 +337,7 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - ERASE frees both halves as the template does.
     - CMADD, CMSUB and CMMPY use the parts of unlike dimensions that correspond, with `ERROR IN NAME DIMENSIONS`; CMCON's unlike operands are that line and no operation (LIB67 p.52); a missing operand is `ERROR IN NAME OPERAND` and no operation; CSMDV by zero is `ERROR IN CSMDV ARGUMENT x`, x the scalar's real part, and no operation.
     - MCMPL and CMCON free an operand in U\*, as the real routines use it up (call 10): LIB67 p.106 and p.52 say only that an operand which is not \*10 is kept, and a result in CSTAR makes no new U\* (our choice).
-    - A complex ARRAY is two ARRAYs of one shape, the real parts' and ditto's ([`complex-array`](reconstructions.md); Task 19): VSPACE, MSPACE, MTAKE and ATAKE of one are CVSPACE, CMSPACE, CMTAKE and CATAKE, which mark both codewords as ARRAYs; an element is read by copying its two codewords to a `←Qn` for CMCPY, and stored by freeing the two places through STEX and moving CSTAR's two codewords there, with no use of PF.
+    - A complex ARRAY is two ARRAYs of one shape, the real parts' and ditto's ([`complex-array`](reconstructions.md); Task 19, which no call of the plan assigned; 1967 p.13 allows them): VSPACE, MSPACE, MTAKE and ATAKE of one are CVSPACE, CMSPACE, CMTAKE and CATAKE, which mark both codewords as ARRAYs; an element is read by copying its two codewords to a `←Qn` for CMCPY, and stored by freeing the two places through STEX and moving CSTAR's two codewords there, with no use of PF.
 110. **Generic names switch by argument type in analysis** (LIB67 p.1-9).
     A complex argument switches LENGTH, ROW, COL, VSPACE, MSPACE, MTAKE, ATAKE, CONTROL, INV, TRAN, DET, SOLN and SQR … ATANH to their C-forms; a vector or matrix argument switches RE, IM, CONJ, POLAR, CARTN and ITIMES to their M-forms.
     Any complex argument switches the call, not only the first.
@@ -288,7 +351,8 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     Since Task 19 no construct waits for a later task of milestone 3; what the compiler cannot generate is refused with `not implemented yet: ...` and no milestone.
 111. **p.103's "complex terms" are compound subterms,** not complex numbers; the rule is already in `rearrange`.
 112. **The complex library** (Task 18; `genie.complexlib`).
-    Every complex routine on 1967 p.8 is a stand-in; the transforms and CMTAKE, CATAKE and CCONTROL are Task 19's (choice 113).
+    Every complex routine on 1967 p.8 is a stand-in; the transforms are call 91's, and CMTAKE, CATAKE and CCONTROL call 94's (Task 19).
+    The special routines (CADD … CMCON) are entered in `library.SPECIAL_1967`, which call 79's error reads, not in the function vocabulary.
     - The elementary functions follow each page's limits and branches, which differ from the plan's call in two ways, where the pages are followed: beyond 170.0 (CEXP, CSNH, CCSH, CSIN, CCOS) or 85.0 (CTAN, CCOT, CTNH) the result is the one for the limit, with the error line, not 0 (LIB67 p.3-3.1, p.45, p.69, p.42, p.68, p.40, p.75, p.41, p.76), as EXP's is (p.4), and CEXP below -170.0 gives 0 with no line (p.45); and CSQR's and CLOG's results have an imaginary part ≥ 0 (p.73, p.50), not cmath's principal branch, so CSQR(3-/4) = -2+/1 and CLOG(0-/1) = 0+/(3π/2).
     - CLOG(0) is 0, CATN(±i) and CATNH(±1) are 0, each with the error line (p.50, p.35, p.36).
     - CASN, CATN, CASNH, CACSH and CATNH are cmath's principal values ([`complex-inverse-branches`](reconstructions.md)).
@@ -301,14 +365,25 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - MRE and MIM copy the half's words into U\*, "on any double word non-scalar argument" (p.122, p.111).
     - A vector where CINV, CTRAN, CDET or CSOLN take a matrix stops the run, as for INV.
     - RE and IM are stand-ins too, for assembly coding (p.136, p.94), though GENIE code takes the part itself.
-113. **The transforms and the complex storage routines** (Task 19; `genie.transforms`, `genie.forms`).
-    - FFT(A,B,C) (LIB67 p.85) transforms A in place: A′_j = (1/B) Σ_k A_k e^(∓i2πjk/N), the minus sign when C is TRUE (call 91); a mixed-radix recursion, a prime length summed directly; any N ≥ 1, as p.85 sets no length.
-      A null A is `ERROR IN FFT OPERAND` and no operation; B = 0 stops the run (call 13).
-    - FFTC(A,B,C,D,E) (p.86-87): D TRUE is a transform (the minus sign); C multiplies (p.87: "C=1.0/length N" gives the inverse); E TRUE with an even length takes the real-symmetric path, FFT on N/2 packed values and RTRAN ([`rtran-formula`](reconstructions.md)), else the whole transform.
-      p.87's forbidden combinations (A and B real; A and B complex with E TRUE; A complex, B real, E FALSE), and a symmetric complex A with D TRUE, are `ERROR IN FFTC PARAMETERS` and no operation.
-      A real or complex argument is told from its words on the B6-list ([`fftc-arguments`](reconstructions.md)); A and B may be one vector (p.86).
-    - RTRAN(A,B,C) (p.138) needs N/2+1 ≥ 2 elements; fewer stops the run.
-    - FTRAN(A,B,C,D,E,F) and ITRAN (p.91, p.98) integrate by the trapezoidal rule over A's equally spaced samples from C to B, at E, E+F, … up to and including D, with a slack of 10⁻⁹ of F for rounding ([`ftran-rules`](reconstructions.md)); FTRAN leaves a complex vector in CSTAR and ITRAN a real one in U\*.
-      B − C ≤ 0 or D − E < 0 is `ERROR IN NAME LIMITS` and no operation, as is a null A with `OPERAND`; F not positive with D > E, or fewer than two samples, stops the run.
-    - FFT, FFTC and RTRAN may be used only with EXECUTE (p.85-87, p.138: no result); their output argument must be a simple name (p.18), and their arguments are checked by type at compile time.
-    - CMTAKE and CATAKE (p.58, p.34) are MTAKE and ATAKE (choice 94) on both halves, with one DIMENSIONS line for the pair; CCONTROL (p.39) is CONTROL on the real part, then the imaginary part.
+113. **Reconstructions are marked** (user's ruling, 2026-12-20): behaviour a program or its output could tell apart from the original's, where no source says what the original did, carries a `RECONSTRUCTION <id>:` marker in the code and a row in [Reconstructions](reconstructions.md); the inventory test checks the two against each other.
+    Choices on edge cases the manuals do not cover are recorded here, not marked.
+114. **A run says when it used reconstructed parts**: `r1 genie --run` ends with `r1 genie: this run used reconstructed parts: IDS (see docs/genie/reconstructions.md)` on standard error ([Compiling and running](index.md#options-and-messages)).
+
+## Choices made in Task 20
+
+Task 20 settled the refusals milestone 3 left as `not implemented yet`: those no program can reach became internal assertions, those the manuals forbid became errors citing the page, and the small ones the manuals allow were implemented.
+The three that wait for a ruling are listed under call 64.
+
+- **An integer stored into a floating RESULT stays an integer word** (user's ruling, 2026-12-23: keep the manual's rule).
+  `RESULT = N` in a floating function gets the comment `equating unlike types: RESULT is floating point, right side is integer` and stores N unfloated, as any unlike-type store keeps the right side's form (1964 p.83; 1967 p.96), RESULT being T7 (1964 p.78; 1967 p.87).
+- **A fixed codeword or address** (`LET #V=+265`, 1964 p.15; 1967 p.18-19) works for a vector, a matrix and a 1967 scalar external: the reference word is a constant holding the name and the address, so I/O parameter words still carry the name ([`io-parameter-word`](reconstructions.md)).
+  A 1967 fixed external scalar was linked by name before, not to its address: a silent miscompile, now fixed.
+  A complex one waits for a ruling (call 64).
+- **`EXECUTE F(V)` of a vector or matrix function** leaves its value in U\* (call 74).
+- **A fast B3-B5 parameter in a program that subscripts by three or more indices** is used, not refused: the subscript code disturbs it, as the manuals warn (1964 p.34; 1967 p.47).
+- **RESULT may appear only on the left hand side** (1964 p.78; 1967 p.87): reading a vector or matrix RESULT, or listing RESULT in an I/O list, is that error.
+  A scalar RESULT read in a formula still compiles, as before (T7 holds it).
+- **A 1967 scalar with subscripts** is `AA is a scalar; subscripts select an element of a vector, matrix or array (1967 p.26)`, from rule 12.
+  1964 p.22 rule 9 allows it ("any operand may be subscripted"), and the 1964 form waits for a ruling (call 64).
+- **CC is not a value**: `LET K = CC` and other reads of CC are `K is CC, which is set by CC = #label and is not a value (1964 p.27)` (1967 p.32).
+- **A program has at most 35 FOR loops**, named ←FOR1 … ←FOR9 and ←FORa … ←FORz (1964 p.29; 1967 p.34 name them with digits and letters); a 36th is an error.

@@ -1,0 +1,39 @@
+    DEFINE
+    COMPLEX A,B,G,H,P,Q,N,C2,CH,CZ,C1,P1,E1,I1,S1,W1
+    COMPLEX FUNCTION SQ
+    COMPLEX VECTORS VC,VD
+    VECTORS V,W
+    INTEGER K
+    COMPLEX Y
+SQ(Y).=SEQ
+    RESULT = Y*Y + 1.0
+END
+COMPX(Z).=SEQ
+    A = 3.0+/4.0
+    B = 1.0-/2.0
+    G = A+B
+    H = A-B
+    P = A*B
+    Q = A/B
+    N = -A
+    K = 3
+    C2 = B^K
+    CH = A^0.5
+    CZ = A^(0.0+/1.0)
+    C1 = CONJ(A)
+    P1 = POLAR(A)
+    E1 = CARTN(P1)
+    I1 = ITIMES(A)
+    X1 = RE(A)
+    Y1 = IM(B)
+    R1 = MOD(A)
+    S1 = SQ(B)
+    W1 = SQ(G-(0.0+/1.0)) + 2.0
+    PRINT A,B,G,H,P,Q,N,C2,CH,CZ,C1,P1,E1,I1,X1,Y1,R1,S1,W1
+    DATA V,W
+    VC = V+/W
+    VD = CONJ(VC)*(0.0+/2.0)
+    PRINT VC,VD
+END
+    DEFINE
+LEAVE

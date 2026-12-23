@@ -2,7 +2,7 @@
 
 GENIE was the R1's high-level language.
 `r1 genie` compiles GENIE into AP1 assembly and octal, and runs the compiled programs on the emulator.
-It has both dialects: 1964 GENIE and 1967 GENIE (all but complex numbers, ACCEPT and DISPLAY).
+It has both dialects: 1964 GENIE and 1967 GENIE (all but ACCEPT and DISPLAY, which wait for devices the emulator does not model).
 Page references are PDF pages:
 
 - **1964 p.N** is `sources/102726212.pdf`, *Notes on the Genie compiler* (January 1964).
@@ -49,8 +49,9 @@ There were two GENIE dialects.
 | 1966, 1968, or no `--era` | 1967 GENIE | 24K (the 1968 machine with no `--era`) |
 
 1967 GENIE is the default.
-It is implemented except for parts of complex numbers: complex scalars, vectors and matrices compile and run (COMPLEX, `+/` and `-/`, `+ - * /`, powers, and the complex library: RE, IM, MOD, CONJ, POLAR, CARTN, ITIMES, the complex elementary functions, INV, TRAN, DET and SOLN of a complex matrix, and their matrix forms), as do complex parameters, results and calls, and complex input and output (PRINT, DATA, PUNCH, READ, DPUNCH, INPUT, OUTPUT, and SCRIBE and PRESCRIBE arguments), and INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`), but complex ARRAYs, CMTAKE, CATAKE, CCONTROL and the transforms are refused with `not implemented yet: ... (milestone 3)`; and except for ACCEPT and DISPLAY, which compile but stop the run if reached, deferred until the emulator models the console typewriter and the storage scope (planner's call 52).
-Library names of the 1967 vocabulary that are not implemented (FFT, MINDEX, ...) are refused with `not implemented yet: NAME` (planner's call 59).
+It is implemented in full, complex numbers included: complex scalars, vectors, matrices and ARRAYs (COMPLEX, `+/` and `-/`, `+ - * /`, powers), complex parameters, results and calls, complex input and output, and every routine of the 1967 library vocabulary (LIB67 p.8), the complex ones, the statistics, the filters, the storage routines, the transforms and PLOT among them; INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`).
+ACCEPT and DISPLAY compile but stop the run if reached: they are deferred until the emulator models the console typewriter and the storage scope (planner's calls 52 and 65; [Deferred](stand-ins.md#deferred)).
+Three forms are still refused with `not implemented yet: ...`, waiting for a ruling on what they should do: a store into SL or IL, a 1964 scalar with subscripts (1964 p.22 rule 9), and `LET #G=+n` of a complex external.
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex CADD … CMCON) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
 **A 1964 program needs `--era 1963`.**
@@ -78,6 +79,7 @@ Source files are ASCII, spelled as follows in both dialects:
 | → (in AP2 lines) | `->` |
 | tab at line start | a tab or 4+ spaces; continuation is a line starting with 3 tabs or 12+ spaces |
 | carriage return | newline |
+| complex x+iy (1967 only) | `x+/y`; x−iy is `x-/y` (1967 p.23) |
 
 Lower case stays significant: `ab` is a×b, while `AB` is one name (1964 p.6).
 Every other character is as in the manual.
@@ -198,6 +200,33 @@ r1 genie: this run used reconstructed parts: error-halts, fix-1967-range, format
 
 The exit status is 1, and the lines printed before the stop are kept (planner's call 50).
 
+### 1967 GENIE: INVERT
+
+INVERT, the manual's complex matrix inversion (1967 p.75-81), with a driver of ours (`programs/genie/1967-drivers.md`):
+
+```sh
+r1 genie programs/genie/1967-invert.genie programs/genie/1967-invert-driver.genie \
+    --run --data programs/genie/1967-invert.data
+```
+
+A complex matrix on the data tape is two matrix records, the real part's, then the imaginary part's.
+DATA prints `DATA M`, then `DATA ←←←←←` for the imaginary part, and PRINT prints MI as two matrices, the real part under its name and the imaginary part under ditto, `←←←←←` (planner's calls 99 and 100):
+
+```text
+DATA M
+DATA ←←←←←
+MI
+  1,1 +4.917197452234e-01 -1.719745222932e-01 +1.694267515926e-01
+  2,1 -2.547770700552e-03 +2.547770700637e-01 -3.324840764333e-01
+  3,1 +8.152866242035e-02 -1.528662420383e-01 +6.394904458602e-01
+←←←←←
+  1,1 -2.318471337579e-01 +1.847133757962e-01 -2.560509554142e-01
+  2,1 -7.133757961796e-02 +1.337579617836e-01 -3.095541401275e-01
+  3,1 +2.828025477710e-01 -2.802547770703e-01 -9.426751592354e-02
+```
+
+A singular matrix (`1967-invert-singular.data`) prints INVERT's `NO INVERSE DUE TO SINGULARITY` and leaves MI null (planner's call 107).
+
 ### 1964 GENIE: POLY
 
 ```sh
@@ -238,7 +267,7 @@ The `io-read` demos are the exception: they READ the tape the `io` demos punch, 
 
 The compiler's comments, such as those on stores between unlike types (1964 p.83; 1967 p.29), go to standard error.
 An error in a file is reported as `FILE: line N: message`, and `r1 genie` exits with status 1.
-A construct not implemented yet is such an error: `x.genie: line 3: not implemented yet: complex ARRAYs (milestone 3)`.
+A construct not implemented yet is such an error: `x.genie: line 3: not implemented yet: a store into SL`.
 `--run` with no programs to run (a file of definition sets with no programs) says `no programs to run`.
 A run that does not end normally prints `halted: REASON DETAIL` on standard error and exits with status 1; the printer lines before it are printed.
 An error found by a runtime routine that stops the run has a detail that starts `GENIE:`, such as `GENIE: DATA: the data tape ended`.

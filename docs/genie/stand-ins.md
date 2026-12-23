@@ -138,7 +138,16 @@ Every routine called by TSR returns through PF.
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
 
-## Not here yet
+## Deferred
 
-- 1967 GENIE's ACCEPT and DISPLAY, which halt the run with `not implemented yet: ...`, deferred until the console typewriter and storage scope are modelled (planner's call 52).
-- SPIREL's monitoring, other than the `DATA NAME` lines.
+These are not refused for good: each waits for work outside GENIE, and is refused as `not implemented yet: CONSTRUCT (needs WHAT)` (planner's calls 64 and 65).
+They compile, as call 52 has them, and halt the run when ←INOU reaches them.
+
+- **ACCEPT** (needs the console typewriter model): 1967 GENIE's typewriter input (1967 p.43; LIB67 p.164 operation 10).
+- **DISPLAY** (needs the storage scope model): 1967 GENIE's display on the storage scope (1967 p.40; LIB67 p.164 operation 7).
+
+They stay out of milestone 3 because the emulator has neither device; no source we hold describes either device's orders, so a model would be invented; and their natural client is SPIREL's console loop (PAUSE, SAMPLE, CONSOL; LIB67 p.165-171), not GENIE (call 65).
+
+## Not modelled
+
+SPIREL's monitoring, other than the `DATA NAME` lines, is not modelled (see [Differences](differences.md)).

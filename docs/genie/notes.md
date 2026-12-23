@@ -159,7 +159,7 @@ Both dialects:
   A named one is copied by MCOPY; `+ - *` of two non-scalars are MADD, MSUB and MMPY, with B1 or B2 null for an operand computed into U\* (PFIT words 217-223); a scalar with a non-scalar is SMMPY or SMDIV with the scalar in U, a computed scalar kept in T4 … and brought back by the TSR's SETU (PFIT words 264-276).
   An integer non-scalar in a floating result is floated by MFLT (p.97).
 - **A program's real vector or matrix result** is left in U\*, with no store: RESULT "is interpreted by the compiler ... as codeword address +10 for a non-complex non-scalar" (p.87), so `RESULT = A` copies A to U\* by MCOPY and a computed value is already there, conditional or not, in a SEQ or an RSEQ, declared in its own set or not; the caller takes it from U\* (`call_into_accumulator`), as 1964's (call 74) and as a complex one from CSTAR (call 106).
-  `EXECUTE F(V)` of a vector or matrix function is still refused as `not implemented yet`: its value in U\* would have no store.
+  `EXECUTE F(V)` of a vector or matrix function calls it the same way and leaves its value in U\*, unstored, where the next value made there replaces it (Task 20; 1964 too).
 - **Two formulas** (`(A+B)*(C+D)`): the manual says temporaries are on the B6-list (1967 p.29, p.94-95) but shows no code.
   The left operand is computed into U\* and saved to the word at (B6) by the p.95 store template without its free; the right is computed into U\*; the routine is called with the temporary as B1, so the left operand stays left (it matters for MSUB and MMPY); the temporary is then freed by STEX with B2 = 0.
   For MMPY of two vectors, U is pushed above the temporary while STEX runs.
@@ -179,7 +179,7 @@ Both dialects:
 - **I/O.** `SB1 @op`, `TRA *←INOU`, the parameter words and a null word.
   The I/O routine's reference word is taken before the names', which gives EXAMPLE3's reference words exactly as p.70 has them.
   I/O parameter words spell register names in AP1 (`R.`), and the runtime matches an external's parameter word to its reference word, which holds the Symbol Table name `R`, by that name plus `.`.
-- **Reference-word order of calls.** A call's arguments take their reference words before the routine's, and a complex operation takes CMPLX's pair before CADD's, CSUB's, CMPY's or CDIV's: that gives INVERT's 19 reference words exactly as p.80 has them (ROWW before VSPAC at line 11; CMPLX before CDIV at line 45), and ADAMS's B before VSPAC and FIX after its arguments, as on p.73 (our reading of first use; ADAMS's H and XE are still in the other order, from the expression walk). The AP1 changes this made in ADAMS, the PFIT driver, demo-1967-control and demo-1967-scribe are accepted (user's ruling, 2026-12-23; choices.md call 108).
+- **Reference-word order of calls.** A call's arguments take their reference words before the routine's, and a complex operation takes CMPLX's pair before CADD's, CSUB's, CMPY's or CDIV's: that gives INVERT's 19 reference words exactly as p.80 has them (ROWW before VSPAC at line 11; CMPLX before CDIV at line 45), and ADAMS's B before VSPAC and FIX after its arguments, as on p.73 (our reading of first use; ADAMS's H and XE are still in the other order, from the expression walk). The AP1 changes this made in ADAMS, the PFIT driver, demo-1967-control and demo-1967-scribe are accepted (user's ruling, 2026-12-23; [call 108](choices.md)).
 
 ## The 1968 SPIREL layout
 
@@ -266,6 +266,10 @@ CONVL, CRCOR, ORTHOG, VREV, DIAG, TTAKE and PLOT (`genie.matrices`, `genie.forms
   A chain printer cannot draw those lines or arrows, and in the PLOT(Z,B) sketch points stand left of the vertical line though every x there is an index k ≥ 1: the sketches show the axes' directions, and PLOT prints no axes.
   A null operand or a matrix, and two Z's (p.130: "If both arguments are Z, an error message is printed"), print `ERROR IN PLOT OPERAND` and do nothing.
   An integer vector is plotted by its values.
+- The printer model PLOT assumes (call 90, [`printer-page`](reconstructions.md)): 108 print positions (BMO VII-21; `devices.Printer`), and a page of 60 printed lines, as a 1403-like chain printer on 11-inch forms at 6 lines to the inch has 66, less the skip over the fold.
+  No description of the R1 printer's paper survives, and the photographs show it was not a 1403; better evidence replaces the number in one place, `plot.PAGE_LINES`.
+  PLOT(A,B) and PLOT(Z,B) fill one page; PLOT(A,Z) prints one line per index, on as many pages as it takes.
+  The page skip (`PAG`) before a plot is not recorded by the emulated printer, which keeps lines, not pages.
 - Z for a vector or matrix argument is allowed only where LIB67 gives it: PLOT's A or B, and DIAG's B (`library.Z_ARGUMENTS_1967`).
 
 MINDEX, MINSERT, MPATCH, MTAKE and ATAKE (`genie.forms`; LIB67 p.113, p.114, p.119, p.125, p.26; planner's call 94):

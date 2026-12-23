@@ -19,14 +19,6 @@ from .support.genie import compile64, compile67
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "r1_emulator"
 PAGE = ROOT / "docs" / "genie" / "reconstructions.md"
-COUNT = 46  # Task 3's 18, the 6 ruled after it, Task 5's read-shape,
-# Task 7's fast-call, rseq-io-copy and function-punch; Task 8's
-# stndv-divisor, qconf-normalised, randm-generator and modul-sign;
-# Task 9's crcor-lags, convl-direction, diag-order, orthog-threshold,
-# standard-forms-only, printer-page and plot-layout; Task 12's
-# cdiv-zero; Task 16's complex-data; Task 18's complex-inverse-branches;
-# Task 19's rtran-formula, ftran-rules, fftc-arguments and
-# complex-array; Task 20 unpins it
 
 # 1967: make a vector and PRINT it (planner's call 31's layout).
 PRINTS_A_VECTOR = """\
@@ -62,7 +54,7 @@ def test_reconstruction_inventory() -> None:
     assert len(ids) == len(set(ids)), "an id has two rows"
     assert set(found) - set(ids) == set(), "marked in src/, not on the page"
     assert set(ids) - set(found) == set(), "on the page, not marked"
-    assert len(found) == COUNT
+    # The count is not pinned since Task 20 (milestone 3 has 46).
 
 
 def test_marker_defined_once(tmp_path: Path) -> None:

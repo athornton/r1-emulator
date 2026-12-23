@@ -41,6 +41,17 @@
   TITLE is "like SCRIBE only with greater ease" (1967 p.42), so it compiles as a FORMAT of its text and a SCRIBE call (call 35); a dummy character `a`-`f` in its text is an error.
   PAGE is the printer's own spacing order (call 36), as EXAMPLE3 spaces the printer with `PAG` and `SPA` in AP2 (1967 p.68 lines 13 and 25).
 
+- **An integer scalar times an integer vector or matrix is floating in 1964** (call 69).
+  1964 p.21 rule 4 makes `2 K` integer when K is, but p.55 calls \*226 the "multiplication of floating point scalar and vector or matrix", and milestone 1 compiled `W = 2 K` to floats.
+  The compiler keeps milestone 1's code, so 1964 output stays as it was; `W = 2 K` of an integer K gives floating elements.
+- **INVERT's internal storage is not p.80's order** (call 96).
+  INVERT's table (1967 p.80) puts its internals in order of first use; the compiler keeps call 44's order, declared internals first, which PFIT's listing shows and the milestone-2 tests pin.
+  INVERT's reference words are p.80's, all 19 in order; its internal addresses differ.
+- **RANDM's numbers are not 1967's** (call 83, [`randm-generator`](reconstructions.md)).
+  LIB67 p.135 gives RANDM's use, not its generator: ours is x ← x · 5<sup>17</sup> mod 2<sup>47</sup> from the seed 1, so a program that prints random numbers prints other numbers than it did.
+- **PLOT's layout and the printer's page are ours** (call 90, [`plot-layout`](reconstructions.md), [`printer-page`](reconstructions.md)).
+  LIB67 p.129-130 give PLOT's forms and the directions of its axes, not its characters or scaling: a plot here is `*`s on a page of 60 lines of 108 positions, with no axes or labels, and the page skip before it is not recorded.
+
 ## The examples as printed
 
 The manual's programs run as printed, bugs and all (call 39); the files in `programs/genie/` keep the printed text, and each `.md` records any respelling.
@@ -58,7 +69,7 @@ The manual's programs run as printed, bugs and all (call 39); the files in `prog
 
 ## Differences between the dialects
 
-Both dialects are implemented, 1967 GENIE without complex numbers, ACCEPT and DISPLAY.
+Both dialects are implemented, 1967 GENIE without ACCEPT and DISPLAY ([Deferred](stand-ins.md#deferred)).
 These are the differences that matter (1964 notes against the 1967 manual):
 
 - 1964 has integer, floating point and Boolean types.

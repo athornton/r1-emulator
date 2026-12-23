@@ -153,3 +153,64 @@ M is chosen so that its inverse, determinant and the solution are exact
 in binary: M = ((2, 1, 0), (0, 1, 0), (1, 0, 4)), V = (1, 2, 3). Then
 P is exactly the unit matrix, D = 8.0, S = (-0.5, 2.0, 0.875) and
 E = 5.0, as `tests/support/linalg.py` computes them in fractions.
+
+## `demo-1967-complex.genie`: COMPX, with `demo-1967-complex.data`
+
+Complex numbers (1967 p.13, p.23-27; LIB67 p.3-8).
+
+- `COMPLEX A,B,...` declares complex scalars, `COMPLEX VECTORS VC,VD`
+  complex vectors, and `COMPLEX FUNCTION SQ` a program whose RESULT is
+  complex (p.14; planner's call 106). SQ's parameter Y is declared
+  COMPLEX, so it counts as two (p.83).
+- `A = 3.0+/4.0` and `B = 1.0-/2.0`: `+/` joins a real and an imaginary
+  part, and `-/` is `+/` with the imaginary part negated (p.23; call
+  105).
+- `G = A+B`, `H = A-B`, `P = A*B`, `Q = A/B` and `N = -A`: CADD, CSUB,
+  CMPY and CDIV, and an inline negation (calls 98 and 104).
+- `C2 = B^K` with K = 3, `CH = A^0.5` and `CZ = A^(0.0+/1.0)`: CXEXP,
+  CFEXP and CCEXP, the three complex powers (LIB67 p.79, p.46, p.37).
+  `A^0.5` is 2+i.
+- The maps: `CONJ(A)`, `POLAR(A)` (r+/θ, 0 ≤ θ < 2π), `CARTN` of that,
+  which gives A back, `ITIMES(A)` (iA), and `RE(A)`, `IM(B)` and
+  `MOD(A)`, which are real (LIB67 p.60, p.131, p.31, p.97, p.136, p.94,
+  p.117).
+- `S1 = SQ(B)` and `W1 = SQ(G-(0.0+/1.0)) + 2.0` call the complex
+  function with a named and a computed argument; its result comes back
+  in CMPLX (p.87).
+- `PRINT` puts each complex scalar as two items, the real part under its
+  name and the imaginary part under ditto, `←←←←←` (p.39-40; call 100).
+- `DATA V,W` reads two real vectors; `VC = V+/W` makes a complex vector
+  (CMCON), and `VD = CONJ(VC)*(0.0+/2.0)` maps it with MCONJ and scales
+  it by a complex scalar (CSMMP). A complex vector prints as its real
+  block, then its imaginary block under ditto.
+
+The expected values are Python's complex arithmetic: `a**0.5` and
+`a**1j` are the principal values, as LIB67's pages give them for these
+arguments.
+
+## `demo-1967-library.genie`: LIBRY, with `demo-1967-library.data`
+
+The 1967 library's statistics, filters, storage routines, FFT and PLOT
+(LIB67).
+
+- `DATA A,EX,OB,F,M,Q` reads five vectors and a 2×2 matrix.
+- `MEAN(A)` and `STNDV(A)` of A = (2, 4, 4, 4, 5, 5, 7, 9): 5.0 and 2.0,
+  the divisor being n (p.109, p.150; planner's call 81).
+- `MAX(A)` and `MIN(A)` give the index of the largest and the smallest
+  element, an integer: 8 and 1 (p.104, p.112; call 80).
+- `CHISQ(EX,OB)` with EX five 10s and OB = (12, 8, 10, 13, 7):
+  Σ (OB−EX)²/EX = 2.6; `QCONF(EX,OB)` is Q(2.6 | 4) = e^−1.3 (1 + 1.3)
+  (p.47, p.134; call 82).
+- `C = CONVL(F,A)` with the filter F = (1, 0.5): the filter reversed,
+  C_j = F₁A_(j+1) + F₂A_j, of length 8 − 2 + 1 = 7 (p.62; call 86).
+- `P = ORTHOG(M)` of M = ((3, 4), (1, 0)): the rows made orthonormal in
+  order, ((0.6, 0.8), (0.8, −0.6)) (p.127; call 88).
+- `D = A`, `EXECUTE VREV(D)`: D reversed in place (p.155).
+- `E = F`, `EXECUTE MINSERT(2,2,E)`: two zeros become elements 2 and 3
+  (p.114).
+- `H = Q +/ (0.0*Q)` with Q = (1, 2, 3, 4), `EXECUTE FFT(H,4.0,TRUE)`:
+  (1/4) Σ Q_k e^(−i2πjk/4) = (2.5, −0.5+0.5i, −0.5, −0.5−0.5i) (p.85;
+  call 91).
+- `EXECUTE PLOT(Z,A)` plots A against its index on one page: 108
+  positions across, 60 lines down, max at the top, a `*` for each point
+  and no axes (p.129-130; call 90).

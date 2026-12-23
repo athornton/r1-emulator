@@ -150,6 +150,6 @@ Compiling GENIE
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
 A 1964 program compiled without ``--era 1963`` is read as 1967 GENIE, where some lines mean something else (``-A^B``, for one).
-Complex numbers, ACCEPT and DISPLAY are not implemented yet.
+ACCEPT and DISPLAY wait for models of the console typewriter and the storage scope, and stop the run if reached.
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie/index` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

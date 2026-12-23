@@ -1,0 +1,27 @@
+    DEFINE
+    VECTORS A,EX,OB,F,C,D,E,Q
+    MATRICES M,P
+    COMPLEX VECTOR H
+    INTEGERS KX,KN
+LIBRY(Z).=SEQ
+    DATA A,EX,OB,F,M,Q
+    MN = MEAN(A)
+    SD = STNDV(A)
+    KX = MAX(A)
+    KN = MIN(A)
+    CS = CHISQ(EX,OB)
+    QC = QCONF(EX,OB)
+    PRINT MN,SD,KX,KN,CS,QC
+    C = CONVL(F,A)
+    P = ORTHOG(M)
+    D = A
+    EXECUTE VREV(D)
+    E = F
+    EXECUTE MINSERT(2,2,E)
+    H = Q +/ (0.0*Q)
+    EXECUTE FFT(H,4.0,TRUE)
+    PRINT C,P,D,E,H
+    EXECUTE PLOT(Z,A)
+END
+    DEFINE
+LEAVE

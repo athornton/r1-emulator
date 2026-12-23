@@ -225,6 +225,8 @@ case stays significant: `ab` is a×b, while `AB` is one name.
 - **Formula rearrangement** (constants left, complex terms ordered by
   temporaries) is done as p.103 describes, because it changes
   floating-point results.
+  *Erratum, 2026-12-23 (planner's call 111):* p.103's "complex terms"
+  are compound subterms, not complex numbers.
 - **Diagnostics.** Errors report the source line and a plain message.
   Type mismatches give a comment and compile anyway, as the manual says.
 
