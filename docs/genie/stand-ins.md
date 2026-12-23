@@ -128,14 +128,17 @@ Every routine called by TSR returns through PF.
 | MCONJ, MITIM, MPOLA, MCART | LIB67 p.107, p.115, p.120, p.105 | A's reference word and ditto's on the B6-list, dropped → CSTAR, each element mapped |
 | CINV, CTRAN, CDET | LIB67 p.48, p.77, p.43 | A's reference word and ditto's on the B6-list, dropped → CSTAR (CDET: U, R and CMPLX); CINV of a singular matrix leaves CSTAR null |
 | CSOLN | LIB67 p.72 | A's and B's reference words and dittos on the B6-list, dropped → CSTAR |
+| FFT | LIB67 p.85; call 91 | A's two words, B, C on the B6-list, dropped; A transformed in place |
+| FFTC | LIB67 p.86-87; call 91 | A's word or two, B's word or two, C, D, E on the B6-list, dropped; B made; [`fftc-arguments`](reconstructions.md) |
+| RTRAN | LIB67 p.138; call 91 | A's two words, B, C on the B6-list, dropped; A in place ([`rtran-formula`](reconstructions.md)) |
+| FTRAN, ITRAN | LIB67 p.91, p.98; call 91 | A's word or two and five scalars on the B6-list, dropped → CSTAR (FTRAN) or U\* (ITRAN) ([`ftran-rules`](reconstructions.md)) |
+| CMTAK, CATAK | LIB67 p.58, p.34 | as MTAKE and ATAKE, A's reference word and ditto's first; both halves made |
+| CCONT | LIB67 p.39 | three scalars and CNAME's two addresses on the B6-list, dropped; CONTROL on each part |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
 
 ## Not here yet
 
-- 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
-  - complex ARRAYs, and CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC;
-  - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
-  - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
+- 1967 GENIE's ACCEPT and DISPLAY, which halt the run with `not implemented yet: ...`, deferred until the console typewriter and storage scope are modelled (planner's call 52).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

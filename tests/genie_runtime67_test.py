@@ -540,6 +540,9 @@ def test_stand_ins_are_listed() -> None:
         *("CCSH", "CTNH", "CASN", "CATN", "CASNH", "CACSH", "CATNH"),
         *("MRE", "MIM", "MCONJ", "MITIM", "MPOLA", "MCART"),
         *("CINV", "CTRAN", "CDET", "CSOLN"),
+        # milestone 3, Task 19 (planner's call 91)
+        *("FFT", "FFTC", "RTRAN", "FTRAN", "ITRAN"),
+        *("CMTAK", "CATAK", "CCONT"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

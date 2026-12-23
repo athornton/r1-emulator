@@ -575,7 +575,6 @@ def test_a_part_out_of_range_stops() -> None:
 # ------------------------------- Task 13: complex scalar code generation
 
 LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
-ARRAYS = "complex ARRAYs"
 
 
 def program_set(*lines: str, define: tuple[str, ...] = ()) -> str:
@@ -974,34 +973,37 @@ def test_declared_complex_externals_alone_compile() -> None:
         compile_source(wrap("X = 1.0", define=define), G67)
 
 
-@pytest.mark.parametrize(
-    ("lines", "define", "line", "construct"),
-    [
-        # Complex ARRAYs (1967 p.13) wait for later work.
-        (tp("V = A_(1)"), ("COMPLEX ARRAY A", "COMPLEX VECTOR V"), 5, ARRAYS),
-        (tp("A_(1) = V"), ("COMPLEX ARRAY A", "COMPLEX VECTOR V"), 5, ARRAYS),
-        (tp("ERASE A"), ("COMPLEX ARRAY A",), 4, ARRAYS),
-        (tp("EXECUTE VSPACE(A,2)"), ("COMPLEX ARRAY A",), 4, ARRAYS),
-        # Task 19: CMTAKE, CATAKE and CCONTROL.
-        (
-            tp("EXECUTE MTAKE(B,2,3,2)"),
-            ("COMPLEX MATRIX B",),
-            4,
-            "the complex routine CMTAK",
+def test_formerly_later_complex_forms_run() -> None:
+    # Task 19 generates what Tasks 13-18 refused: a complex ARRAY's
+    # VSPACE, element store and read, and ERASE, and CMTAKE through
+    # MTAKE (planner's calls 94 and 110).
+    _, result = run13(
+        *tp(
+            "EXECUTE VSPACE(A,2)",
+            "EXECUTE VSPACE(W,3)",
+            "W_2 = 5.0",
+            "V = (1.0 +/ 2.0)*W",
+            "A_(1) = V",
+            "U = A_(1)",
+            "G = U_2",
+            "ERASE A",
+            "EXECUTE MTAKE(B,2,3,2)",
+            "B_(2,3) = 3.0 -/ 4.0",
+            "H = B_(2,3)",
         ),
-    ],
-)
-def test_later_complex_forms_are_refused(
-    lines: tuple[str, ...], define: tuple[str, ...], line: int, construct: str
-) -> None:
-    # Global Constraints: what a later task generates keeps a clear
-    # refusal until then, never coded as something else.
-    with pytest.raises(GenieError) as err:
-        compile_source(program_set(*lines, define=define), G67)
-    assert (
-        err.value.message == f"not implemented yet: {construct} (milestone 3)"
+        define=(
+            "COMPLEX ARRAYS A",
+            "COMPLEX VECTORS U,V",
+            "VECTOR W",
+            "COMPLEX MATRIX B",
+            "COMPLEX G,H",
+        ),
     )
-    assert err.value.line == line
+    close(pair(result, "G"), 5 + 10j)
+    close(pair(result, "H"), 3 - 4j)
+    s = result.spirel
+    at = s.define_pair("A")
+    assert s.machine.mem[at] == s.machine.mem[at + 1] == 0
 
 
 def test_complex_externals_shared_by_programs() -> None:

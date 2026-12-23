@@ -54,10 +54,10 @@ loads U and R from CMPLX after the call.  Arguments are pushed by
 complex argument must meet a complex parameter (`complex_parameters`;
 our check).
 
-Complex vectors and matrices are `complexns67.ComplexNonScalar1967`'s,
-which extends this mixin.  What the later tasks of milestone 3 generate
-is refused with ``not implemented yet: ... (milestone 3)``: complex
-ARRAYs, and CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC (Task 19).
+Complex vectors, matrices and ARRAYs are
+`complexns67.ComplexNonScalar1967`'s, which extends this mixin.  A
+complex ARRAY's element's element, ``(A_J)_K``, is a complex scalar
+(`complex_array_element`).
 
 Input and output (planner's calls 99-101): a complex item of a list is
 two parameter words, the second named ditto (`io_words`); a complex
@@ -79,12 +79,13 @@ from .dialect import GenieError
 from .iolist import ParameterWord, parameter_word_text
 from .library import (
     COMPLEX_FORMS_1967,
+    COMPLEX_RESULT_1967,
     GENERIC_NONSCALAR,
-    LATER_COMPLEX_1967,
     Shape,
     Type,
 )
 from .nodes import (
+    ArrayRef,
     BinOp,
     Call,
     Complex,
@@ -107,7 +108,6 @@ DITTO_LABEL = "."
 label of G's ditto word is ``G.`` (no GENIE name has a ``.``, and only a
 register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
 
-LATER_ARRAYS = "complex ARRAYs"
 NOT_SCALAR = "a complex vector or matrix as a scalar operand"
 """What `Complex1967.scalar_operands` refuses; analysis leaves none."""
 
@@ -235,6 +235,8 @@ class Complex1967(NonScalarWalk, Text1967):
             case BinOp(left=lhs, right=rhs) | Power(base=lhs, exponent=rhs):
                 if Type.COMPLEX in (self.type_of(lhs), self.type_of(rhs)):
                     return Type.COMPLEX
+            case Call(name=n) if ap2_name(n) in COMPLEX_RESULT_1967:
+                return Type.COMPLEX  # FTRAN's spectrum (LIB67 p.91)
             case Call(name=n) if (key := ap2_name(n)) in _COMPLEX_ROUTINES:
                 lib = COMPLEX_FORMS_1967.get(key)
                 if lib is not None and isinstance(lib.result, Type):
@@ -325,6 +327,9 @@ class Complex1967(NonScalarWalk, Text1967):
                 return False
             case Sub():
                 self.emit("CLA,DBL", self.complex_element(e, store=False))
+                return False
+            case ArrayRef():
+                self.emit("CLA,DBL", self.complex_array_element(e))
                 return False
             case Call():
                 # A program's complex RESULT is left in CMPLX (1967 p.87;
@@ -491,18 +496,39 @@ class Complex1967(NonScalarWalk, Text1967):
         imaginary part a DBL order reaches through ditto's reference
         word (AL68 p.9; 1967 p.80).
         """
-        sym = self.symbol(sub.base)
-        if sym.shape is Shape.ARRAY:
-            self.not_yet(LATER_ARRAYS)
         return self.element(sub, store=store)
+
+    def complex_array_element(self, e: ArrayRef) -> str:
+        """``(A_J)_K`` of a complex ARRAY A: return the operand of element
+        K of A's element J, whose imaginary part a DBL order reaches (1967
+        p.26 rule 12; AL68 p.9).
+
+        As a real one's (`NonScalar1967.array_element`, planner's call
+        47), element J's codeword addresses, each with the ``*`` bit, are
+        kept, here in a fresh pair ←Qn, the real half's, then ditto's,
+        which A's and ditto's reference words reach with the same indices
+        (`complexns67`); then K's indices are loaded, and ``*←Qn`` reaches
+        the real part and, by DBL, ``*←Qn+1`` the imaginary part.
+        """
+        text = self.element(e.inner, store=False)
+        pair = self.new_pair()
+        star = self.star_word()
+        for at, word in (
+            (text, pair),
+            (self.imaginary(text), self.imaginary(pair)),
+        ):
+            self.emit("CLA", "@" + at)
+            self.emit("ORU", star)
+            self.emit("STO", word)
+        self.indices(e.indices, store=False)
+        return "*" + pair
 
     # -------------------------------------------------------- RE, IM, MOD
 
     @override
     def call(self, c: Call) -> None:
         """RE and IM inline, MOD by name (planner's call 110; LIB67 p.3,
-        p.117).  CMTAKE, CATAKE, CCONTROL and the transforms wait for a
-        later task.  The other complex functions are called as any
+        p.117).  The other complex functions are called as any
         library function is (`Generator.call`): each complex argument two
         words on the B6-list (LIB67 p.17; `push_complex`), a complex
         scalar result in CMPLX, a complex vector or matrix in CSTAR, and
@@ -521,8 +547,6 @@ class Complex1967(NonScalarWalk, Text1967):
             else:
                 self.emit("CLA", self.imaginary(at) if key == "IM" else at)
             return
-        if key in LATER_COMPLEX_1967:
-            self.not_yet(f"the complex routine {key}")
         if key not in self.library:
             self.complex_parameters(c)
         super().call(c)
@@ -577,15 +601,13 @@ class Complex1967(NonScalarWalk, Text1967):
 
     def complex_target(self, target: Name | Sub) -> bool:
         """Say whether TARGET is a complex scalar or element; a complex
-        vector or matrix is stored as a non-scalar (`store_nonscalar`),
-        and a complex ARRAY's element is refused.
+        vector or matrix, or a complex ARRAY's element, is stored as a
+        non-scalar (`store_nonscalar`).
         """
         name = target.base if isinstance(target, Sub) else target.name
         sym = self.symbol(name)
-        if not self.is_complex(sym):
+        if not self.is_complex(sym) or sym.shape is Shape.ARRAY:
             return False
-        if sym.shape is Shape.ARRAY:
-            self.not_yet(LATER_ARRAYS)
         return isinstance(target, Sub) or sym.shape is Shape.SCALAR
 
     def store_complex(self, target: Name | Sub) -> None:

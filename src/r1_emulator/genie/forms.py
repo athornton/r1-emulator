@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "atake",
+    "catake",
+    "cmtake",
     "index_field",
     "initial_index",
     "is_array",
@@ -697,9 +699,16 @@ def mpatch(s: GenieSpirel, m: Machine) -> None:
 
 
 def _take(
-    s: GenieSpirel, m: Machine, name: str, page: str, most: int
-) -> tuple[int, list[int]] | None:
-    """Read MTAKE's or ATAKE's N: return A's codeword address and the
+    s: GenieSpirel,
+    m: Machine,
+    name: str,
+    page: str,
+    most: int,
+    *,
+    width: int = 1,
+) -> tuple[list[int], list[int]] | None:
+    """Read MTAKE's or ATAKE's N: return A's codeword addresses, WIDTH of
+    them (two for CMTAKE's and CATAKE's complex A, LIB67 p.17), and the
     B6-list addresses of the D's (and ATAKE's Z), and drop them all;
     None after stopping the run.
 
@@ -713,20 +722,55 @@ def _take(
     if got is None:
         return None
     n = got[0]
-    if not 1 <= n <= most or not _matches(m, b6 - 1, n + 1):
+    if (
+        not 1 <= n <= most
+        or not _matches(m, b6 - 1, n + 1)
+        or not all(m.mem[b6 - 2 - n - k] & STAR for k in range(width))
+    ):
         error_line(m, name, "DIMENSIONS")
         fail(m, f"{name}: N is {n}, not the number of its dimensions ({page})")
         return None
-    m.b[6] = b6 - 2 - n
-    return _operand(s, m, b6 - 2 - n), list(range(b6 - 1 - n, b6 - 1))
+    first = b6 - 1 - n - width
+    m.b[6] = first
+    a = [_operand(s, m, first + k) for k in range(width)]
+    return a, list(range(b6 - 1 - n, b6 - 1))
 
 
-def _no_result(s: GenieSpirel, m: Machine, name: str, at: int) -> None:
-    """Print the DIMENSIONS line, and free A, so that there is "no
-    result" (LIB67 p.125).
+def _make_each(
+    s: GenieSpirel,
+    m: Machine,
+    name: str,
+    ats: Sequence[int],
+    top: Callable[[], _Block],
+) -> None:
+    """Make TOP's array at each codeword address of ATS in turn: one for
+    MTAKE and ATAKE, the real half's and ditto's for CMTAKE and CATAKE.
+    """
+    if not ats:
+        return
+    _make(
+        s,
+        m,
+        name,
+        ats[0],
+        top(),
+        then=lambda m: _make_each(s, m, name, ats[1:], top),
+    )
+
+
+def _no_result_each(
+    s: GenieSpirel, m: Machine, name: str, ats: Sequence[int]
+) -> None:
+    """Print the DIMENSIONS line, and free each of ATS, so that there is
+    "no result" (LIB67 p.125).
     """
     error_line(m, name, "DIMENSIONS")
-    _free(s, m, at, lambda m: None)
+
+    def free(m: Machine, k: int) -> None:
+        if k < len(ats):
+            _free(s, m, ats[k], lambda m: free(m, k + 1))
+
+    free(m, 0)
 
 
 def mtake(s: GenieSpirel, m: Machine) -> None:
@@ -747,22 +791,40 @@ def mtake(s: GenieSpirel, m: Machine) -> None:
     stops the run.  "SPIREL monitoring" and the "fast" space of SL14 are
     not modelled (`matrices`).
     """
-    page = "LIB67 p.125"
-    got = _take(s, m, "MTAKE", page, 5)
+    _mtake(s, m, "MTAKE", "LIB67 p.125", 1)
+
+
+def cmtake(s: GenieSpirel, m: Machine) -> None:
+    """CMTAKE(A,D1,...,DN,N): MTAKE on both halves of the complex A, its
+    real half, then ditto's (LIB67 p.58: "creates an n-dimensional
+    complex array of zeroes"; "Support: program MTAKE").  A is two words
+    on the B6-list (LIB67 p.17); a complex ARRAY's two codewords come
+    marked (`complexns67`).
+    """
+    _mtake(s, m, "CMTAK", "LIB67 p.58", 2)
+
+
+def _mtake(
+    s: GenieSpirel, m: Machine, name: str, page: str, width: int
+) -> None:
+    """MTAKE or CMTAKE, NAME, A being WIDTH words (`mtake`)."""
+    got = _take(s, m, name, page, 5, width=width)
     if got is None:
         return
     at, ats = got
-    dims = _integers(m, "MTAKE", page, ats)
+    dims = _integers(m, name, page, ats)
     if dims is None:
         return
-    array = is_array(s, at)
-    if m.mem[at] == ARRAY_MARK:
-        m.mem[at] = 0
+    array = is_array(s, at[0])
+    for a in at:
+        if m.mem[a] == ARRAY_MARK:
+            m.mem[a] = 0
     if min(dims) < 1:
-        _no_result(s, m, "MTAKE", at)
+        _no_result_each(s, m, name, at)
         return
-    top = _grid(dims, elements_are_codewords=array)
-    _make(s, m, "MTAKE", at, top, then=lambda m: None)
+    _make_each(
+        s, m, name, at, lambda: _grid(dims, elements_are_codewords=array)
+    )
 
 
 def atake(s: GenieSpirel, m: Machine) -> None:
@@ -780,24 +842,43 @@ def atake(s: GenieSpirel, m: Machine) -> None:
     of place, which only a computed N can give, stops the run after the
     line (`_take`).
     """
-    page = "LIB67 p.26"
-    got = _take(s, m, "ATAKE", page, 6)
+    _atake(s, m, "ATAKE", "LIB67 p.26", 1)
+
+
+def catake(s: GenieSpirel, m: Machine) -> None:
+    """CATAKE(A,D1,...,Dm,Z,D1,...,Dn,N): ATAKE on both halves of the
+    complex ARRAY A, its real half, then ditto's: "an m dimensional
+    complex array; the lowest level of which contains codewords
+    addressing n-dimensional arrays of zeroes" (LIB67 p.34; "Support:
+    ATAKE, MTAKE").  A is two words on the B6-list (LIB67 p.17).  "If n
+    > 6" is read as N > 6, ATAKE's limit.
+    """
+    _atake(s, m, "CATAK", "LIB67 p.34", 2)
+
+
+def _atake(
+    s: GenieSpirel, m: Machine, name: str, page: str, width: int
+) -> None:
+    """ATAKE or CATAKE, NAME, A being WIDTH words (`atake`)."""
+    got = _take(s, m, name, page, 6, width=width)
     if got is None:
         return
     at, ats = got
     zs = [k for k, a in enumerate(ats) if m.mem[a] & SHORT_MASK == 0]
     if len(zs) != 1 or zs[0] in (0, len(ats) - 1):
-        error_line(m, "ATAKE", "DIMENSIONS")
-        fail(m, f"ATAKE: Z is missing or out of place ({page})")
+        error_line(m, name, "DIMENSIONS")
+        fail(m, f"{name}: Z is missing or out of place ({page})")
         return
-    dims = _integers(m, "ATAKE", page, [a for a in ats if a != ats[zs[0]]])
+    dims = _integers(m, name, page, [a for a in ats if a != ats[zs[0]]])
     if dims is None:
         return
     outer, inner = dims[: zs[0]], dims[zs[0] :]
-    if m.mem[at] == ARRAY_MARK:
-        m.mem[at] = 0
+    for a in at:
+        if m.mem[a] == ARRAY_MARK:
+            m.mem[a] = 0
     if min(dims) < 1:
-        _no_result(s, m, "ATAKE", at)
+        _no_result_each(s, m, name, at)
         return
-    top = _grid(outer, element=lambda: _grid(inner))
-    _make(s, m, "ATAKE", at, top, then=lambda m: None)
+    _make_each(
+        s, m, name, at, lambda: _grid(outer, element=lambda: _grid(inner))
+    )

@@ -17,7 +17,6 @@ from .library import (
     FAST_PARAMETERS_1967,
     LIBRARY_1964,
     LIBRARY_1967,
-    RECOGNISED_1967,
     SPECIAL_1967,
     VOCABULARY_1964,
     VOCABULARY_1967,
@@ -48,10 +47,6 @@ class Rules:
         call 41).
     library
         The library functions implemented, keyed by AP1 spelling.
-    recognised
-        Library names known to the dialect but not implemented yet
-        (planner's call 59), each mapped to the milestone that
-        implements it.
     special
         Library names a program may not use: LIB67's routines for
         special execution, and CALL (planner's call 79).
@@ -87,7 +82,6 @@ class Rules:
     registers: frozenset[str]
     fast_parameters: frozenset[str]
     library: Mapping[str, LibraryFunction]
-    recognised: Mapping[str, int]
     special: frozenset[str]
     type_words: Mapping[str, Type]
     shape_words: Mapping[str, Shape]
@@ -122,7 +116,6 @@ RULES_1964 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1964,
     library=LIBRARY_1964,
-    recognised={},
     special=frozenset(),
     type_words=_TYPES_1964,
     shape_words=_SHAPES_1964,
@@ -145,7 +138,6 @@ RULES_1967 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1967,
     library=LIBRARY_1967,
-    recognised=RECOGNISED_1967,
     special=SPECIAL_1967 | {"CALL"},
     # "either singular or plural" (1967 p.13); p.13 prints COMPLEX alone.
     type_words={

@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING
 
 from ..cpu import Halt
 from ..word import SHORT_MASK, int_to_word, mant_to_int
-from .forms import standard
-from .library import Shape
+from .forms import is_array, standard
+from .library import ARRAY_MARK, Shape
 from .matrices import read_array
 from .reconstruction import used
 from .runtime import (
@@ -462,7 +462,9 @@ def cmcpy(s: Spirel1968, m: Machine) -> None:
 def _complex_space(name: str, count: int) -> _StandIn:
     """CVSPACE(A,B) and CMSPACE(A,B,C) (LIB67 p.78, p.56): the storage of
     both halves of A is freed; then, if every dimension is above 0, A is
-    made anew, two blocks of zeros with adjacent codewords.  A is two
+    made anew, two blocks of zeros with adjacent codewords: a complex
+    ARRAY's two blocks of null codewords, when the compiler has marked
+    its codewords (`complexns67`; reconstruction array-a-bit).  A is two
     words on the B6-list, the real part's codeword address, then the
     imaginary part's (LIB67 p.17: "Each complex argument is actually two
     arguments"); COUNT words in all are dropped.
@@ -482,6 +484,10 @@ def _complex_space(name: str, count: int) -> _StandIn:
                 return
             dims.append(mant_to_int(word))
         m.b[6] = b6 - count
+        array = is_array(s, at)
+        for half in (at, at + 1):
+            if m.mem[half] == ARRAY_MARK:
+                m.mem[half] = 0
         shape = (dims[0], dims[1] if count == 4 else None)
         if min(dims) <= 0:
             shape = (0, None)  # only freed ("if B > 0", p.78)
@@ -490,7 +496,8 @@ def _complex_space(name: str, count: int) -> _StandIn:
             m,
             at,
             shape,
-            lambda m: create(s, m, at + 1, shape, lambda m: None),
+            lambda m: create(s, m, at + 1, shape, lambda m: None, array=array),
+            array=array,
         )
 
     return routine

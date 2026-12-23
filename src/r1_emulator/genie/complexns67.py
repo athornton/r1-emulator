@@ -61,8 +61,18 @@ made):
   freed after the call by the template's two STEX calls (`push_complex`,
   `release`): 1967 p.91 names the pair and frees a non-scalar ←Pn, and
   shows no code.
-- A complex ARRAY (1967 p.13) is refused: its storage waits for later
-  work (``not implemented yet``).
+- A complex ARRAY (1967 p.13) is two ARRAYs, the real parts' and
+  ditto's, of one shape: its codeword and ditto's each label a block of
+  codewords (reconstruction complex-array).  Its element ``A_(J)`` is a
+  complex vector or matrix whose two codewords are at the same place in
+  the two blocks, which A's and ditto's reference words reach with the
+  same indices.  Read, the two codewords are copied by ``CLA,DBL`` to a
+  fresh pair ←Qn, from which CMCPY copies the element to CSTAR
+  (`complex_element_value`); stored, the two places are found and
+  freed, and CSTAR's codewords moved there one by one, each
+  back-reference updated (`store_complex_element`), as p.95's template
+  moves a pair.  VSPACE, MSPACE and MTAKE of a complex ARRAY mark both
+  codewords with the a-bit (`mark_complex_array`).
 """
 
 from __future__ import annotations
@@ -71,8 +81,8 @@ from typing import override
 
 from ..asm import ap2_name
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
-from .complex67 import DITTO_LABEL, LATER_ARRAYS, Complex1967
-from .library import Shape, Type
+from .complex67 import DITTO_LABEL, Complex1967
+from .library import ARRAY_MARK, Shape, Type
 from .nodes import BinOp, Call, Complex, Erase, Expr, Name, Sub
 from .nonscalar import minus
 
@@ -84,6 +94,9 @@ _ROUTINES = {"+": "CMADD", "-": "CMSUB", "*": "CMMPY"}
 _SPACES = frozenset({"CVSPA", "CMSPA", "CLENG", "CROW", "CCOL"})
 """The complex forms of VSPACE, MSPACE, LENGTH, ROW and COL (planner's
 call 110), whose arguments go on the B6-list."""
+_MARKED = frozenset({"CVSPA", "CMSPA", "CMTAK"})
+"""The complex forms of VSPACE, MSPACE and MTAKE, which mark a complex
+ARRAY's codewords first (reconstruction array-a-bit)."""
 
 
 class ComplexNonScalar1967(Complex1967):
@@ -101,19 +114,12 @@ class ComplexNonScalar1967(Complex1967):
 
     def complex_nonscalar(self, e: Expr) -> Symbol | None:
         """Return E's symbol if E names a complex vector or matrix that a
-        routine can take by its codeword address; refuse a complex ARRAY
-        or parameter.
+        routine can take by its codeword address.
         """
         sym = self.nonscalar(e)
         if sym is None or not self.is_complex(sym):
             return None
-        self.plain(sym)
         return sym
-
-    def plain(self, sym: Symbol) -> None:
-        """Refuse a complex ARRAY."""
-        if sym.shape is Shape.ARRAY:
-            self.not_yet(LATER_ARRAYS)
 
     def pair_word(self, sym: Symbol) -> str:
         """Return the first of the two words that hold the complex vector
@@ -122,7 +128,6 @@ class ComplexNonScalar1967(Complex1967):
         word, the imaginary part's after it (p.83, p.91).  ``CLA,DBL``
         of it loads both.
         """
-        self.plain(sym)
         if sym.storage is Storage.PARAMETER:
             return self.parameter_word(sym)
         return self.ref(sym)
@@ -164,9 +169,38 @@ class ComplexNonScalar1967(Complex1967):
             case Name(name=n):  # a complex function executed implicitly
                 self.call_into_accumulator(Call(n, ()))
             case Sub():
-                self.not_yet(LATER_ARRAYS)
+                self.complex_element_value(e)
             case _:  # pragma: no cover - analysis types no other
                 self.not_yet(f"the complex non-scalar {type(e).__name__}")
+
+    def complex_element_value(self, sub: Sub) -> None:
+        """Copy the complex ARRAY's element SUB to CSTAR: its two
+        codewords, the real half's and ditto's, to a fresh pair ←Qn by
+        ``CLA,DBL *A``, ``STO,DBL ←Qn`` (AL68 p.9), then CMCPY from ←Qn,
+        ``CLA @←Qn,U->B2``, ``Z TSR *CMCPY,U->B1`` (p.95).  The pair holds
+        copies, which only CMCPY reads.
+
+        RECONSTRUCTION complex-array: how a complex ARRAY is stored and
+        how GENIE code reaches its elements. Evidence: 1967 p.13 allows a
+        complex ARRAY and p.94 makes a complex vector or matrix a pair of
+        real ones, the imaginary part named ditto; LIB67 p.34 (CATAKE)
+        and p.58 (CMTAKE) make complex arrays with ATAKE and MTAKE as
+        support, and p.39 (CCONTROL) works on "the real then the
+        imaginary part"; AL68 p.9 has a DBL order repeat through the
+        next word; no page shows a complex ARRAY's storage or the code
+        for its elements. Ours: two ARRAYs of one shape, the real parts'
+        under the name and ditto's, made by the routines on each half in
+        turn; an element is the pair of codewords at one place in the
+        two, reached with the same indices through the two reference
+        words; GENIE code copies the pair to a ←Qn to read it, and moves
+        CSTAR's codewords to the two places one by one to store it.
+        """
+        text = self.element(sub, store=True)
+        pair = self.new_pair()
+        self.emit("CLA,DBL", text)
+        self.emit("STO,DBL", pair)
+        self.emit("CLA", "@" + pair, "U->B2")
+        self.tsr(self.routine("CMCPY"), "U->B1", setu="Z")
 
     def real_to_cstar(self, e: Expr) -> None:
         """Make the real vector or matrix E complex in CSTAR by MCMPL
@@ -263,10 +297,16 @@ class ComplexNonScalar1967(Complex1967):
         """Leave the value of a complex vector or matrix equation in
         CSTAR; the rest as `NonScalar1967.make_accumulator`.
         """
-        if isinstance(target, Symbol) and self.is_complex(target):
+        if self.is_complex(self.target_symbol(target)):
             self.complex_accumulate(rearrange_in(self.info, value))
             return
         super().make_accumulator(target, value)
+
+    def target_symbol(self, target: Symbol | Sub) -> Symbol:
+        """Return TARGET's symbol, an ARRAY's for its element."""
+        if isinstance(target, Symbol):
+            return target
+        return self.symbol(target.base)
 
     @override
     def store_nonscalar(self, target: Symbol | Sub) -> None:
@@ -277,7 +317,50 @@ class ComplexNonScalar1967(Complex1967):
         if isinstance(target, Symbol) and self.is_complex(target):
             self.store_complex_nonscalar(target)
             return
+        if isinstance(target, Sub) and self.is_complex(
+            self.target_symbol(target)
+        ):
+            self.store_complex_element(target)
+            return
         super().store_nonscalar(target)
+
+    def store_complex_element(self, target: Sub) -> None:
+        """Store CSTAR in the complex ARRAY's element TARGET, whose two
+        codewords are at the same place in the real parts' block and
+        ditto's (reconstruction complex-array).
+
+        The places' addresses, ``CLA @*A`` and ``CLA @*A.`` with the
+        indices loaded, are kept in a fresh pair ←Qn; each place's
+        storage is freed through STEX, ``CLA ←Qn,U->B1``, ``Z TSR
+        *+135,U->B2``; then each of CSTAR's codewords is moved to its
+        place and its block's back-reference updated, as p.95's template
+        moves a pair: ``CLA ←Qn,U->B1``, ``CLA CSTAR,U->B2``, ``CLA B2``,
+        ``STO @B1``, ``Z STO @B2`` (CSTAR's half cleared), ``CLA
+        B1,U->B2``, ``B1 RPA B2``.  PF is left alone, as ←Qn may be an
+        RSEQ's private pair.
+        """
+        text = self.element(target, store=True)
+        pair = self.new_pair()
+        places = (pair, self.imaginary(pair))
+        for at, place in zip(
+            (text, self.imaginary(text)), places, strict=True
+        ):
+            self.emit("CLA", "@" + at)
+            self.emit("STO", place)
+        for place in places:
+            self.emit("CLA", place, "U->B1")
+            self.tsr(self.routine("stex"), "U->B2", setu="Z")
+        cstar = self.cstar()
+        for place, ref in zip(
+            places, (cstar, cstar + DITTO_LABEL), strict=True
+        ):
+            self.emit("CLA", place, "U->B1")
+            self.emit("CLA", ref, "U->B2")
+            self.emit("CLA", "B2")
+            self.emit("STO", "@B1")
+            self.emit("STO", "@B2", setu="Z")
+            self.emit("CLA", "B1", "U->B2")
+            self.emit("RPA", "B2", setu="B1")
 
     def store_complex_nonscalar(self, target: Symbol) -> None:
         """Store CSTAR in TARGET by 1967 p.95's complex template.
@@ -373,7 +456,10 @@ class ComplexNonScalar1967(Complex1967):
         ditto's (LIB67 p.17); then ``TSR``.  The rest as
         `Complex1967.call`.
         """
-        if ap2_name(c.name) not in _SPACES:
+        key = ap2_name(c.name)
+        if key in _MARKED:
+            self.mark_complex_array(c)
+        if key not in _SPACES:
             super().call(c)
             return
         outer, self.held = self.held, []
@@ -385,6 +471,27 @@ class ComplexNonScalar1967(Complex1967):
         self.tsr(self.routine(ap2_name(c.name)))
         self.release()
         self.held = outer
+
+    def mark_complex_array(self, c: Call) -> None:
+        """Mark both codewords of a complex ARRAY, C's first argument,
+        with the a-bit before CVSPACE, CMSPACE or CMTAKE, as
+        `codegen67.Generator1967.call_in_order` marks a real one's
+        (reconstruction array-a-bit): ``CLA A,U->B1``, ``CLA B1``, ``ORU
+        a-bit``, ``STO @B1``, then the same through ditto's word.
+        """
+        first = c.args[0] if c.args else None
+        if not isinstance(first, Name):
+            return
+        sym = self.symbol(first.name)
+        if sym.shape is not Shape.ARRAY or not self.is_complex(sym):
+            return
+        word = self.pair_word(sym)
+        mark = self.constant(ARRAY_MARK, f"OCT {ARRAY_MARK:o}")
+        for at in (word, self.imaginary_word(word)):
+            self.emit("CLA", at, "U->B1")
+            self.emit("CLA", "B1")
+            self.emit("ORU", mark)
+            self.emit("STO", "@B1")
 
     # -------------------------------------------------------- arguments
 

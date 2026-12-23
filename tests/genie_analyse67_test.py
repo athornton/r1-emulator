@@ -286,9 +286,10 @@ def test_not_yet_library() -> None:
     # CSQR, named by the program, compiles from milestone 3's Task 18.
     p = info(wrap("H = CSQR(G)", define=("COMPLEX G,H",)))
     assert p.symbols["H"].type is Type.COMPLEX
-    with pytest.raises(GenieError) as err:
-        infos(wrap("EXECUTE FFT(V,1.0,T)", define=("VECTOR V",)))
-    assert err.value.message == "not implemented yet: FFT (milestone 3)"
+    # FFT compiles from milestone 3's Task 19 (planner's call 91).
+    infos(
+        wrap("EXECUTE FFT(G,1.0,T)", define=("COMPLEX VECTOR G", "BOOLEAN T"))
+    )
 
 
 def test_library_1967() -> None:

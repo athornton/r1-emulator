@@ -9,16 +9,25 @@ comments beside each.
 
 from __future__ import annotations
 
+import cmath
 import math
 import re
 
 import pytest
 
+from r1_emulator.asm import printer_char
 from r1_emulator.cpu import Halt
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.dialect import GenieError
 from r1_emulator.genie.forms import initial_index
-from r1_emulator.genie.library import _COMPLEX_1967, RECOGNISED_1967, Shape
+from r1_emulator.genie.library import (
+    _NOT_ROUTINES_1967,
+    ARRAY_MARK,
+    LIBRARY_1967,
+    SPECIAL_1967,
+    VOCABULARY_1967,
+    Shape,
+)
 from r1_emulator.genie.plot import PAGE_LINES, PAGE_WIDTH, plot_lines
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.genie.runtime import cells, number, rows
@@ -1768,11 +1777,13 @@ def test_variable_args_errors(line: str, message: str) -> None:
     assert got == message
 
 
-def test_only_complex_names_are_left_unimplemented() -> None:
-    # After Task 10 the routines of p.8 refused as not implemented yet
-    # are the complex ones and the transforms of Task 19.
-    left = set(RECOGNISED_1967) - set(_COMPLEX_1967)
-    assert left == {"FFT", "FTRAN", "RTRAN"}
+def test_every_routine_of_page_8_is_implemented() -> None:
+    # After Task 19 no routine of 1967 p.8 is refused as not implemented
+    # yet: each is a library function, a routine for special execution
+    # (call 79), or CALL, the Magnetic Tape System's.
+    routines = VOCABULARY_1967 - _NOT_ROUTINES_1967
+    left = routines - set(LIBRARY_1967) - SPECIAL_1967 - {"CALL"}
+    assert left == set()
 
 
 def test_task10_routines_in_a_loop_do_not_leak() -> None:
@@ -1844,3 +1855,708 @@ def test_task10_routines_of_parameters_in_an_rseq() -> None:
     assert values_of(result, "W") == [[3.0, 4.0, 0]]
     assert values_of(result, "P") == [[0, 0, 0], [0, 0, 0]]
     assert_printout(result.printer[2:3], scalars(("Y", 0)))
+
+
+# ------------------------------------------- Task 19: the transforms
+
+
+def fdata(values: list[float]) -> str:
+    """Return a vector's DATA text, each element in fixed point (1967
+    p.38 writes an exponent ``*``, which ``repr`` would not).
+    """
+    return f"{len(values)}\n" + "".join(f"{x:.15f}\n" for x in values)
+
+
+def cdata(values: list[complex]) -> str:
+    """Return two vectors' DATA text, the real parts, then the imaginary."""
+    return fdata([z.real for z in values]) + fdata([z.imag for z in values])
+
+
+def complex_values(result: RunResult[Spirel1968], name: str) -> list[complex]:
+    """Return the complex external vector NAME after a run: its entry's
+    and ditto's elements (planner's call 95).
+    """
+    s = result.spirel
+    at = s.define_pair(name)
+    re_rows, im_rows = rows(s, at), rows(s, at + 1)
+    assert re_rows is not None, name
+    assert im_rows is not None, name
+    return [
+        complex(number(a), number(b))
+        for a, b in zip(re_rows[0], im_rows[0], strict=True)
+    ]
+
+
+def dft(values: list[complex], sign: int, scale: float = 1.0) -> list[complex]:
+    """Return the definition, directly: scale x sum v_k e^(sign i2pi jk/N)."""
+    n = len(values)
+    return [
+        scale
+        * sum(
+            v * cmath.exp(sign * 2j * math.pi * j * k / n)
+            for k, v in enumerate(values)
+        )
+        for j in range(n)
+    ]
+
+
+def near(got: list[complex], want: list[complex], tol: float = 1e-9) -> None:
+    assert len(got) == len(want)
+    for g, w in zip(got, want, strict=True):
+        assert g.real == pytest.approx(w.real, abs=tol)
+        assert g.imag == pytest.approx(w.imag, abs=tol)
+
+
+_G = ("VECTORS X,Y", "COMPLEX VECTORS G,H,W")
+_X = [1.0, 2.0, 0.0, -1.0, 3.0, 0.5, 0.0, 2.0]
+"""The real series of the plan's RTRAN and FFTC tests."""
+
+
+def test_fft() -> None:
+    # LIB67 p.85: A'_j = (1/B) sum A_k e^(-+i2pi jk/N), the minus sign
+    # when C is TRUE (call 91).  A delta at k = 0 gives all ones; at k =
+    # 1, e^(+i2pi j/4) = 1, i, -1, -i for C FALSE and its conjugate for
+    # C TRUE.
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    EXECUTE FFT(G,1.0,FALSE)",
+        "    EXECUTE VSPACE(Y,4)",
+        "    Y_2 = 1.0",
+        "    H = Y +/ (0.0*Y)",
+        "    W = H",
+        "    EXECUTE FFT(H,1,FALSE)",
+        "    EXECUTE FFT(W,1.0,TRUE)",
+        define=_G,
+        data=cdata([1, 0, 0, 0]),
+    )
+    ok(result)
+    assert complex_values(result, "G") == [1, 1, 1, 1]
+    assert complex_values(result, "H") == [1, 1j, -1, -1j]
+    assert complex_values(result, "W") == [1, -1j, -1, 1j]
+
+
+@pytest.mark.parametrize("n", [5, 6, 12])
+def test_fft_matches_the_definition(n: int) -> None:
+    # A prime length and two composite ones (the mixed-radix steps), both
+    # signs, against the definition summed directly; B scales by 1/B.
+    a = [complex(k * k - 3, 2 * k - 1.5) / 4 for k in range(n)]
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    H = G",
+        "    EXECUTE FFT(G,2.0,TRUE)",
+        "    EXECUTE FFT(H,0.5,FALSE)",
+        define=_G,
+        data=cdata(a),
+    )
+    ok(result)
+    near(complex_values(result, "G"), dft(a, -1, 0.5))
+    near(complex_values(result, "H"), dft(a, +1, 2.0))
+
+
+def test_fft_inverse_round_trip() -> None:
+    # FFT then FFT with the other sign and B = N gives A back.
+    a = [1 + 2j, -0.5, 3 - 1j, 0.25j]
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    EXECUTE FFT(G,1.0,TRUE)",
+        "    EXECUTE FFT(G,4.0,FALSE)",
+        define=_G,
+        data=cdata(a),
+    )
+    ok(result)
+    near(complex_values(result, "G"), a)
+
+
+def test_fft_errors() -> None:
+    # A null A is the error line and no operation (LIB67 p.85: "if A is
+    # non-existent ... an error message is printed"); a zero scale stops
+    # the run (planner's call 13).
+    _, result = run("    EXECUTE FFT(G,1.0,TRUE)", define=_G)
+    ok(result)
+    assert result.printer == ["ERROR IN FFT OPERAND"]
+    _, result = run(
+        "    EXECUTE CVSPACE(G,2)", "    EXECUTE FFT(G,0.0,TRUE)", define=_G
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: FFT: the scale B is 0"
+
+
+@pytest.mark.parametrize(("sign", "negative"), [(-1, "TRUE"), (1, "FALSE")])
+def test_rtran_completes_a_real_fft(sign: int, negative: str) -> None:
+    # The plan's real x, packed as four complex values (x_2k real, x_2k+1
+    # imaginary), FFT on four, then a zero appended: RTRAN gives the first
+    # five values of x's eight-point transform from the definition, for
+    # either sign (reconstruction rtran-formula).  RTRAN's inverse with
+    # the other sign gives the packed transform back, times 2.
+    packed = [complex(_X[2 * k], _X[2 * k + 1]) for k in range(4)]
+    _, result = run(
+        "    INTEGER K",
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        f"    EXECUTE FFT(G,1.0,{negative})",
+        "    EXECUTE CVSPACE(W,5)",
+        "    FOR K = 1,1,4",
+        "    W_K = G_K",
+        "    REPEAT",
+        f"    EXECUTE RTRAN(W,{negative},TRUE)",
+        "    H = W",
+        f"    EXECUTE RTRAN(H,{'FALSE' if sign < 0 else 'TRUE'},FALSE)",
+        define=_G,
+        data=cdata(packed),
+    )
+    ok(result)
+    full = dft([complex(x) for x in _X], sign)
+    near(complex_values(result, "W"), full[:5])
+    z = dft(packed, sign)
+    near(complex_values(result, "H"), [2 * v for v in z] + [0])
+    assert "rtran-formula" in result.reconstructions
+
+
+def test_rtran_errors() -> None:
+    _, result = run("    EXECUTE RTRAN(G,TRUE,TRUE)", define=_G)
+    ok(result)
+    assert result.printer == ["ERROR IN RTRAN OPERAND"]
+    _, result = run(
+        "    EXECUTE CVSPACE(G,1)", "    EXECUTE RTRAN(G,TRUE,TRUE)", define=_G
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == (
+        "GENIE: RTRAN: A has one element; RTRAN takes N/2+1 >= 2 (LIB67 p.138)"
+    )
+
+
+def test_fftc_real_input() -> None:
+    # FFTC of the real x with E TRUE (LIB67 p.86-87): the five values of
+    # the half spectrum; the inverse of that, symmetric, D FALSE, scale
+    # 1/8 ("1.0/length N", the real one's), gives x back.  With E FALSE,
+    # or an odd length, the whole transform.
+    odd = _X[:7]
+    _, result = run(
+        "    DATA X,Y",
+        "    EXECUTE FFTC(X,G,1.0,TRUE,TRUE)",
+        "    EXECUTE FFTC(G,Y,0.125,FALSE,TRUE)",
+        "    EXECUTE FFTC(X,H,1.0,TRUE,FALSE)",
+        "    DATA X",
+        "    EXECUTE FFTC(X,W,2.0,FALSE,TRUE)",
+        define=_G,
+        data=fdata(_X) + fdata([0.0]) + fdata(odd),
+    )
+    ok(result)
+    full = dft([complex(x) for x in _X], -1)
+    near(complex_values(result, "G"), full[:5])
+    assert values_of(result, "Y")[0] == pytest.approx(_X, abs=1e-9)
+    near(complex_values(result, "H"), full)
+    near(complex_values(result, "W"), dft([complex(x) for x in odd], 1, 2.0))
+    assert {"rtran-formula", "fftc-arguments"} <= result.reconstructions
+
+
+def test_fftc() -> None:
+    # A = (0, 1, 0, 0), complex, not symmetric.  By hand from p.85-86's
+    # definition, D TRUE (a transform, the minus sign), scale 1:
+    # B_j = e^(-i2pi j/4), so B = (1, -i, -1, i); the second element is
+    # -i.  The inverse, D FALSE with scale 1/4, gives A again, into A
+    # itself ("the input and output vectors may both be A").
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    EXECUTE FFTC(G,H,1.0,TRUE,FALSE)",
+        "    W = H",
+        "    EXECUTE FFTC(W,W,0.25,FALSE,FALSE)",
+        define=_G,
+        data=cdata([0, 1, 0, 0]),
+    )
+    ok(result)
+    h = complex_values(result, "H")
+    assert h[1] == -1j
+    assert h == [1, -1j, -1, 1j]
+    near(complex_values(result, "W"), [0, 1, 0, 0])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # p.87's forbidden combinations: A real and B real; A and B
+        # complex, E TRUE; A complex, B real, E FALSE; and a symmetric
+        # complex A with D TRUE ("D must be false").
+        "    EXECUTE FFTC(X,Y,1.0,TRUE,TRUE)",
+        "    EXECUTE FFTC(G,H,1.0,FALSE,TRUE)",
+        "    EXECUTE FFTC(G,Y,1.0,FALSE,FALSE)",
+        "    EXECUTE FFTC(G,Y,1.0,TRUE,TRUE)",
+    ],
+)
+def test_fftc_forbidden_combinations(line: str) -> None:
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    H = G",
+        line,
+        define=_G,
+        data=cdata([1, 2, 3]),
+    )
+    ok(result)
+    assert result.printer[2:] == ["ERROR IN FFTC PARAMETERS"]
+    assert values_of(result, "Y") == [[0, 0, 0]]
+    assert complex_values(result, "H") == [1, 2, 3]
+
+
+def test_fftc_null_input() -> None:
+    _, result = run("    EXECUTE FFTC(X,G,1.0,TRUE,FALSE)", define=_G)
+    ok(result)
+    assert result.printer == ["ERROR IN FFTC OPERAND"]
+
+
+def test_fftc_computed_and_parameter_arguments() -> None:
+    # Computed vectors are pushed as unnamed words (``*←Pn``, ``*←Qn``),
+    # parameters as the words their caller pushed: FFTC tells a real A or
+    # B from a complex one either way (reconstruction fftc-arguments).
+    cs = compile67(
+        wrap(
+            "S(A,B,C).=RSEQ",
+            "    EXECUTE FFTC(A,C,0.125,FALSE,TRUE)",
+            "    EXECUTE FFTC(A+A,B,0.5,TRUE,FALSE)",
+            "END",
+            "TP(Z).=SEQ",
+            "    DATA X",
+            "    EXECUTE FFTC(X+X,G,0.5,TRUE,TRUE)",
+            "    EXECUTE FFTC(G+G,H,0.5,FALSE,FALSE)",
+            "    EXECUTE FFTC(X,W,1.0,TRUE,TRUE)",
+            "    EXECUTE S(W,U,Y)",
+            "END",
+            define=(
+                *_G,
+                "COMPLEX VECTORS U,A,B",
+                "VECTOR C",
+                "FUNCTION S",
+            ),
+        )
+    )
+    result = run_1967(cs.programs, entry="TP", data=fdata(_X))
+    ok(result)
+    x = [complex(v) for v in _X]
+    half = dft(x, -1)[:5]
+    near(complex_values(result, "G"), half)
+    near(complex_values(result, "H"), dft(half, 1))
+    assert values_of(result, "Y")[0] == pytest.approx(_X, abs=1e-9)
+    near(complex_values(result, "U"), dft(half, -1))
+
+
+def test_transform_arguments_are_checked() -> None:
+    define = ("VECTOR V", "COMPLEX VECTOR G", "INTEGER VECTOR K")
+    cases = [
+        (
+            "    EXECUTE FFT(V,1.0,TRUE)",
+            "argument 1 of FFT must be complex (LIB67)",
+        ),
+        (
+            "    EXECUTE FFT(G,1.0,2)",
+            "argument 3 of FFT must be Boolean (LIB67)",
+        ),
+        (
+            "    EXECUTE FFT(G+G,1.0,TRUE)",
+            (
+                "argument 1 of FFT is output, and must be given as a simple "
+                "name (LIB67 p.18)"
+            ),
+        ),
+        (
+            "    EXECUTE FFTC(V,K,1.0,TRUE,TRUE)",
+            "argument 2 of FFTC must be complex or floating point (LIB67)",
+        ),
+        (
+            "    G = FTRAN(G,1.0,0.0,1.0,0.0,0.1)",
+            "argument 1 of FTRAN must be floating point or integer (LIB67)",
+        ),
+        (
+            "    V = FTRAN(V,1.0,0.0,1.0,0.0,0.1)",
+            "complex value",
+        ),
+        (
+            "    X = FFT(G,1.0,TRUE)",
+            "FFT may be used only with EXECUTE (1967 p.37)",
+        ),
+    ]
+    for line, message in cases:
+        got = error(wrap("TP(Z).=SEQ", line, "END", define=define))
+        assert message in got, (line, got)
+
+
+def test_ftran_of_constant() -> None:
+    # A constant series 1.0 on [0, 1], 11 samples, at frequency 0: the
+    # trapezoidal rule gives 0.1 x (0.5 + 9 + 0.5) = 1.0 (call 91).
+    _, result = run(
+        "    DATA X",
+        "    G = FTRAN(X,1.0,0.0,0.0,0.0,1.0)",
+        define=_G,
+        data=fdata([1.0] * 11),
+    )
+    ok(result)
+    near(complex_values(result, "G"), [1.0])
+    assert "ftran-rules" in result.reconstructions
+
+
+def trapezoid(
+    values: list[complex], low: float, high: float, freq: float, sign: int
+) -> complex:
+    """Return the trapezoidal rule for v(t) e^(sign i2pi f t), integrated."""
+    n = len(values)
+    h = (high - low) / (n - 1)
+    return h * sum(
+        (0.5 if k in (0, n - 1) else 1.0)
+        * v
+        * cmath.exp(sign * 2j * math.pi * freq * (low + k * h))
+        for k, v in enumerate(values)
+    )
+
+
+def test_ftran_matches_the_rule() -> None:
+    # FTRAN of x on [-1, 2] at 0, 0.25, ... up to and including 1.5,
+    # e^(-i2pi f t), against the rule summed directly; in formulas too.
+    _, result = run(
+        "    DATA X",
+        "    G = FTRAN(X,2.0,-1.0,1.5,0.0,0.25)",
+        "    H = 2.0*FTRAN(X,2.0,-1.0,1.5,0.0,0.25) - G",
+        "    W = FTRAN(X+X,1+1,-1.0,2.0-0.5,0.0,0.25)",
+        define=_G,
+        data=fdata(_X),
+    )
+    ok(result)
+    x = [complex(v) for v in _X]
+    want = [trapezoid(x, -1.0, 2.0, 0.25 * j, -1) for j in range(7)]
+    near(complex_values(result, "G"), want)
+    near(complex_values(result, "H"), want)
+    near(complex_values(result, "W"), [2 * v for v in want])
+
+
+def test_itran_inverts_ftran() -> None:
+    # x(t) = e^(-pi t^2) on [-4, 4], 81 samples, has the transform
+    # e^(-pi f^2).  FTRAN at f = 0, 0.1, ..., 3 and ITRAN back at the 81
+    # times give x within 1e-9: the rule is that exact for so smooth a
+    # function, and the spectrum beyond 3 is below e^(-9pi), 5e-13.  ITRAN
+    # integrates over the negative frequencies too, as the conjugates of
+    # the positive ones (p.98; reconstruction ftran-rules).
+    ts = [-4 + 0.1 * k for k in range(81)]
+    xs = [math.exp(-math.pi * t * t) for t in ts]
+    _, result = run(
+        "    DATA X",
+        "    G = FTRAN(X,4.0,-4.0,3.0,0.0,0.1)",
+        "    Y = ITRAN(G,3.0,0.0,4.0,-4.0,0.1)",
+        "    X = ITRAN(G,3.0,0.0,1.0,0.0,0.5) - Y",
+        define=_G,
+        data=fdata(xs),
+    )
+    ok(result)
+    g = complex_values(result, "G")
+    near(g, [math.exp(-math.pi * (0.1 * j) ** 2) for j in range(31)])
+    assert values_of(result, "Y")[0] == pytest.approx(xs, abs=1e-9)
+    assert result.printer[1:] == ["ERROR IN MSUB DIMENSIONS"]
+
+
+def test_itran_matches_the_rule() -> None:
+    # ITRAN at t = 0, 0.5, 1 of a spectrum on [0.5, 2], against
+    # 2 Re(rule of X(f) e^(+i2pi f t)) summed directly.
+    spectrum = [1 + 1j, 0.5 - 2j, -1 + 0.25j, 2j]
+    _, result = run(
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    X = ITRAN(G,2.0,0.5,1.0,0.0,0.5)",
+        define=_G,
+        data=cdata(spectrum),
+    )
+    ok(result)
+    want = [2 * trapezoid(spectrum, 0.5, 2.0, t, 1).real for t in (0, 0.5, 1)]
+    assert values_of(result, "X")[0] == pytest.approx(want, abs=1e-9)
+
+
+def test_ftran_and_itran_errors() -> None:
+    # "If A does not exist or B-C <= 0 or D-E < 0, FTRAN prints an error
+    # message and performs no operation" (p.91; p.98 for ITRAN): CSTAR
+    # or U* is left null, so G and X are freed by the store.
+    _, result = run(
+        "    DATA X",
+        "    G = FTRAN(X,0.0,0.0,1.0,0.0,0.5)",
+        "    G = FTRAN(X,1.0,0.0,0.0,1.0,0.5)",
+        "    G = FTRAN(Y,1.0,0.0,1.0,0.0,0.5)",
+        "    W = X +/ X",
+        "    X = ITRAN(W,1.0,2.0,1.0,0.0,0.5)",
+        "    X = ITRAN(H,1.0,0.0,1.0,0.0,0.5)",
+        define=_G,
+        data=fdata([1.0, 2.0]),
+    )
+    ok(result)
+    assert result.printer[1:] == [
+        "ERROR IN FTRAN LIMITS",
+        "ERROR IN FTRAN LIMITS",
+        "ERROR IN FTRAN OPERAND",
+        "ERROR IN ITRAN LIMITS",
+        "ERROR IN ITRAN OPERAND",
+    ]
+    _, result = run(
+        "    DATA X",
+        "    G = FTRAN(X,1.0,0.0,1.0,0.0,0.0)",
+        define=_G,
+        data=fdata([1.0, 2.0]),
+    )
+    assert result.halt is Halt.HANG
+    assert (
+        result.detail == "GENIE: FTRAN: the increment F is 0.0, not positive"
+    )
+
+
+# ------------------------------- Task 19: the complex storage routines
+
+
+def halves(
+    result: RunResult[Spirel1968], name: str
+) -> tuple[list[list[float]], list[list[float]]]:
+    """Return both halves of the complex external NAME, by row."""
+    s = result.spirel
+    at = s.define_pair(name)
+    out = []
+    for half in (at, at + 1):
+        words = rows(s, half)
+        assert words is not None, name
+        out.append([[number(w) for w in row] for row in words])
+    return out[0], out[1]
+
+
+def test_cmtake_and_catake() -> None:
+    # As MTAKE and ATAKE (Task 10), on both halves (LIB67 p.58, p.34):
+    # every element of both halves is zero, and is set and read as a
+    # complex element.
+    _, result = run(
+        "    INTEGERS K,L",
+        "    EXECUTE MTAKE(B,2,3,2)",
+        "    EXECUTE CMTAKE(V,3,1)",
+        "    B_(2,3) = 1.0 +/ 2.0",
+        "    V_1 = B_(2,3) * (0.0 +/ 1.0)",
+        "    K = ROW(B)",
+        "    L = COL(B)",
+        "    EXECUTE ATAKE(Q,2,Z,3,3)",
+        "    EXECUTE CATAKE(R,2,2,Z,2,3,5)",
+        "    G = (Q_2)_3",
+        "    H = (R_(2,1))_(2,3)",
+        "    PRINT K,L",
+        define=(
+            "COMPLEX MATRIX B",
+            "COMPLEX VECTOR V",
+            "COMPLEX ARRAYS Q,R",
+            "COMPLEX G,H",
+        ),
+    )
+    ok(result)
+    assert_printout(result.printer, scalars(("K", 2), ("L", 3)))
+    re, im = halves(result, "B")
+    assert re == [[0, 0, 0], [0, 0, 1.0]]
+    assert im == [[0, 0, 0], [0, 0, 2.0]]
+    assert halves(result, "V") == ([[-2.0, 0, 0]], [[1.0, 0, 0]])
+    s = result.spirel
+    mem = s.machine.mem
+    # CATAKE: each half an ARRAY (2 elements; 2 x 2) of zero arrays (3;
+    # 2 x 3), the lowest level's codewords with the a-bit.
+    for name, outer, inner in (("Q", [2], [3]), ("R", [2, 2], [2, 3])):
+        at = s.define_pair(name)
+        for half in (at, at + 1):
+            first, n = s.block(half)
+            assert n == outer[0]
+            slots = [first + k for k in range(n)]
+            if len(outer) == 2:
+                slots = [s.block(x)[0] + k for x in slots for k in range(2)]
+            for slot in slots:
+                assert mem[slot] != 0
+                assert all(
+                    number(w) == 0 for row in rows(s, slot) or [] for w in row
+                )
+                assert len(cells(s, slot)) == (
+                    inner[0] if len(inner) == 2 else 1
+                )
+    for name in ("G", "H"):
+        at = s.define_pair(name)
+        assert number(mem[at]) == number(mem[at + 1]) == 0
+
+
+def test_cmtake_and_catake_errors() -> None:
+    # "If any Di < 1 ... CMTAKE gives no result and prints an error
+    # message": the line once, both halves freed (LIB67 p.58, p.34).
+    _, result = run(
+        "    INTEGER K",
+        "    EXECUTE MTAKE(B,2,2,2)",
+        "    K = 0",
+        "    EXECUTE MTAKE(B,2,K,2)",
+        "    EXECUTE CATAKE(Q,2,Z,K,3)",
+        define=("COMPLEX MATRIX B", "COMPLEX ARRAY Q"),
+    )
+    ok(result)
+    assert result.printer == [
+        "ERROR IN CMTAK DIMENSIONS",
+        "ERROR IN CATAK DIMENSIONS",
+    ]
+    s = result.spirel
+    for name in ("B", "Q"):
+        at = s.define_pair(name)
+        assert s.machine.mem[at] == s.machine.mem[at + 1] == 0
+    error_text = error(
+        wrap(
+            "TP(Z).=SEQ",
+            "    EXECUTE CMTAKE(M,2,3,2)",
+            "END",
+            define=("MATRIX M",),
+        )
+    )
+    assert (
+        error_text
+        == "argument 1 of CMTAKE must be complex, as CMTAK's is (LIB67 p.58)"
+    )
+
+
+def test_ccontrol() -> None:
+    # Milestone 2's CONTROL test, doubled: CONTROL of a complex scalar is
+    # CCONTROL, the hexad print of the real part, then the imaginary
+    # part (LIB67 p.39).
+    _, result = run(
+        "    G = 1.0 +/ 2.0",
+        "    EXECUTE CONTROL(1,+4010,0,G)",
+        "    EXECUTE CCONTROL(1,+4010,0,G)",
+        define=("COMPLEX G",),
+    )
+    ok(result)
+
+    def hexads(word: int) -> str:
+        return "".join(
+            printer_char(word >> shift & 0o77) for shift in range(48, -1, -6)
+        ).rstrip()
+
+    lines = [hexads(float_word(1.0)), hexads(float_word(2.0))]
+    assert result.printer == lines + lines
+
+
+# ------------------------------------------------- complex ARRAYs
+
+
+def test_complex_array_elements() -> None:
+    # A complex ARRAY's element is a complex vector or matrix
+    # (reconstruction complex-array): stored, read, operated on, passed
+    # to a routine, and its own elements read.
+    _, result = run(
+        "    INTEGER K",
+        "    DATA X,Y",
+        "    G = X +/ Y",
+        "    EXECUTE VSPACE(A,2)",
+        "    A_1 = G",
+        "    A_2 = A_1 * (0.0 +/ 1.0)",
+        "    H = A_2 - A_1",
+        "    K = LENGTH(A_2)",
+        "    E = (A_2)_3",
+        "    W = A_1",
+        "    A_1 = A_2",
+        "    ERASE A",
+        "    EXECUTE MSPACE(B,1,2)",
+        "    B_(1,2) = H",
+        "    U = B_(1,2)",
+        "    PRINT K",
+        define=(*_G, "COMPLEX ARRAYS A,B", "COMPLEX VECTOR U", "COMPLEX E"),
+        data=cdata([1 + 1j, 2, 3 - 1j]),
+    )
+    ok(result)
+    g = [1 + 1j, 2, 3 - 1j]
+    assert_printout(result.printer[2:], scalars(("K", 3)))
+    near(complex_values(result, "H"), [1j * z - z for z in g])
+    near(complex_values(result, "W"), g)
+    near(complex_values(result, "U"), [1j * z - z for z in g])
+    s = result.spirel
+    e = s.define_pair("E")
+    assert (
+        complex(number(s.machine.mem[e]), number(s.machine.mem[e + 1]))
+        == 1j * g[2]
+    )
+    a = s.define_pair("A")
+    assert s.machine.mem[a] == s.machine.mem[a + 1] == 0
+
+
+def test_complex_array_of_a_parameter_and_mtake() -> None:
+    # A complex ARRAY passed to an RSEQ, whose elements are reached
+    # through its two parameter words (1967 p.83, p.91), and MTAKE of a
+    # complex ARRAY, whose codewords are both marked (reconstruction
+    # array-a-bit).
+    cs = compile67(
+        wrap(
+            "S(A,V).=RSEQ",
+            "    EXECUTE MTAKE(A,2,2,2)",
+            "    A_(2,1) = V + V",
+            "    RESULT = (A_(2,1))_2",
+            "END",
+            "TP(Z).=SEQ",
+            "    DATA X,Y",
+            "    G = X +/ Y",
+            "    E = S(Q,G)",
+            "    H = Q_(2,1)",
+            "END",
+            define=(
+                *_G,
+                "COMPLEX ARRAYS A,Q",
+                "COMPLEX VECTOR V",
+                "COMPLEX E",
+                "COMPLEX FUNCTION S",
+            ),
+        )
+    )
+    result = run_1967(cs.programs, entry="TP", data=cdata([1j, 2 - 1j]))
+    ok(result)
+    near(complex_values(result, "H"), [2j, 4 - 2j])
+    s = result.spirel
+    q = s.define_pair("Q")
+    for half in (q, q + 1):
+        first, n = s.block(half)
+        assert n == 2
+        assert s.machine.mem[first] & ARRAY_MARK
+
+
+def test_task19_routines_in_a_loop_do_not_leak() -> None:
+    # Review Focus 3: 300 passes of each, with computed arguments.
+    results = []
+    for passes in (1, 300):
+        _, result = run(
+            "    INTEGER N",
+            "    DATA X,Y",
+            f"    FOR N = 1,1,{passes}",
+            "    G = X +/ Y",
+            "    EXECUTE FFT(G,N-N+1,not FALSE)",
+            "    EXECUTE FFTC(X+X,H,0.5,TRUE,TRUE)",
+            "    EXECUTE FFTC(G+G,W,0.5,FALSE,FALSE)",
+            "    EXECUTE RTRAN(H,TRUE,TRUE)",
+            "    U = 2.0*FTRAN(X,1.0,0.0,2.0,0.0,0.5) - FTRAN(X,1,0,2,0,0.5)",
+            "    T = ITRAN(U,2.0,0.0,1.0,0.0,0.25) - ITRAN(U,2,0,1,0,0.25)",
+            "    EXECUTE CMTAKE(B,N-N+2,2,2)",
+            "    EXECUTE CATAKE(Q,2,Z,N-N+4,3)",
+            "    Q_2 = G",
+            "    Q_1 = Q_2 + Q_2",
+            "    E = (Q_1)_3",
+            "    B_(1,2) = E",
+            "    EXECUTE CONTROL(0,+4010,0,E)",
+            "    REPEAT",
+            define=(
+                *_G,
+                "COMPLEX VECTOR U",
+                "VECTOR T",
+                "COMPLEX MATRIX B",
+                "COMPLEX ARRAY Q",
+                "COMPLEX E",
+            ),
+            data=fdata([1.0, 2.0, 0.0, -1.0]) + fdata([0.0] * 4),
+        )
+        ok(result)
+        results.append(result)
+    once, many = results
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+        # STEX's REORGANIZATION lines (call 21) aside; X is spelt X.
+        lines = [x for x in result.printer if x != "REORGANIZATION"]
+        assert lines == ["DATA X.", "DATA Y"]
+        assert values_of(result, "T")[0] == pytest.approx([0.0] * 5, abs=1e-9)
+        e = result.spirel.define_pair("E")
+        g = dft([1, 2, 0, -1], -1)
+        mem = result.spirel.machine.mem
+        assert number(mem[e]) == pytest.approx(2 * g[2].real, abs=1e-9)
+    assert active_words(many.spirel) == active_words(once.spirel)

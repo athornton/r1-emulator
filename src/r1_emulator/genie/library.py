@@ -21,17 +21,18 @@ __all__ = [
     "ARRAY_MARK",
     "COMPLEX_FORMS_1967",
     "COMPLEX_PARTS_1967",
+    "COMPLEX_RESULT_1967",
     "FAST_PARAMETERS_1964",
     "FAST_PARAMETERS_1967",
     "FLOATING_RESULT_1967",
     "GENERIC_COMPLEX",
     "GENERIC_NONSCALAR",
-    "LATER_COMPLEX_1967",
     "LIBRARY_1964",
     "LIBRARY_1967",
     "PRIVATE_REFUSED",
-    "RECOGNISED_1967",
     "SPECIAL_1967",
+    "TRANSFORM_OUTPUTS_1967",
+    "TRANSFORM_TYPES_1967",
     "VARIABLE_ARGS_1967",
     "VOCABULARY_1964",
     "VOCABULARY_1967",
@@ -304,6 +305,14 @@ def _entries_1967() -> dict[str, LibraryFunction]:
             LibraryFunction(name, None, (), s, explicit_only=True)
             for name in ("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE")
         ),
+        # The transforms of Task 19 (`transforms`; LIB67 p.85, p.86-87,
+        # p.138, p.91, p.98; planner's call 91), whose arguments' types
+        # `TRANSFORM_TYPES_1967` gives.
+        LibraryFunction("FFT", None, (v, s, s), s, explicit_only=True),
+        LibraryFunction("FFTC", None, (v, v, s, s, s), s, explicit_only=True),
+        LibraryFunction("RTRAN", None, (v, s, s), s, explicit_only=True),
+        LibraryFunction("FTRAN", None, (v, s, s, s, s, s), v),
+        LibraryFunction("ITRAN", None, (v, s, s, s, s, s), v),
     ]
     return {e.name: e for e in entries}
 
@@ -393,6 +402,50 @@ FLOATING_RESULT_1967 = frozenset({"CONVL", "CRCOR", "ORTHO"})
 """The 1967 routines whose vector or matrix result is floating whatever
 their arguments' type: they float an integer operand first (LIB67 p.62,
 p.66, p.127; planner's call 89)."""
+
+
+_NUMBER = frozenset({Type.INTEGER, Type.FLOAT})
+_COMPLEX = frozenset({Type.COMPLEX})
+_BOOLEAN = frozenset({Type.BOOLEAN})
+
+TRANSFORM_TYPES_1967: dict[str, tuple[frozenset[Type], ...]] = {
+    # FFT(A,B,C): A the complex vector, in place; B the scale; C TRUE for
+    # a negative exponent (LIB67 p.85).
+    "FFT": (_COMPLEX, _NUMBER, _BOOLEAN),
+    # FFTC(A,B,C,D,E): A the input vector, real or complex; B the output
+    # vector, real or complex; C the scale; D TRUE for a transform; E
+    # TRUE for a conjugate symmetric vector (LIB67 p.86-87).  An integer
+    # A is read at its value; B takes floating words, so it may not be
+    # integer.
+    "FFTC": (
+        _NUMBER | _COMPLEX,
+        frozenset({Type.FLOAT, Type.COMPLEX}),
+        _NUMBER,
+        _BOOLEAN,
+        _BOOLEAN,
+    ),
+    # RTRAN(A,B,C): A the complex vector, in place; B TRUE for a negative
+    # exponent; C TRUE for a transform (LIB67 p.138).
+    "RTRAN": (_COMPLEX, _BOOLEAN, _BOOLEAN),
+    # FTRAN(A,B,C,D,E,F) and ITRAN(A,B,C,D,E,F): A the real time series
+    # or the complex spectrum, then five "floating point scalar" limits
+    # and the increment (LIB67 p.91, p.98), an integer read at its value.
+    "FTRAN": (_NUMBER, *(_NUMBER,) * 5),
+    "ITRAN": (_COMPLEX, *(_NUMBER,) * 5),
+}
+"""The type each argument of a transform may have (LIB67 p.85-87, p.91,
+p.98, p.138; planner's call 91), keyed by AP1 spelling.  Their shapes are
+their `LIBRARY_1967` entries'.  A transform has no complex form: its
+complex arguments are its own, two words each on the B6-list (LIB67
+p.17)."""
+
+TRANSFORM_OUTPUTS_1967: dict[str, int] = {"FFT": 1, "RTRAN": 1, "FFTC": 2}
+"""The argument, counted from 1, that each explicit transform writes: a
+simple name (LIB67 p.18)."""
+
+COMPLEX_RESULT_1967 = frozenset({"FTRAN"})
+"""The real routines whose result is complex: FTRAN's complex vector, in
+CSTAR (LIB67 p.91)."""
 
 
 def _one_of(
@@ -614,35 +667,10 @@ specified" (LIB67 p.18; planner's call 79).  FLEX is p.8's spelling of
 LIB67's FLEXP.  The complex special routines (LIB67 p.3.1, p.4 MCMPL,
 p.5 CMCON, p.6) are the compiler's too."""
 
-LATER_COMPLEX_1967 = frozenset({"CMTAK", "CATAK", "CCONT", "ITRAN", "FFTC"})
-"""The complex routines of p.8 still refused as not implemented yet:
-CMTAKE, CATAKE and CCONTROL, and the transforms ITRAN and FFTC (the
-plan's Task 19)."""
-
-LIBRARY_1967: dict[str, LibraryFunction] = _entries_1967() | {
-    name: lib
-    for name, lib in COMPLEX_FORMS_1967.items()
-    if name not in LATER_COMPLEX_1967
-}
+LIBRARY_1967: dict[str, LibraryFunction] = _entries_1967() | COMPLEX_FORMS_1967
 """The 1967 library functions this milestone implements, keyed by AP1
 spelling: the real ones, then the complex functions of `COMPLEX_FORMS_1967`
 (LIB67 p.3-9).  Each is called by name (``codeword`` None)."""
-
-RECOGNISED_1967: dict[str, int] = dict.fromkeys(
-    sorted(
-        VOCABULARY_1967
-        - _NOT_ROUTINES_1967
-        - set(LIBRARY_1967)
-        - SPECIAL_1967
-        - {"CALL"}  # the Magnetic Tape System's (planner's call 79)
-    ),
-    3,
-)
-"""The other library routines of 1967 p.8, which analysis refuses with
-``not implemented yet: NAME (milestone 3)`` (planner's call 59): each
-maps to the milestone that implements it.  Milestone 3 is the complex
-ones' (`_COMPLEX_1967`); the final review ruled that every 1967 refusal
-names a milestone, so it takes the others too."""
 
 FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
 """The registers a 1967 program's single "fast" parameter may be

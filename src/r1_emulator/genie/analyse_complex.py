@@ -30,14 +30,17 @@ from typing import TYPE_CHECKING, cast
 
 from .library import (
     COMPLEX_FORMS_1967,
+    COMPLEX_RESULT_1967,
     GENERIC_COMPLEX,
     GENERIC_NONSCALAR,
+    TRANSFORM_OUTPUTS_1967,
+    TRANSFORM_TYPES_1967,
     LibraryFunction,
     Shape,
     Storage,
     Type,
 )
-from .nodes import Call, Complex, Neg, Num
+from .nodes import Call, Complex, Name, Neg, Num
 from .rearrange import _key
 
 if TYPE_CHECKING:
@@ -55,8 +58,12 @@ __all__ = [
 ]
 
 _PARTS = frozenset({Type.INTEGER, Type.FLOAT})
-_ONLY_FIRST = frozenset({"CVSPA", "CMSPA", "CCONT", "CMTAK", "CATAK"})
-"""The complex forms whose only complex argument is the first."""
+_ONLY_ONE = {"CVSPA": 1, "CMSPA": 1, "CMTAK": 1, "CATAK": 1, "CCONT": 4}
+"""The complex forms with one complex argument, and which it is, counted
+from 1: A, and CCONTROL's CNAME (LIB67 p.39)."""
+_TAKES = {"CMTAK": "MTAKE", "CATAK": "ATAKE"}
+"""CMTAKE and CATAKE, and the routines whose arguments they take (LIB67
+p.58, p.34)."""
 _REAL_MATRIX_FORMS = frozenset({"MRE", "MIM"})
 _PAGES = {
     # Each complex function's page in LIB67, for its error messages.
@@ -128,6 +135,7 @@ class ComplexAnalyser:
             *,
             explicit: bool,
         ) -> None: ...
+        def variable_args(self, key: str, call: Call, line: int) -> None: ...
 
     def expr(self, e: Expr, line: int) -> tuple[Type, Shape]:
         """Return the type and shape of E (`typed`), noting the line of
@@ -255,8 +263,10 @@ class ComplexAnalyser:
         each on the B6-list (LIB67 p.17), and a real one is one word (our
         check; the manuals give no conversion).
         """
-        count = 1 if form in _ONLY_FIRST else len(got)
-        for k, (type_, _) in enumerate(got[:count], 1):
+        only = _ONLY_ONE.get(form)
+        for k, (type_, _) in enumerate(got, 1):
+            if only not in (None, k):
+                continue
             if type_ is not Type.COMPLEX:
                 raise self.error(
                     line,
@@ -302,6 +312,9 @@ class ComplexAnalyser:
             allowed = {want}
             if key in ("CVSPA", "CMSPA") and k == 1:
                 allowed.add(Shape.ARRAY)
+            if key == "CCONT" and k == _ONLY_ONE[key]:
+                # CNAME, "the complex scalar or non-scalar" (LIB67 p.39).
+                allowed |= {Shape.VECTOR, Shape.MATRIX, Shape.ARRAY}
             if shape not in allowed:
                 what = " or ".join(sorted(x.value for x in allowed))
                 raise self.error(
@@ -309,6 +322,54 @@ class ComplexAnalyser:
                     f"argument {k} of {call.name} must be a {what} ({page})",
                 )
         return self.form_result(lib, got)
+
+    def complex_take(
+        self, call: Call, key: str, line: int, *, explicit: bool
+    ) -> tuple[Type, Shape]:
+        """Type CMTAKE or CATAKE, which a program names itself, KEY its
+        AP1 spelling: MTAKE's or ATAKE's arguments (LIB67 p.58, p.34:
+        "Support: program MTAKE"), A complex.
+        """
+        self.execution(COMPLEX_FORMS_1967[key], call, line, explicit=explicit)
+        self.variable_args(_TAKES[key], call, line)
+        got = [self.expr(call.args[0], line)]
+        self.complex_arguments(key, call.name, got, line)
+        return Type.FLOAT, Shape.SCALAR
+
+    def transform(
+        self,
+        lib: LibraryFunction,
+        call: Call,
+        got: Sequence[tuple[Type, Shape]],
+        line: int,
+    ) -> tuple[Type, Shape]:
+        """Check the types of a transform's arguments (LIB67 p.85-87,
+        p.91, p.98, p.138; planner's call 91) and return its result's
+        type and shape.  A transform has no complex form: it takes its
+        complex arguments itself, two words each (LIB67 p.17).  The
+        vector an explicit transform writes is a simple name (LIB67
+        p.18).
+        """
+        types = TRANSFORM_TYPES_1967[lib.name]
+        for k, (allowed, (type_, _)) in enumerate(
+            zip(types, got, strict=True), 1
+        ):
+            if type_ not in allowed:
+                what = " or ".join(sorted(x.value for x in allowed))
+                raise self.error(
+                    line, f"argument {k} of {call.name} must be {what} (LIB67)"
+                )
+        out = TRANSFORM_OUTPUTS_1967.get(lib.name)
+        if out is not None and not isinstance(call.args[out - 1], Name):
+            raise self.error(
+                line,
+                f"argument {out} of {call.name} is output, and must be "
+                "given as a simple name (LIB67 p.18)",
+            )
+        if isinstance(lib.result, Type):
+            return lib.result, Shape.SCALAR
+        complex_ = lib.name in COMPLEX_RESULT_1967
+        return (Type.COMPLEX if complex_ else Type.FLOAT), lib.result
 
     @staticmethod
     def form_result(

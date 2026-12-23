@@ -75,6 +75,7 @@ __all__ = [
     "array_control",
     "array_dimensions",
     "call_stex",
+    "ccontrol",
     "cells",
     "control",
     "create",
@@ -171,7 +172,8 @@ def fail(m: Machine, message: str) -> None:
 def error_line(m: Machine, name: str, what: str) -> None:
     """Print the library's error line ``ERROR IN NAME WHAT`` and go on
     (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
-    ``DIMENSIONS``, ``SINGULAR`` or ``ARGUMENT x``.  `matrices` exports
+    ``DIMENSIONS``, ``SINGULAR``, ``DEPENDENT``, ``PARAMETERS``,
+    ``LIMITS`` or ``ARGUMENT x``.  `matrices` exports
     it as `matrices.error_line`; `forms` takes it from here.
 
     RECONSTRUCTION library-error-line: what the 1967 library prints for
@@ -180,7 +182,9 @@ def error_line(m: Machine, name: str, what: str) -> None:
     message" and give the result; the message's text, ←ERPR's, is lost
     (planner's call 32). Ours: the printer line ``ERROR IN NAME WHAT``,
     WHAT being ``ARGUMENT x`` with x as PRINT prints it, ``OPERAND``,
-    ``DIMENSIONS`` or ``SINGULAR``, and the run goes on.
+    ``DIMENSIONS``, ``SINGULAR``, ``DEPENDENT`` (ORTHOG), ``PARAMETERS``
+    (FFTC's forbidden combinations, LIB67 p.87) or ``LIMITS`` (FTRAN's
+    and ITRAN's, p.91, p.98), and the run goes on.
     """
     used_by(m, "library-error-line")
     m.printer.lines.append(f"ERROR IN {name} {what}")
@@ -323,15 +327,48 @@ def control(s: GenieSpirel, m: Machine) -> None:
     """
     b6 = m.b[6]
     n_at, wxyz_at, r_at, f = (m.mem[b6 - k] & SHORT_MASK for k in (4, 3, 2, 1))
+    if not _control(s, m, (n_at, wxyz_at, r_at), [f]):
+        return
+    m.b[6] = b6 - 4
+    return_via_pf(m)
+
+
+def ccontrol(s: GenieSpirel, m: Machine) -> None:
+    """CCONTROL(N,WXYZ,R,CNAME): CONTROL applied "to the real then the
+    imaginary part of a named complex quantity" (LIB67 p.39).  CNAME is
+    two words on the B6-list (LIB67 p.17), the real part's address and
+    the imaginary part's, each taken as CONTROL takes f.
+    """
+    b6 = m.b[6]
+    n_at, wxyz_at, r_at, re, im = (
+        m.mem[b6 - k] & SHORT_MASK for k in (5, 4, 3, 2, 1)
+    )
+    if not _control(s, m, (n_at, wxyz_at, r_at), [re, im]):
+        return
+    m.b[6] = b6 - 5
+    return_via_pf(m)
+
+
+def _control(
+    s: GenieSpirel,
+    m: Machine,
+    fields: tuple[int, int, int],
+    targets: Sequence[int],
+) -> bool:
+    """Apply CONTROL's word, its fields n, WXYZ and r read through the
+    addresses FIELDS, to each address of TARGETS in turn; return False
+    after stopping the run for a form not done.
+    """
+    n_at, wxyz_at, r_at = fields
     n = mant_to_int(m.mem[n_at]) & SHORT_MASK
     wxyz = m.mem[wxyz_at] & 0o7777
     r = mant_to_int(m.mem[r_at]) & SHORT_MASK
     if wxyz != 0o4010 or r:
         fail(m, "CONTROL form not implemented")
-        return
-    s.print_hexads(n, f)
-    m.b[6] = b6 - 4
-    return_via_pf(m)
+        return False
+    for f in targets:
+        s.print_hexads(n, f)
+    return True
 
 
 # --------------------------------------------------------- parameter words

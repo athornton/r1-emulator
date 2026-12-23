@@ -71,7 +71,7 @@ RSEQ's private words are listed through ``←IOn`` (planner's call 78;
 from __future__ import annotations
 
 import re
-from typing import NoReturn, override
+from typing import override
 
 from .. import isa
 from ..asm import ap2_name, is_operation
@@ -167,20 +167,6 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         self.title_count = 0
         """The TITLEs so far: the nth is labelled ``←TLn``."""
         super().__init__(info, fast_callees)
-
-    # -------------------------------------------------------- errors
-
-    @override
-    def not_yet(self, what: str) -> NoReturn:
-        """Refuse WHAT, naming the milestone that will implement it.
-
-        Every 1967 construct milestone 2 does not generate is milestone
-        3's (Global Constraints; final review): those of the shared walk
-        too, whose texts do not name one.
-        """
-        if "(milestone" not in what:
-            what += " (milestone 3)"
-        super().not_yet(what)
 
     # -------------------------------------------------------- the frame
 

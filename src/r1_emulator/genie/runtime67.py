@@ -82,7 +82,17 @@ from .complexlib import (
     real_part,
 )
 from .dialect import not_yet
-from .forms import atake, mindex, minsert, mpatch, mtake, standard, ttake
+from .forms import (
+    atake,
+    catake,
+    cmtake,
+    mindex,
+    minsert,
+    mpatch,
+    mtake,
+    standard,
+    ttake,
+)
 from .library import Shape
 from .matrices import (
     col,
@@ -116,6 +126,7 @@ from .runtime import (
     SL14,
     STAR,
     Operand,
+    ccontrol,
     control,
     data_array,
     decode_parameter,
@@ -135,6 +146,7 @@ from .runtime import (
 )
 from .scribe import prescribe, scribe
 from .statistics import chisq, max_, mean, min_, modul, qconf, randm, stndv
+from .transforms import fft_routine, fftc, ftran, itran, rtran_routine
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1040,6 +1052,65 @@ _COMPLEX_FUNCTIONS = (
 )
 
 
+_TRANSFORMS = (
+    # The transforms (`transforms`; planner's call 91) and the complex
+    # storage routines (`forms`, `runtime`).
+    NamedStandIn(
+        "FFT",
+        fft_routine,
+        "LIB67 p.85; planner's call 91",
+        "B6-list A, A ditto, B, C (dropped); A transformed in place",
+    ),
+    NamedStandIn(
+        "FFTC",
+        fftc,
+        "LIB67 p.86-87; planner's call 91",
+        "B6-list A (and ditto), B (and ditto), C, D, E (dropped); B made",
+        reconstruction="fftc-arguments",
+    ),
+    NamedStandIn(
+        "RTRAN",
+        rtran_routine,
+        "LIB67 p.138; planner's call 91",
+        "B6-list A, A ditto, B, C (dropped); A in place",
+        reconstruction="rtran-formula",
+    ),
+    NamedStandIn(
+        "FTRAN",
+        ftran,
+        "LIB67 p.91; planner's call 91",
+        "B6-list A, B, C, D, E, F (dropped) " + _CSTAR,
+        reconstruction="ftran-rules",
+    ),
+    NamedStandIn(
+        "ITRAN",
+        itran,
+        "LIB67 p.98; planner's call 91",
+        "B6-list A, A ditto, B, C, D, E, F (dropped) -> U*",
+        reconstruction="ftran-rules",
+    ),
+    NamedStandIn(
+        "CMTAK",
+        cmtake,
+        "LIB67 p.58, p.125",
+        "B6-list A, A ditto, D1 ... DN, N (dropped); both halves made",
+    ),
+    NamedStandIn(
+        "CATAK",
+        catake,
+        "LIB67 p.34, p.26",
+        "B6-list A, A ditto, D1 ... Dm, Z, D1 ... Dn, N (dropped); both "
+        "halves made",
+    ),
+    NamedStandIn(
+        "CCONT",
+        ccontrol,
+        "LIB67 p.39, p.61",
+        "B6-list N, WXYZ, R, CNAME, CNAME ditto; CONTROL on each part",
+    ),
+)
+
+
 def _registry() -> dict[str, NamedStandIn]:
     t7 = "T7 -> U, T7"
     table = "LIB67 p.4-5"
@@ -1337,6 +1408,7 @@ def _registry() -> dict[str, NamedStandIn]:
         ),
         *_COMPLEX_NONSCALAR,
         *_COMPLEX_FUNCTIONS,
+        *_TRANSFORMS,
         NamedStandIn(
             "←INOU",
             _inou,

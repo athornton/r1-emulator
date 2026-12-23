@@ -438,21 +438,24 @@ def test_genie_1964_file_without_era(
     )
 
 
-def test_genie_not_yet_message(
+def test_genie_deferred_message(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Milestone 3's Task 19: nothing is refused as not implemented yet
+    # but what waits for work outside GENIE (planner's calls 64 and 65).
+    # ACCEPT compiles and halts the run, reported as any halt is.
     src = tmp_path / "x.genie"
-    # Milestone 3's Task 11: COMPLEX compiles, so the sample is FFTC,
-    # refused until Task 19 (which switches it to a deferred case).
     src.write_text(
-        "    DEFINE\n    VECTOR V\nP(Z).=SEQ\n    EXECUTE FFTC(V,1)\nEND\n"
+        "    DEFINE\nP(Z).=SEQ\n    A = 1.0\n    ACCEPT A\nEND\n"
         "    DEFINE\nLEAVE\n"
     )
-    assert main(["genie", str(src)]) == 1
-    assert capsys.readouterr().err.strip() == (
-        f"{src}: line 4: not implemented yet: FFTC (milestone 3)"
+    assert main(["genie", str(src), "--run"]) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[0].startswith("halted: ")
+    assert err[0].endswith(
+        " GENIE: not implemented yet: ACCEPT (needs the console typewriter"
+        " model)"
     )
-    assert not src.with_suffix(".oct").exists()
 
 
 def test_genie_entry_help(capsys: pytest.CaptureFixture[str]) -> None:

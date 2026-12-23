@@ -36,11 +36,12 @@ from typing import TYPE_CHECKING, override
 
 from ..word import WORD_MASK
 from .analyse_complex import ComplexAnalyser, parameter_words
-from .dialect import GenieError, not_yet, refused_1964
+from .dialect import GenieError, refused_1964
 from .library import (
     COMPLEX_FORMS_1967,
     COMPLEX_PARTS_1967,
     FLOATING_RESULT_1967,
+    TRANSFORM_TYPES_1967,
     VARIABLE_ARGS_1967,
     Z_ARGUMENTS_1967,
     LibraryFunction,
@@ -456,6 +457,8 @@ class ExpressionAnalyser(ComplexAnalyser):
         if self.is_1967 and key in COMPLEX_PARTS_1967:
             return self.complex_part(call, line)
         self.not_a_function(key, call.name, line)
+        if self.is_1967 and key in ("CMTAK", "CATAK"):
+            return self.complex_take(call, key, line, explicit=explicit)
         if self.is_1967 and key in COMPLEX_FORMS_1967:
             return self.complex_routine(call, key, line, explicit=explicit)
         if lib := self.rules.library.get(key):
@@ -473,8 +476,7 @@ class ExpressionAnalyser(ComplexAnalyser):
         return sym.type, sym.shape
 
     def not_a_function(self, key: str, name: str, line: int) -> None:
-        """Refuse a library name a program may not use (planner's call 79)
-        or not implemented yet (call 59).
+        """Refuse a library name a program may not use (planner's call 79).
 
         "In the Genie language only function execution may be specified"
         (LIB67 p.18): the routines for special execution are the
@@ -492,8 +494,6 @@ class ExpressionAnalyser(ComplexAnalyser):
                 f"{name} is a library routine for special execution, not a "
                 "function (LIB67 p.18)",
             )
-        if key in self.rules.recognised:
-            raise not_yet(line, name, milestone=self.rules.recognised[key])
 
     def fast_argument(
         self, name: str, args: Sequence[Expr], line: int
@@ -541,6 +541,9 @@ class ExpressionAnalyser(ComplexAnalyser):
                 f"{call.name} takes {len(lib.args)} arguments ({where})",
             )
         got = self.arguments(lib, call, line)
+        if self.is_1967 and lib.name in TRANSFORM_TYPES_1967:
+            self.library_shapes(lib.name, call.name, got, line)
+            return self.transform(lib, call, got, line)
         if any(t is Type.COMPLEX for t, _ in got):
             return self.complex_form(lib, call, got, line)
         if lib.name != "CONTR":
@@ -599,6 +602,7 @@ class ExpressionAnalyser(ComplexAnalyser):
             return True
         return False
 
+    @override
     def variable_args(self, key: str, call: Call, line: int) -> None:
         """Check the arguments of MINDEX, MINSERT, MPATCH, MTAKE or ATAKE,
         whose number varies (LIB67 p.113, p.114, p.119, p.125, p.26;

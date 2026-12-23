@@ -191,8 +191,7 @@ class ProgramInfo:
     shape where it stands, keyed by the `Sub` node's ``id()`` (planner's
     call 76).  `rearrange_in` carries an entry to a node it rebuilds."""
     complex_line: int | None = None
-    """The first line that needs a complex value, or None: the 1967 code
-    generator refuses complex values until milestone 3 generates them."""
+    """The first line that needs a complex value, or None."""
     io_copies: list[Symbol] = field(default_factory=list)
     """An RSEQ's private words that an I/O list names, in order of first
     I/O use: each is listed through a word ``←IOn`` (planner's call 78)."""

@@ -12,7 +12,6 @@ from r1_emulator.genie.analyse import analyse_set
 from r1_emulator.genie.dialect import not_yet, refused_1964
 from r1_emulator.genie.library import (
     LIBRARY_1967,
-    RECOGNISED_1967,
     SPECIAL_1967,
     VOCABULARY_1967,
     Shape,
@@ -163,11 +162,14 @@ def test_library_1967() -> None:
         *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
         # milestone 3, Task 10 (planner's calls 93, 94)
         *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),
-        # milestone 3, Tasks 12-18: the complex functions (calls 110, 112)
+        # milestone 3, Task 19: the transforms (call 91)
+        *("FFT", "FFTC", "RTRAN", "FTRAN", "ITRAN"),
+        # milestone 3, Tasks 12-19: the complex functions (calls 110, 112)
         *("CSQR", "CEXP", "CLOG", "CSIN", "CCOS", "CTAN", "CCOT", "CASN"),
         *("CATN", "CSNH", "CCSH", "CTNH", "CASNH", "CACSH", "CATNH"),
-        *("CLENG", "CROW", "CCOL", "CVSPA", "CMSPA", "CINV", "CTRAN"),
-        *("CDET", "CSOLN", "RE", "IM", "MOD", "CONJ", "POLAR", "CARTN"),
+        *("CLENG", "CROW", "CCOL", "CVSPA", "CMSPA", "CCONT", "CINV"),
+        *("CTRAN", "CDET", "CSOLN", "CMTAK", "CATAK"),
+        *("RE", "IM", "MOD", "CONJ", "POLAR", "CARTN"),
         *("ITIME", "MRE", "MIM", "MCONJ", "MPOLA", "MCART", "MITIM"),
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
@@ -181,20 +183,16 @@ def test_library_1967() -> None:
         *("VREV", "DIAG", "TTAKE", "PLOT"),  # milestone 3's Task 9
         *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),  # Task 10
         *("CVSPA", "CMSPA"),  # Task 14
+        *("FFT", "FFTC", "RTRAN", "CCONT", "CMTAK", "CATAK"),  # Task 19
     }
-    # Every 1967 refusal names a milestone (final review ruling).
-    assert RECOGNISED_1967["FFT"] == 3
-    assert RECOGNISED_1967["CMTAK"] == 3  # MINDE until milestone 3's Task 10
     # Milestone 3's Task 18 implements CSQR and MOD, and makes the complex
     # special routines errors (call 79).
     assert "CSQR" in LIBRARY_1967
     assert "MOD" in LIBRARY_1967
     assert "CADD" in SPECIAL_1967
-    assert not set(RECOGNISED_1967) & set(LIBRARY_1967)
-    assert "PRINT" not in RECOGNISED_1967
-    assert "LINCT" not in RECOGNISED_1967
-    # The special routines and CALL are errors, not refusals (call 79).
-    assert not set(RECOGNISED_1967) & (SPECIAL_1967 | {"CALL"})
+    # Task 19 leaves no library routine refused (call 64): nothing is
+    # known to the rules but not implemented.
+    assert not hasattr(RULES_1967, "recognised")
 
 
 # ------------------------------------------------------------ programs

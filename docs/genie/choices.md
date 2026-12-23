@@ -274,21 +274,21 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - ERASE frees both halves as the template does.
     - CMADD, CMSUB and CMMPY use the parts of unlike dimensions that correspond, with `ERROR IN NAME DIMENSIONS`; CMCON's unlike operands are that line and no operation (LIB67 p.52); a missing operand is `ERROR IN NAME OPERAND` and no operation; CSMDV by zero is `ERROR IN CSMDV ARGUMENT x`, x the scalar's real part, and no operation.
     - MCMPL and CMCON free an operand in U\*, as the real routines use it up (call 10): LIB67 p.106 and p.52 say only that an operand which is not \*10 is kept, and a result in CSTAR makes no new U\* (our choice).
-    - A complex ARRAY is refused as `not implemented yet`.
+    - A complex ARRAY is two ARRAYs of one shape, the real parts' and ditto's ([`complex-array`](reconstructions.md); Task 19): VSPACE, MSPACE, MTAKE and ATAKE of one are CVSPACE, CMSPACE, CMTAKE and CATAKE, which mark both codewords as ARRAYs; an element is read by copying its two codewords to a `←Qn` for CMCPY, and stored by freeing the two places through STEX and moving CSTAR's two codewords there, with no use of PF.
 110. **Generic names switch by argument type in analysis** (LIB67 p.1-9).
     A complex argument switches LENGTH, ROW, COL, VSPACE, MSPACE, MTAKE, ATAKE, CONTROL, INV, TRAN, DET, SOLN and SQR … ATANH to their C-forms; a vector or matrix argument switches RE, IM, CONJ, POLAR, CARTN and ITIMES to their M-forms.
     Any complex argument switches the call, not only the first.
     A complex argument to another library routine is `NAME has no complex form (LIB67 p.8)`; SCRIBE and PRESCRIBE take any value.
     RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
-    A C- or M-form the program names itself, such as CSQR, MRE or CINV, is typed as the generic name's switched call is (Task 18); CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC are still refused as not implemented.
-    Every argument of a complex function must be complex, but for the dimensions of CVSPACE and CMSPACE and the scalars of CMTAKE, CATAKE and CCONTROL: `SOLN(A,W)` of a complex A and a real W is the error `argument 2 of SOLN must be complex, as CSOLN's is (LIB67 p.72)`, as a real argument is one word where the routine reads two (LIB67 p.17), and the manuals give no conversion (our check).
+    A C- or M-form the program names itself, such as CSQR, MRE or CINV, is typed as the generic name's switched call is (Task 18); CMTAKE and CATAKE as MTAKE's and ATAKE's are, with a complex first argument (Task 19).
+    Every argument of a complex function must be complex, but for the dimensions of CVSPACE and CMSPACE, the scalars of CMTAKE and CATAKE, and CCONTROL's first three (its fourth, CNAME, is the complex one, LIB67 p.39): `SOLN(A,W)` of a complex A and a real W is the error `argument 2 of SOLN must be complex, as CSOLN's is (LIB67 p.72)`, as a real argument is one word where the routine reads two (LIB67 p.17), and the manuals give no conversion (our check).
     The complex special routines (CADD, CSUB, CMPY, CDIV, CXEXP, CFEXP, CCEXP, MCMPL, CMCPY, CMADD, CMSUB, CMMPY, CSMMP, CSMDV, CMCON; LIB67 p.3.1, p.4-6: "special") named by a program are call 79's error.
     RE and IM of a complex scalar are a load of its real or imaginary part, with no call; MOD pushes the addresses of its argument's two parts.
     Every other complex function is called as any library function is: each complex argument two words on the B6-list, the result in CMPLX for a complex scalar, in CSTAR for a complex vector or matrix, and in U\* for MRE's and MIM's (LIB67 p.17).
-    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, and `the complex routine NAME` for CMTAKE, CATAKE and CCONTROL.
+    Since Task 19 no construct waits for a later task of milestone 3; what the compiler cannot generate is refused with `not implemented yet: ...` and no milestone.
 111. **p.103's "complex terms" are compound subterms,** not complex numbers; the rule is already in `rearrange`.
 112. **The complex library** (Task 18; `genie.complexlib`).
-    Every complex routine on 1967 p.8 but the transforms and CMTAKE, CATAKE and CCONTROL is a stand-in (Task 19 has those).
+    Every complex routine on 1967 p.8 is a stand-in; the transforms and CMTAKE, CATAKE and CCONTROL are Task 19's (choice 113).
     - The elementary functions follow each page's limits and branches, which differ from the plan's call in two ways, where the pages are followed: beyond 170.0 (CEXP, CSNH, CCSH, CSIN, CCOS) or 85.0 (CTAN, CCOT, CTNH) the result is the one for the limit, with the error line, not 0 (LIB67 p.3-3.1, p.45, p.69, p.42, p.68, p.40, p.75, p.41, p.76), as EXP's is (p.4), and CEXP below -170.0 gives 0 with no line (p.45); and CSQR's and CLOG's results have an imaginary part ≥ 0 (p.73, p.50), not cmath's principal branch, so CSQR(3-/4) = -2+/1 and CLOG(0-/1) = 0+/(3π/2).
     - CLOG(0) is 0, CATN(±i) and CATNH(±1) are 0, each with the error line (p.50, p.35, p.36).
     - CASN, CATN, CASNH, CACSH and CATNH are cmath's principal values ([`complex-inverse-branches`](reconstructions.md)).
@@ -301,3 +301,14 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - MRE and MIM copy the half's words into U\*, "on any double word non-scalar argument" (p.122, p.111).
     - A vector where CINV, CTRAN, CDET or CSOLN take a matrix stops the run, as for INV.
     - RE and IM are stand-ins too, for assembly coding (p.136, p.94), though GENIE code takes the part itself.
+113. **The transforms and the complex storage routines** (Task 19; `genie.transforms`, `genie.forms`).
+    - FFT(A,B,C) (LIB67 p.85) transforms A in place: A′_j = (1/B) Σ_k A_k e^(∓i2πjk/N), the minus sign when C is TRUE (call 91); a mixed-radix recursion, a prime length summed directly; any N ≥ 1, as p.85 sets no length.
+      A null A is `ERROR IN FFT OPERAND` and no operation; B = 0 stops the run (call 13).
+    - FFTC(A,B,C,D,E) (p.86-87): D TRUE is a transform (the minus sign); C multiplies (p.87: "C=1.0/length N" gives the inverse); E TRUE with an even length takes the real-symmetric path, FFT on N/2 packed values and RTRAN ([`rtran-formula`](reconstructions.md)), else the whole transform.
+      p.87's forbidden combinations (A and B real; A and B complex with E TRUE; A complex, B real, E FALSE), and a symmetric complex A with D TRUE, are `ERROR IN FFTC PARAMETERS` and no operation.
+      A real or complex argument is told from its words on the B6-list ([`fftc-arguments`](reconstructions.md)); A and B may be one vector (p.86).
+    - RTRAN(A,B,C) (p.138) needs N/2+1 ≥ 2 elements; fewer stops the run.
+    - FTRAN(A,B,C,D,E,F) and ITRAN (p.91, p.98) integrate by the trapezoidal rule over A's equally spaced samples from C to B, at E, E+F, … up to and including D, with a slack of 10⁻⁹ of F for rounding ([`ftran-rules`](reconstructions.md)); FTRAN leaves a complex vector in CSTAR and ITRAN a real one in U\*.
+      B − C ≤ 0 or D − E < 0 is `ERROR IN NAME LIMITS` and no operation, as is a null A with `OPERAND`; F not positive with D > E, or fewer than two samples, stops the run.
+    - FFT, FFTC and RTRAN may be used only with EXECUTE (p.85-87, p.138: no result); their output argument must be a simple name (p.18), and their arguments are checked by type at compile time.
+    - CMTAKE and CATAKE (p.58, p.34) are MTAKE and ATAKE (choice 94) on both halves, with one DIMENSIONS line for the pair; CCONTROL (p.39) is CONTROL on the real part, then the imaginary part.
