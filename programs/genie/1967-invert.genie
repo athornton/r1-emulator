@@ -1,0 +1,76 @@
+    DEFINE
+    COMPLEX MATRIX B,A,NEW
+    INTEGER VECTOR ROWW,COLL
+INVERT(B).=SEQ
+    INTEGER GG,HH,L,C,D,E
+    COMPLEX G
+    L=ROW(B)
+    EXECUTE VSPACE(ROWW,L)
+    EXECUTE VSPACE(COLL,L)
+    EXECUTE MSPACE(NEW,L,L)
+    A=B
+    FOR C=1,1,L
+    GMOD=0.
+    GG=C,HH=C
+    FOR D=C,1,L
+    FOR E=C,1,L
+    KMOD=MOD(A_(D,E))
+    CC=#MORE if KMOD<=GMOD
+    GG=D,HH=E
+    GMOD=KMOD
+MORE    REPEAT
+    REPEAT
+    CC=#BYE if GMOD<=1.0*-12
+    COLL_C=GG
+    ROWW_C=HH
+    FOR D=1,1,L
+    G=A_(C,D)
+    A_(C,D)=A_(GG,D)
+    A_(GG,D)=G
+    REPEAT
+    FOR D=1,1,L
+    G=A_(D,C)
+    A_(D,C)=A_(D,HH)
+    A_(D,HH)=G
+    REPEAT
+    NEW_(C,C)=(1.+/0.)/A_(C,C)
+    FOR D=1,1,L
+    CC=#SOME if D=C
+    NEW_(D,C)=A_(D,C)/A_(C,C)
+SOME    REPEAT
+    FOR D=1,1,L
+    CC=#TOME if D=C
+    NEW_(C,D)=-(A_(C,D)/A_(C,C))
+TOME    REPEAT
+    FOR D=1,1,L
+    FOR E=1,1,L
+    CC=#VOME if D=C or E=C
+    NEW_(D,E)=A_(D,E)+(NEW_(C,E))(A_(D,C))
+VOME    REPEAT
+    REPEAT
+    A=NEW
+    REPEAT
+    FOR C=L,-1,1
+    HH=COLL_C
+    GG=ROWW_C
+    FOR D=1,1,L
+    G=A_(D,C)
+    A_(D,C)=A_(D,HH)
+    A_(D,HH)=G
+    REPEAT
+    FOR D=1,1,L
+    G=A_(C,D)
+    A_(C,D)=A_(GG,D)
+    A_(GG,D)=G
+    REPEAT
+    REPEAT
+    RESULT=A
+    ERASE COLL,ROWW,NEW,A
+    CC=#END
+BYE    EXECUTE SCRIBE(MESS)
+    CC=#END
+MESS    FORMAT
+NO INVERSE DUE TO SINGULARITY
+END
+    DEFINE
+LEAVE

@@ -573,15 +573,23 @@ class _ProgramAnalyser(ExpressionAnalyser):
         self.symbols[key] = sym
         return sym
 
-    def result(self) -> Symbol:
+    def result(self, value: tuple[Type, Shape]) -> Symbol:
         """Return RESULT: T7 for a scalar, else the accumulator U*'s
-        codeword (1964 p.78; 1967 p.87).
+        codeword (1964 p.78; 1967 p.87).  An undeclared 1967 program's
+        RESULT takes the shape of its first store, and is complex if that
+        is ("RESULT=scalar or non-scalar arithmetic expression", p.15;
+        p.87; INVERT, p.78 line 104, is declared only by its caller).
         """
         if _RESULT in self.symbols:
             return self.symbols[_RESULT]
         own = self.symbols.get(self.own)
-        type_ = own.type if own else Type.FLOAT
-        shape = own.shape if own else Shape.SCALAR
+        if own:
+            type_, shape = own.type, own.shape
+        elif self.is_1967:
+            shape = value[1]
+            type_ = Type.COMPLEX if value[0] is Type.COMPLEX else Type.FLOAT
+        else:
+            type_, shape = Type.FLOAT, Shape.SCALAR
         sym = Symbol(_RESULT, type_, shape, Storage.REGISTER)
         if shape is Shape.SCALAR:
             sym.register = "T7"
@@ -595,7 +603,7 @@ class _ProgramAnalyser(ExpressionAnalyser):
         key = self.resolve(_key(src))
         self.seen.add(key)
         if key == _RESULT:
-            return self.result()
+            return self.result(value)
         if self.is_1967 and key == _ZERO:
             raise self.error(
                 line,

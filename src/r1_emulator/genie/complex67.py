@@ -452,6 +452,10 @@ class Complex1967(NonScalarWalk, Text1967):
         b = self.complex_operand(right)
         self.emit("CLA", "@" + a, "U->B1")
         self.emit("CLA", "@" + b, "U->B2")
+        # The result is in CMPLX, whose reference words come before the
+        # routine's (INVERT line 45: CMPLX at 77761-2, CDIV at 77760,
+        # 1967 p.80; our reading).
+        self.cmplx()
         self.tsr(self.routine(routine))
 
     def complex_power(self, e: Power) -> None:

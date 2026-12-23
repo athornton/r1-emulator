@@ -509,6 +509,20 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         planner's call 94).
         """
         key = ap2_name(c.name)
+        before = set(self.refs)
+        self.call_in_order(c, key)
+        # The arguments' reference words come before the routine's, so a
+        # routine's new reference word moves after theirs (ADAMS's B
+        # before VSPAC, and XE and H before FIX, p.73; INVERT's ROWW
+        # before VSPAC, p.80; our reading of first use).
+        for name in (_BY_NAME.get(key, key), self.label(key)):
+            if name in self.refs and name not in before:
+                self.refs[name] = self.refs.pop(name)
+
+    def call_in_order(self, c: Call, key: str) -> None:
+        """Code the call C, KEY its AP2 name, for `call`: SCRIBE, the
+        ARRAY mark, then `Generator.call`.
+        """
         if key in ("SCRIB", "PRESC"):
             self.scribe(c)
             return

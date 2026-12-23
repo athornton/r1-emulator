@@ -24,6 +24,7 @@ __all__ = [
     "compile64",
     "compile67",
     "fields",
+    "invert_reference",
     "load_all",
     "program",
     "run_pfit",
@@ -152,6 +153,67 @@ def run_pfit(data: str) -> RunResult[Spirel1968]:
         entry="RUNPF",
         data=(_PROGRAMS / data).read_text(),
     )
+
+
+def invert_reference(m: list[list[complex]]) -> list[list[complex]] | None:
+    """Return INVERT's result for M, line by line as transcribed
+    (`programs/genie/1967-invert.genie`, 1967 p.77-78; the listing's
+    octal line numbers in the comments), or None on the singular path.
+
+    Full pivoting by modulus (lines 15-27), the row and column swaps by
+    GG and HH (31-44), the exchange step into NEW (45-63), and the
+    unscramble from the last pivot back (65-103).  Python's complex
+    arithmetic stands in for CADD, CMPY and CDIV.
+    """
+    n = len(m)
+    r = range(1, n + 1)
+    # Index from 1, as GENIE does: row and column 0 are unused.
+    a = [[0j] * (n + 1)] + [[0j, *map(complex, row)] for row in m]
+    new = [[0j] * (n + 1) for _ in range(n + 1)]
+    roww, coll = [0] * (n + 1), [0] * (n + 1)
+
+    def swap_rows(i: int, k: int) -> None:  # lines 33-37, 76-102
+        for d in r:
+            a[i][d], a[k][d] = a[k][d], a[i][d]
+
+    def swap_columns(j: int, k: int) -> None:  # lines 40-44, 71-75
+        for d in r:
+            a[d][j], a[d][k] = a[d][k], a[d][j]
+
+    def pivot(c: int) -> tuple[float, int, int]:  # lines 16-27
+        gmod, gg, hh = 0.0, c, c
+        for d in range(c, n + 1):
+            for e in range(c, n + 1):
+                kmod = abs(a[d][e])  # line 22: MOD
+                if kmod <= gmod:  # line 23
+                    continue
+                gg, hh, gmod = d, e, kmod
+        return gmod, gg, hh
+
+    for c in r:  # line 15
+        gmod, gg, hh = pivot(c)
+        if gmod <= 1.0e-12:  # line 30: to BYE
+            return None
+        coll[c], roww[c] = gg, hh  # lines 31-32
+        swap_rows(c, gg)
+        swap_columns(c, hh)
+        new[c][c] = (1.0 + 0j) / a[c][c]  # line 45
+        for d in r:  # lines 46-51
+            if d != c:
+                new[d][c] = a[d][c] / a[c][c]
+        for d in r:  # lines 52-55
+            if d != c:
+                new[c][d] = -(a[c][d] / a[c][c])
+        for d in r:  # lines 56-63
+            for e in r:
+                if c not in (d, e):
+                    new[d][e] = a[d][e] + new[c][e] * a[d][c]
+        a = [row.copy() for row in new]  # line 64
+    for c in reversed(r):  # line 66
+        hh, gg = coll[c], roww[c]  # lines 67, 70
+        swap_columns(c, hh)
+        swap_rows(c, gg)
+    return [a[i][1:] for i in r]  # line 104
 
 
 def active_words(s: GenieSpirel) -> int:

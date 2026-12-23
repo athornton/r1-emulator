@@ -205,6 +205,9 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     A ditto word first in a program's prefix, or after another ditto word, is the load error `a ditto reference word with no name before it`; a name already in the Symbol Table without its ditto after it is the load error `NAME is in the Symbol Table without its ditto (SP68 p.48)`.
     A run reports either as `GENIE: loading PROGRAM: ...`, and READ of a function's block (`function-punch`) stops the run with `GENIE: READ NAME: ...`.
     CMPLX and CSTAR are installed as pairs (LIB67 p.16).
+96. **Internal storage order stays call 44's.**
+    INVERT's internal storage (1967 p.80) is in first-use order, against call 44, which the milestone-2 tests pin; INVERT's internal addresses are not compared, its reference words are (`test_invert_shape`).
+97. **INVERT readings** (1967 p.77-78, read at 4x; `programs/genie/1967-invert.md`): line 61's `NEW_(C,F)` is `NEW_(C,E)`, lines 23 and 30's glyph is `<=`, and `1.0*-12` is kept.
 98. **Complex scalar arithmetic** passes operands by the address of their real part, with the imaginary part at +1: in B1 and B2 for CADD, CSUB, CMPY and CDIV (LIB67 p.30, p.74, p.55, p.44); the base's in U's address part for CXEXP, CFEXP and CCEXP, with R the integer power, the floating power, or the complex power's address in its address part (LIB67 p.79, p.46, p.37).
     The result is in U (real part), R (imaginary part) and CMPLX.
     MOD's complex argument is two arguments on the B6-list, the addresses of the real and the imaginary part (LIB67 p.17-19: "Two words are used on the B6-list for each complex argument"), dropped; its real result is in U and T7.
@@ -244,6 +247,7 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     A complex scalar RESULT is stored in CMPLX (`STO,DBL *CMPLX`; 1967 p.87); the END sequence's `T7 TRA PF` sets U, so the caller loads U and R from CMPLX after the call (Task 15).
     A complex non-scalar RESULT is left in CSTAR with no store: `RESULT = A` copies A there by CMCPY with B1 null (INVERT words 515-527), and a computed value is already there; the caller stores CSTAR by the p.95 template, or operates on it.
     A complex function's reference word is one word, its program's, with no ditto.
+    A program with no declaration of its own name, as INVERT in its own set (p.77), takes RESULT's shape from its first store and is complex if that is, so `RESULT = A` of a complex matrix is CSTAR ("RESULT=scalar or non-scalar arithmetic expression", 1967 p.15; p.87 picks T7, CMPLX, +10 or CSTAR by the right side); a real or integer one stays floating point, as p.14 infers (Task 17).
     **Complex parameters and arguments** (Task 15; `genie.complex67`, `genie.complexns67`):
     - "Each complex parameter is counted as two parameters, the real part followed by the imaginary part" (1967 p.83): p counts words, so a single complex parameter has the multi-parameter frame (INVERT's, p.79), and a parameter after a complex one is two words further on (`F(X,K)`: K at PF+2).
     - A complex scalar parameter is reached through its two words, `CLA,DBL *PF+k` (a DBL order's second word is through PF+k+1, AL68 p.9); a complex vector or matrix parameter's words hold its two codeword addresses, as an external's two reference words do.
@@ -251,6 +255,12 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - A computed complex vector or matrix argument is made in CSTAR and moved to a fresh pair `←Qn` by the template's second half, pushed as `*←Qn` and `*←Qn+1` with the `*` bit as a real one is (`B1 BNA+2 ←NUMk,B6+1`), and freed after the call by the template's two STEX calls (p.91: "A non-scalar at ←Pn is freed upon return"), for programs and for CLENG, CROW and CCOL alike.
     - A single complex argument is two words on the B6-list, not T7.
     - Within one compile, a complex argument for a parameter that is not complex, or the reverse, is the error `argument k of P: its parameter X is complex, and a complex value is two words (1967 p.91)` (or `is not complex`): either would shift every word after it, and the manuals give no conversion. A program compiled apart is not checked.
+107. **INVERT's singular path** leaves CSTAR null: BYE prints MESS by SCRIBE (p.78 line 107) and goes to END with no RESULT.
+    The plan expected the caller's `MI = INVERT(M)` to run CMCPY and print `ERROR IN CMCPY OPERAND` (LIB67 p.53), but p.95's complex store copies "A→CSTAR only if A≠CSTAR", and a function's result is in CSTAR (p.87), so no CMCPY runs (Task 17's finding).
+    The template's second half moves CSTAR's two null codewords into MI, its RPAs through B2 = 0 leave word 0 as it was (0), and CSTAR is cleared: MI is null and the run goes on.
+    PRINT MI prints its two names with no elements.
+    No traceback and no `GENIE:` stop (Review Focus 5; `test_invert_singular`).
+108. **INVERT's END** is `TRA @*137`, `SB6 @0`, `T7 TRA @PF` (p.80 words 553-555), as milestone 2's rule gives for a program whose one complex parameter counts as two (p.83): the words match p.80's octal.
 109. **The complex store template is inline,** 1967 p.95 as printed (Task 14): `CLA A,U->B2`, `Z TSR *CMCPY,U->B1` unless the value is already in CSTAR; `CLA,DBL B,R->B1`, `Z TSR *+135,U->B2`, `NOP Z,B1-1`, `Z TSR *+135,U->B2` to free both halves of B, with no `SPF *END+1` after the two STEX calls, as printed; then `CLA CSTAR,U->PF`, `CLA,DBL PF,U->B2`, `STO,DBL B1`, `B1 RPA B2,R->B2`, `NOP Z,B1+1`, `B1 RPA B2,R->Z`, `Z STO,DBL PF`, and `SPF *END+1` in a program that addresses through PF.
     Complex vectors and matrices (Task 14; `genie.complexns67`, `genie.complexes`):
     - A value is made in CSTAR: a named one by CMCPY; `R+/J` by CMCON of the real parts made by the real walk; `+ - *` of two non-scalars by CMADD, CMSUB and CMMPY with B1 or B2 null for the one in CSTAR; a scalar and a non-scalar by CSMMP or CSMDV, the scalar's real part's address in U; a real non-scalar, or a real formula, by MCMPL, floated first by MFLT if integer (1967 p.97).
