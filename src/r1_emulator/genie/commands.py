@@ -263,7 +263,8 @@ class Commands(Emitter):
                 if sym.register in ("CC", ""):
                     raise AssertionError(sym.name)
                 if sym.register in ("SL", "IL"):
-                    self.not_yet(f"a store into {sym.register}")
+                    self.light_store(sym.register)
+                    return
                 self.to_register(sym.register)
             case Storage.PARAMETER if self.fast:
                 self.to_register(sym.name)
@@ -272,6 +273,25 @@ class Commands(Emitter):
             case _:  # pragma: no cover - analysis refuses the rest
                 msg = f"a store into the {sym.storage.value} {sym.name}"
                 raise AssertionError(msg)
+
+    def light_store(self, reg: str) -> None:
+        """Store U in SL or IL exactly: the lights left on are U's low 15
+        bits (the user's ruling, 2026-12-23).
+
+        RECONSTRUCTION light-store: the code of a store into SL or IL.
+        Evidence: 1964 p.16, p.34 and 1967 p.19, p.47 name SL (and 1964
+        IL) as registers a program may use, p.21 (1967 p.25) reads SL^k;
+        no page shows a store into one; an R1 store into a light register
+        ORs its bits in (BMO IX-6), so ``STO SL`` alone could never turn
+        a light off.  Ours: ``SLF @77777`` (``ILF``) turns every light
+        off (BMO VII-13: class 4, OP1 = 2, OP4 = 4 or 5; 1967 SET's
+        ``SLF``, p.44), then ``STO`` ORs U's low 15 bits in.  The light
+        order leaves U alone, and the value is made before it, so
+        ``SL = SL + 1`` reads the old lights.  All fifteen bits are
+        lights 1-15, so no bit is dropped.
+        """
+        self.emit(f"{reg[0]}LF", "@77777")
+        self.emit("STO", reg)
 
     def temporaries_for(self, exprs: Sequence[Pred]) -> None:
         """Free the T4-T6 that EXPRS and the program leave alone."""
@@ -469,6 +489,10 @@ class Commands(Emitter):
         else:
             if reg.startswith("T"):
                 self.emit("FAD", loop.incr, f"U->{reg}", setu=reg)
+            elif reg in ("SL", "IL"):  # no AUX reaches the lights
+                self.emit("CLA", reg)
+                self.emit("FAD", loop.incr)
+                self.light_store(reg)
             elif reg:
                 self.emit("CLA", self.value(sym))
                 self.emit("FAD", loop.incr, f"U->{reg}")

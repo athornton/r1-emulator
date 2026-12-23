@@ -193,7 +193,8 @@ Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstruct
 64. **Only deferred refusals are meant to outlive the milestone.**
     `dialect.not_yet(line, construct, needs=what)` gives `not implemented yet: CONSTRUCT (needs WHAT)`, and a run-time halt the same text after `GENIE: `; it is for a construct whose sources exist but which waits for work outside GENIE, and `needs` and `milestone` are exclusive.
     There is no "not supported" form: a permanent refusal would be added when one is needed.
-    Three refusals without `needs` remain after Task 20's triage, each waiting for a ruling: a store into SL or IL (`SL = 5`; an R1 store into the lights ORs them, BMO IX-6, so `SL = FALSE` could not clear them), a 1964 scalar with subscripts (1964 p.22 rule 9 lets any operand be subscripted, "indirectly addressed", which needs a rule per kind of storage), and `LET #G=+n` of a complex external (where ditto's word goes).
+    Three refusals without `needs` remained after Task 20's triage, each waiting for a ruling: a store into SL or IL (`SL = 5`; an R1 store into the lights ORs them, BMO IX-6, so a plain store could not turn a light off), a 1964 scalar with subscripts (1964 p.22 rule 9 lets any operand be subscripted, "indirectly addressed", which needs a rule per kind of storage), and `LET #G=+n` of a complex external (where ditto's word goes).
+    Amended (user's ruling, 2026-12-23): a store into SL or IL is implemented; see [The user's rulings of 2026-12-23](#the-users-rulings-of-2026-12-23).
     `not implemented yet: Odd` stays as the guard on an unknown statement class, pinned by a milestone-1 test.
 65. **ACCEPT and DISPLAY are deferred** to a future console-device project (user's ruling, 2026-12-20), not refused for good: see [Deferred](stand-ins.md#deferred).
     They compile, as call 52 has them, and stop the run with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `... DISPLAY (needs the storage scope model)`.
@@ -372,7 +373,7 @@ Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstruct
 ## Choices made in Task 20
 
 Task 20 settled the refusals milestone 3 left as `not implemented yet`: those no program can reach became internal assertions, those the manuals forbid became errors citing the page, and the small ones the manuals allow were implemented.
-The three that wait for a ruling are listed under call 64.
+The three that waited for a ruling are listed under call 64.
 
 - **An integer stored into a floating RESULT stays an integer word** (user's ruling, 2026-12-23: keep the manual's rule).
   `RESULT = N` in a floating function gets the comment `equating unlike types: RESULT is floating point, right side is integer` and stores N unfloated, as any unlike-type store keeps the right side's form (1964 p.83; 1967 p.96), RESULT being T7 (1964 p.78; 1967 p.87).
@@ -387,3 +388,12 @@ The three that wait for a ruling are listed under call 64.
   1964 p.22 rule 9 allows it ("any operand may be subscripted"), and the 1964 form waits for a ruling (call 64).
 - **CC is not a value**: `LET K = CC` and other reads of CC are `K is CC, which is set by CC = #label and is not a value (1964 p.27)` (1967 p.32).
 - **A program has at most 35 FOR loops**, named ←FOR1 … ←FOR9 and ←FORa … ←FORz (1964 p.29; 1967 p.34 name them with digits and letters); a 36th is an error.
+
+## The user's rulings of 2026-12-23
+
+The refusals left by Task 20 (call 64) are implemented as the user ruled.
+
+- **A store into SL or IL sets the lights exactly** (user's ruling, 2026-12-23).
+  `SL = X` leaves exactly the low 15 bits of X lit: `SLF @77777` (`ILF` for 1964 IL) turns every light off after the value is made, then `STO SL` ORs the value in (BMO IX-6, VII-13; [`light-store`](reconstructions.md)).
+  The same store serves a name LET to SL, a conditional store, and SL or IL as a FOR parameter, whose increment is `CLA SL`, `FAD incr` and the store, since no AUX reaches the lights.
+  `SL = 0` clears them; `SL = FALSE` stores FALSE's word, ...7776 (1964 p.20; 1967 p.98), unconverted as any unlike type is (1964 p.83; 1967 p.96), so lights 1-14 are left lit.
