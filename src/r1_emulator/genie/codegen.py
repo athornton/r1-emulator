@@ -26,6 +26,7 @@ from .analyse import (
     Symbol,
     rearrange_in,
 )
+from .analyse_complex import parameter_words
 from .commands import Commands, _Loop, calls_in
 from .dialect import GenieError
 from .emit import REGISTER_TEXT, Mark, absolute, negated
@@ -228,7 +229,7 @@ class Generator(Commands):
         single scalar is stored in the program (`single_parameter_label`);
         otherwise the parameters are reached through PF.
         """
-        k = len(self.params)
+        k = parameter_words(self.params)  # a complex one counts two
         first = self.params[0] if k == 1 else None
         self.fast = first is not None and first.name in self.fast_parameters
         self.single_store = (
@@ -253,7 +254,7 @@ class Generator(Commands):
         @B6-d(k+10)``, ``PF RPA,WTG END+1`` when PF holds the parameters
         (planner's call 2).
         """
-        k = len(self.params)
+        k = parameter_words(self.params)  # p (1967 p.83)
         self.pending = "←BGIN"
         if self.fast:
             self.emit("RPA,WTG", "END", setu="PF")

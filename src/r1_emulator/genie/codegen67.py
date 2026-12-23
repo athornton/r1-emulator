@@ -24,7 +24,8 @@ not at ←T7ST.  A recursive program (RSEQ) keeps its PF setting, its p
 parameters and its i private words on the B6-list (p.84-86): parameters
 at PF-p ... PF-1, privates (internal scalars, a single scalar parameter,
 ←Pn, ←INCk, ←FINk) at PF+1 ... PF+i.  An ORG program has no prologue
-and ends ``TRA Z`` (p.49).
+and ends ``TRA Z`` (p.49).  A complex parameter counts as two, its real
+and imaginary parts' words (p.83), so p counts words.
 
 Calls (p.91, p.94-95; p.61-64): the library and other programs are
 called by name, ``TSR *REF`` through the program's reference word; only
@@ -77,6 +78,7 @@ from ..asm import ap2_name, is_operation
 from ..spirel import DITTO
 from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol
+from .analyse_complex import parameter_word, parameter_words
 from .codegen import Generator
 from .complex67 import DITTO_LABEL
 from .complexns67 import ComplexNonScalar1967
@@ -195,7 +197,9 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         self.standard_frame()
         if self.recursive:
             self.on_list = (
-                0 if self.fast or self.single_store else len(self.params)
+                0
+                if self.fast or self.single_store
+                else parameter_words(self.params)
             )
             self.uses_pf = True
 
@@ -267,18 +271,23 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
     @override
     def parameter_operand(self, sym: Symbol) -> str:
         """Parameter k through its word, ``*PF+k-1`` (1967 p.88); in an
-        RSEQ, ``*PF-(p-k+1)`` (p.85).
+        RSEQ, ``*PF-(p-k+1)`` (p.85).  A complex parameter's imaginary
+        part is through the next word (`Complex1967.imaginary`).
         """
         return "*" + self.parameter_word_operand(sym)
 
     @override
     def parameter_word_operand(self, sym: Symbol) -> str:
         """Parameter k's word, ``PF+k-1`` (1967 p.88); in an RSEQ,
-        ``PF-(p-k+1)`` (p.85).
+        ``PF-(p-k+1)`` (p.85).  k counts words: "Each complex parameter
+        is counted as two parameters, the real part followed by the
+        imaginary part" (p.83), so a complex parameter before SYM moves
+        it on by two.
         """
+        k = parameter_word(self.params, sym)
         if self.recursive:
-            return f"PF-d{self.on_list - sym.param_index + 1}"
-        return pf(sym.param_index)
+            return f"PF-d{self.on_list - k + 1}"
+        return pf(k)
 
     @override
     def single_parameter_label(self, sym: Symbol) -> str:
@@ -442,6 +451,9 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         """
         if (word := self.passed_function(arg)) is not None:
             self.emit("CLA+2", word, "B6+1")
+            return
+        if self.complex_argument(arg):
+            self.push_complex(arg)  # two words (1967 p.91)
             return
         if isinstance(arg, Name) and arg.name == "Z":
             # The Z register's address, 0: "actually zero on the B6-list"

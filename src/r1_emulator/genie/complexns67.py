@@ -42,7 +42,10 @@ LENGTH, ROW, COL, VSPACE and MSPACE of a complex argument are CLENG,
 CROW, CCOL, CVSPA and CMSPA (planner's call 110), each complex argument
 two words on the B6-list, the reference words of its real part and its
 ditto (LIB67 p.17: "Each complex argument is actually two arguments ...
-Two words are used on the B6-list for each complex argument").
+Two words are used on the B6-list for each complex argument").  A
+program's complex arguments are pushed the same way (1967 p.80, p.91;
+`push_complex`), and a complex vector or matrix RESULT is left in CSTAR
+(p.87; planner's call 106).
 
 Choices where the manuals are silent (each is also noted where it is
 made):
@@ -52,9 +55,14 @@ made):
   template's ``CLA CSTAR,U->PF`` changes.
 - A scalar operand of CSMMP or CSMDV is made before the non-scalar, and
   kept in a ←Qn pair if the non-scalar's code may change CMPLX.
-- A complex ARRAY (1967 p.13) is refused, as is a computed complex
-  argument of a library routine: their storage and passing wait for
-  later work (``not implemented yet``).
+- A computed complex vector or matrix argument, of a program or of
+  CLENG, CROW or CCOL, is made in CSTAR and moved to a fresh pair ←Qn by
+  the template's second half, pushed as ``*←Qn`` and ``*←Qn+1``, and
+  freed after the call by the template's two STEX calls (`push_complex`,
+  `release`): 1967 p.91 names the pair and frees a non-scalar ←Pn, and
+  shows no code.
+- A complex ARRAY (1967 p.13) is refused: its storage waits for later
+  work (``not implemented yet``).
 """
 
 from __future__ import annotations
@@ -62,8 +70,8 @@ from __future__ import annotations
 from typing import override
 
 from ..asm import ap2_name
-from .analyse import Storage, Symbol, rearrange_in
-from .complex67 import DITTO_LABEL, LATER_ARRAYS, LATER_CALLS, Complex1967
+from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
+from .complex67 import DITTO_LABEL, LATER_ARRAYS, Complex1967
 from .library import Shape, Type
 from .nodes import BinOp, Call, Complex, Erase, Expr, Name, Sub
 from .nonscalar import minus
@@ -71,6 +79,7 @@ from .nonscalar import minus
 __all__ = ["ComplexNonScalar1967"]
 
 _CSTAR = "CSTAR"
+_RESULT = "RESUL"  # ap2_name("RESULT"): CSTAR for a complex non-scalar
 _ROUTINES = {"+": "CMADD", "-": "CMSUB", "*": "CMMPY"}
 _SPACES = frozenset({"CVSPA", "CMSPA", "CLENG", "CROW", "CCOL"})
 """The complex forms of VSPACE, MSPACE, LENGTH, ROW and COL (planner's
@@ -79,6 +88,14 @@ call 110), whose arguments go on the B6-list."""
 
 class ComplexNonScalar1967(Complex1967):
     """The complex vectors and matrices of `codegen67.Generator1967`."""
+
+    def __init__(
+        self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
+    ) -> None:
+        self.held_pairs: set[str] = set()
+        """The pairs ←Qn that hold computed complex non-scalar arguments
+        (`hold_pair`), freed after each call (`release`)."""
+        super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- operands
 
@@ -94,11 +111,21 @@ class ComplexNonScalar1967(Complex1967):
         return sym
 
     def plain(self, sym: Symbol) -> None:
-        """Refuse a complex ARRAY and a complex non-scalar parameter."""
+        """Refuse a complex ARRAY."""
         if sym.shape is Shape.ARRAY:
             self.not_yet(LATER_ARRAYS)
-        if sym.storage is not Storage.EXTERNAL or sym.fixed is not None:
-            self.not_yet(LATER_CALLS)
+
+    def pair_word(self, sym: Symbol) -> str:
+        """Return the first of the two words that hold the complex vector
+        or matrix SYM's codeword addresses, real then imaginary: its
+        reference word, ditto's after it (1967 p.80), or its parameter
+        word, the imaginary part's after it (p.83, p.91).  ``CLA,DBL``
+        of it loads both.
+        """
+        self.plain(sym)
+        if sym.storage is Storage.PARAMETER:
+            return self.parameter_word(sym)
+        return self.ref(sym)
 
     def cstar(self) -> str:
         """Return the label of CSTAR's reference word, ditto's after it."""
@@ -129,10 +156,14 @@ class ComplexNonScalar1967(Complex1967):
                 self.pair(re, im, "CMCON", Type.FLOAT)
             case BinOp():
                 self.complex_operation(e)
-            case Name() | Call():  # a complex function, or MRE ... MCART
-                if isinstance(e, Call):
-                    self.call(e)  # refuses it
-                self.not_yet(LATER_CALLS)
+            case Call(name=n) if ap2_name(n) in self.library:
+                self.call(e)  # MRE ... MCART: refused until Tasks 18-19
+            case Call():
+                # A program's complex non-scalar RESULT is left in CSTAR
+                # (1967 p.87; planner's call 106).
+                self.call_into_accumulator(e)
+            case Name(name=n):  # a complex function executed implicitly
+                self.call_into_accumulator(Call(n, ()))
             case Sub():
                 self.not_yet(LATER_ARRAYS)
             case _:  # pragma: no cover - analysis types no other
@@ -260,8 +291,13 @@ class ComplexNonScalar1967(Complex1967):
         `cstar_to_b1`.  The STEX calls have no ``SPF *END+1`` after them,
         as printed.
         """
-        self.plain(target)
-        self.emit("CLA,DBL", self.ref(target), "R->B1")
+        if target.name == _RESULT:
+            # RESULT of a complex non-scalar is CSTAR (1967 p.87), where
+            # `make_accumulator` left the value: a named one copied by
+            # CMCPY with B1 null (planner's call 106; INVERT words
+            # 515-527).
+            return
+        self.emit("CLA,DBL", self.pair_word(target), "R->B1")
         self.free_pair_at_b1()
         self.cstar_to_b1()
 
@@ -325,8 +361,7 @@ class ComplexNonScalar1967(Complex1967):
             if not self.is_complex(sym):
                 super().erase(Erase((name,), line=st.line))
                 continue
-            self.plain(sym)
-            self.emit("CLA,DBL", self.ref(sym), "R->B1")
+            self.emit("CLA,DBL", self.pair_word(sym), "R->B1")
             self.free_pair_at_b1()
             if self.uses_pf:
                 self.emit("SPF", "@*END+1")
@@ -342,14 +377,114 @@ class ComplexNonScalar1967(Complex1967):
         if ap2_name(c.name) not in _SPACES:
             super().call(c)
             return
+        outer, self.held = self.held, []
         for arg in c.args:
             if self.type_of(arg) is not Type.COMPLEX:
                 self.push(arg)
-                continue
-            sym = self.complex_nonscalar(arg)
-            if sym is None:
-                self.not_yet(LATER_CALLS)  # a computed complex argument
-            ref = self.ref(sym)
-            self.emit("CLA+2", ref, "B6+1")
-            self.emit("CLA+2", ref + DITTO_LABEL, "B6+1")
+            else:
+                self.push_complex(arg)
         self.tsr(self.routine(ap2_name(c.name)))
+        self.release()
+        self.held = outer
+
+    # -------------------------------------------------------- arguments
+
+    def push_complex(self, arg: Expr) -> None:
+        """Push the complex argument ARG as two words, the first
+        addressing its real part and the second its imaginary part (1967
+        p.80, p.91; LIB67 p.17).
+
+        - A complex vector or matrix, or a complex parameter, pushes its
+          two words, ``CLA+2 A,B6+1`` and ``CLA+2 A.,B6+1`` (ditto's
+          reference word), or the parameter's two words.
+        - A named complex scalar pushes its parts' addresses, ``Z BAU+2
+          @*G,B6+1`` and ``Z BAU+2 @*G.,B6+1`` for an external, as an
+          external real scalar's is pushed (p.88-89, p.91).
+        - A computed complex scalar, an element, or a constant is stored
+          in a fresh pair ←Qn, "then each part is treated like a
+          non-complex parameter" (p.91): ``Z BAU+2 @←Qn,B6+1`` and
+          ``Z BAU+2 @←Qn+1,B6+1``.
+        - A computed complex vector or matrix is made in CSTAR and moved
+          to a fresh pair ←Qn (`hold_pair`), which is pushed as
+          ``*←Qn`` and ``*←Qn+1``, each with the ``*`` bit as a real
+          ←Pn is (`NonScalarWalk.push`), and freed after the call
+          (`release`).
+        """
+        sym = self.symbol(arg.name) if isinstance(arg, Name) else None
+        if sym is not None and (
+            sym.storage is Storage.PARAMETER or sym.shape is not Shape.SCALAR
+        ):
+            word = self.pair_word(sym)
+            self.emit("CLA+2", word, "B6+1")
+            self.emit("CLA+2", self.imaginary_word(word), "B6+1")
+            return
+        if self.shape_of(arg) is not Shape.SCALAR:
+            pair = self.hold_pair(arg)
+            for part in (pair, self.imaginary(pair)):
+                self.emit("CLA", "@" + part, "U->B1")
+                self.emit("BNA+2", self.star_word(), "B6+1", setu="B1")
+            return
+        at = self.pair_at(arg) if sym is not None else None
+        if at is None:
+            at = self.new_pair()
+            self.complex_value(rearrange_in(self.info, arg))
+            self.emit("STO,DBL", at)
+        for part in (at, self.imaginary(at)):
+            self.emit("BAU+2", "@" + part, "B6+1", setu="Z")
+
+    def imaginary_word(self, word: str) -> str:
+        """Return the word after WORD, a pair's first: ditto's reference
+        word, or the next parameter word.
+        """
+        if word.startswith("PF"):
+            return self.imaginary(word)
+        return word + DITTO_LABEL
+
+    def hold_pair(self, arg: Expr) -> str:
+        """Leave the computed complex vector or matrix ARG at a fresh pair
+        ←Qn: made in CSTAR, whose two codewords move there by the store
+        template's second half (`cstar_to_b1`), as a real one is moved
+        to ←Pn (`NonScalarWalk.hold`; 1967 p.91: "Complex quantities are
+        stored as pairs named ←Q1, ←Q2, etc.").  ←Qn is null here, since
+        `release` frees it after every call.
+        """
+        self.complex_accumulate(rearrange_in(self.info, arg))
+        pair = self.new_pair()
+        self.emit("CLA", "@" + pair, "U->B1")
+        self.cstar_to_b1()
+        self.held.append(pair)
+        self.held_pairs.add(pair)
+        return pair
+
+    @override
+    def release(self) -> None:
+        """Free the complex pairs `hold_pair` filled for the call just
+        made, both halves through STEX as ERASE frees them (1967 p.91:
+        "A non-scalar at ←Pn is freed upon return"; p.95), U kept on the
+        B6-list meanwhile; the real ←Pn as `NonScalarWalk.release`.
+        """
+        pairs = [name for name in self.held if name in self.held_pairs]
+        self.held = [name for name in self.held if name not in pairs]
+        super().release()
+        if not pairs:
+            return
+        self.emit("STO", "B6", "B6+1")
+        for pair in pairs:
+            self.emit("CLA", "@" + self.imaginary(pair), "U->B1")
+            self.free_pair_at_b1()
+        if self.uses_pf:
+            self.emit("SPF", "@*END+1")
+        self.emit("CLA", "B6-1", "B6-1")
+
+    @override
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """Push a single complex argument on the B6-list, as a group's
+        would, not in T7: it is two words (1967 p.83: "Each complex
+        parameter is counted as two parameters"; p.91).  The rest as
+        `NonScalarWalk.single`.
+        """
+        if self.complex_argument(arg):
+            self.push_complex(arg)
+            self.tsr(target)
+            return
+        super().single(arg, key, target)

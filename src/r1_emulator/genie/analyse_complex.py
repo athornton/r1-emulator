@@ -42,7 +42,12 @@ if TYPE_CHECKING:
     from .dialect import GenieError
     from .nodes import Expr, LetItem
 
-__all__ = ["ComplexAnalyser"]
+__all__ = [
+    "ComplexAnalyser",
+    "parameter_width",
+    "parameter_word",
+    "parameter_words",
+]
 
 _PARTS = frozenset({Type.INTEGER, Type.FLOAT})
 
@@ -241,3 +246,27 @@ class ComplexAnalyser:
         value = cast("Complex", item.value)
         re, im = cast("Num", value.re), cast("Num", value.im)
         return float(re.value), float(im.value)
+
+
+# -- parameters (1967 p.83, p.91)
+
+
+def parameter_width(sym: Symbol) -> int:
+    """Return the words the parameter SYM takes: two for a complex one,
+    the real part, then the imaginary part (1967 p.83: "Each complex
+    parameter is counted as two parameters"; p.91).  A function passed as
+    a parameter is one word, its ``*`` codeword address (p.16).
+    """
+    return 2 if sym.type is Type.COMPLEX and not sym.function else 1
+
+
+def parameter_words(params: Sequence[Symbol]) -> int:
+    """Return p, the words of the parameters PARAMS (1967 p.83)."""
+    return sum(parameter_width(p) for p in params)
+
+
+def parameter_word(params: Sequence[Symbol], sym: Symbol) -> int:
+    """Return k, counted from 1, of the parameter SYM's first word among
+    PARAMS: a complex parameter before it counts two (1967 p.83).
+    """
+    return parameter_words(params[: sym.param_index - 1]) + 1

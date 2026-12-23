@@ -35,7 +35,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, override
 
 from ..word import WORD_MASK
-from .analyse_complex import ComplexAnalyser
+from .analyse_complex import ComplexAnalyser, parameter_words
 from .dialect import GenieError, not_yet, refused_1964
 from .library import (
     COMPLEX_PARTS_1967,
@@ -846,7 +846,7 @@ class ExpressionAnalyser(ComplexAnalyser):
         if not (isinstance(self.unit, Program) and self.unit.kind == "RSEQ"):
             return []
         single = ""
-        if len(self.params) == 1 and not self.params[0].register:
+        if parameter_words(self.params) == 1 and not self.params[0].register:
             if self.params[0].shape is Shape.SCALAR:
                 single = self.params[0].name
         out: dict[str, Symbol] = {}

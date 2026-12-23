@@ -45,23 +45,33 @@ made):
   ``STO,DBL`` through the name's reference word, which reaches the
   ditto's block too (AL68 p.9), not by two stores.
 
+Parameters and results (1967 p.83, p.87, p.91; planner's call 106): a
+complex parameter is two words, the real part's address then the
+imaginary part's, so ``*PF+k`` reaches its value with a DBL order
+(`imaginary`); a complex scalar RESULT is stored in CMPLX, and the caller
+loads U and R from CMPLX after the call.  Arguments are pushed by
+`complexns67.ComplexNonScalar1967.push_complex`.  Within one compile a
+complex argument must meet a complex parameter (`complex_parameters`;
+our check).
+
 Complex vectors and matrices are `complexns67.ComplexNonScalar1967`'s,
 which extends this mixin.  What the later tasks of milestone 3 generate
 is refused with ``not implemented yet: ... (milestone 3)``: complex
-ARRAYs; complex parameters, results, and calls of programs with complex
-arguments or results (Task 15); complex input and output, and SCRIBE of
-a complex argument (Task 16); and the complex routines other than RE,
-IM, MOD and those of `complexns67` (Tasks 18 and 19).
+ARRAYs; complex input and output, and SCRIBE of a complex argument (Task
+16); and the complex routines other than RE, IM, MOD and those of
+`complexns67` (Tasks 18 and 19).
 """
 
 from __future__ import annotations
 
+import re
 from typing import override
 
 from ..asm import ap2_name
 from ..word import float_word
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
-from .dialect import not_yet
+from .analyse_complex import parameter_width
+from .dialect import GenieError
 from .library import COMPLEX_FORMS_1967, GENERIC_NONSCALAR, Shape, Type
 from .nodes import (
     BinOp,
@@ -90,10 +100,13 @@ register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
 LATER_ARRAYS = "complex ARRAYs"
 NOT_SCALAR = "a complex vector or matrix as a scalar operand"
 """What `Complex1967.scalar_operands` refuses; analysis leaves none."""
-LATER_CALLS = "complex parameters, results and calls"  # Task 15
 LATER_IO = "complex input and output"  # Task 16
 
 _CMPLX = "CMPLX"
+_RESULT = "RESUL"  # ap2_name("RESULT"): CMPLX for a complex scalar (p.87)
+_PAIR = 2  # the words of a complex value (1967 p.91)
+_PF_WORD = re.compile(r"(\*?)PF(?:([+-])d(\d+))?")
+"""A parameter's operand (``*PF+d2``), or an RSEQ's private word."""
 _CMPLX_AT = "*" + _CMPLX  # CMPLX's operand (`Complex1967.cmplx`)
 _ROUTINES = {"+": "CADD", "-": "CSUB", "*": "CMPY", "/": "CDIV"}
 _POWERS = {Type.INTEGER: "CXEXP", Type.FLOAT: "CFEXP", Type.COMPLEX: "CCEXP"}
@@ -115,10 +128,6 @@ class Complex1967(NonScalarWalk, Text1967):
         """The pairs ←Qn so far (planner's call 98)."""
         self.constant_pairs: dict[tuple[int, int], str] = {}
         """Each complex constant's two words -> its pair ←Kn (call 98)."""
-        resul = info.symbols.get("RESUL")
-        params = [p for p in info.params if p.type is Type.COMPLEX]
-        if params or (resul is not None and resul.type is Type.COMPLEX):
-            raise not_yet(info.complex_line or 0, LATER_CALLS, milestone=3)
         super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- storage
@@ -145,8 +154,10 @@ class Complex1967(NonScalarWalk, Text1967):
 
     @override
     def ref(self, sym: Symbol) -> str:
-        """Give a complex external's reference word ditto's after it."""
-        if sym.type is Type.COMPLEX:
+        """Give a complex external's reference word ditto's after it; a
+        complex function's is one word, its program's (1967 p.91).
+        """
+        if sym.type is Type.COMPLEX and not sym.function:
             return self.pair_ref(sym)
         return super().ref(sym)
 
@@ -189,13 +200,17 @@ class Complex1967(NonScalarWalk, Text1967):
     @staticmethod
     def imaginary(at: str) -> str:
         """Return the operand of the imaginary part of the pair whose real
-        part is the operand AT: ditto's reference word for an external,
-        the next word otherwise.
+        part is the operand AT: through the next parameter word for a
+        complex parameter (``*PF+d1`` for ``*PF``; 1967 p.83, p.91), the
+        next private word in an RSEQ (``PF+d3`` for ``PF+d2``), ditto's
+        reference word for an external, and the next word otherwise.
         """
+        if (m := _PF_WORD.fullmatch(at)) is not None:
+            k = int(m[3] or 0) * (-1 if m[2] == "-" else 1) + 1
+            word = "PF" if k == 0 else f"PF+d{k}" if k > 0 else f"PF-d{-k}"
+            return m[1] + word
         if at.startswith("*"):
             return at + DITTO_LABEL
-        if at.startswith("PF+d"):
-            return f"PF+d{int(at[4:]) + 1}"
         return at + "+1"
 
     # -------------------------------------------------------- types
@@ -301,17 +316,22 @@ class Complex1967(NonScalarWalk, Text1967):
                 self.emit("CLA,DBL", self.complex_element(e, store=False))
                 return False
             case Call():
-                self.call(e)  # refuses it: a complex function, or routine
-                raise AssertionError(e)  # pragma: no cover
-            case Name():  # a complex function executed implicitly
-                return self.not_yet(LATER_CALLS)
+                # A program's complex RESULT is left in CMPLX (1967 p.87;
+                # planner's call 106); the END sequence's ``T7 TRA PF``
+                # sets U from T7, so U and R are loaded from CMPLX.  A
+                # complex routine not yet generated is refused by `call`.
+                self.call(e)
+                self.emit("CLA,DBL", self.cmplx())
+                return True
+            case Name(name=n):  # a complex function executed implicitly
+                return self.computed(Call(n, ()))
             case _:  # pragma: no cover - analysis types no other
                 return self.not_yet(f"the complex value {type(e).__name__}")
 
     def pair_at(self, e: Expr) -> str | None:
         """Return the operand of E's real part if E needs no code: a
         named complex scalar, a complex LET constant, or a constant
-        ``x+/y``.  A complex function's name is a call (Task 15).
+        ``x+/y``.  A complex function's name is a call (`computed`).
         """
         match e:
             case Name(name=n):
@@ -325,8 +345,13 @@ class Complex1967(NonScalarWalk, Text1967):
                         return self.storage_label(sym)
                     case Storage.EXTERNAL:
                         return "*" + self.ref(sym)
-                    case _:
-                        return self.not_yet(LATER_CALLS)
+                    case Storage.PARAMETER:
+                        # Its two words, real then imaginary (1967 p.91).
+                        return self.parameter_operand(sym)
+                    case _ if sym.name == _RESULT:
+                        return self.cmplx()  # 1967 p.87
+                    case _:  # pragma: no cover - no other complex scalar
+                        return self.not_yet(f"the complex {sym.name}")
             case Complex(re=re, im=im):
                 parts = _constant(re), _constant(im)
                 if parts[0] is None or parts[1] is None:
@@ -454,8 +479,6 @@ class Complex1967(NonScalarWalk, Text1967):
         sym = self.symbol(sub.base)
         if sym.shape is Shape.ARRAY:
             self.not_yet(LATER_ARRAYS)
-        if sym.storage is Storage.PARAMETER:
-            self.not_yet(LATER_CALLS)
         return self.element(sub, store=store)
 
     # -------------------------------------------------------- RE, IM, MOD
@@ -482,22 +505,44 @@ class Complex1967(NonScalarWalk, Text1967):
             return
         if key in _COMPLEX_ROUTINES:
             self.not_yet(f"the complex routine {key}")
-        if key not in self.library and (
-            self.type_of(c) is Type.COMPLEX
-            or any(self.complex_argument(a) for a in c.args)
-        ):
-            self.not_yet(LATER_CALLS)
+        if key not in self.library:
+            self.complex_parameters(c)
         super().call(c)
 
     def complex_argument(self, arg: Expr) -> bool:
-        """Say whether ARG, an argument, is complex.  A library function
-        passed by its name alone (1967 p.16) is not.
+        """Say whether ARG, an argument, is complex, and so two words
+        (1967 p.91).  A function passed by its name alone (1967 p.16) is
+        one word, its ``*`` codeword address.
         """
-        if isinstance(arg, Name) and ap2_name(arg.name) not in (
-            self.info.symbols
-        ):
-            return False
+        if isinstance(arg, Name):
+            sym = self.info.symbols.get(ap2_name(arg.name))
+            if sym is None or sym.function:
+                return False
         return self.type_of(arg) is Type.COMPLEX
+
+    def complex_parameters(self, c: Call) -> None:
+        """Refuse a call of a program of the compile whose complex and
+        real parameters the arguments do not match.
+
+        A complex argument is two words and a complex parameter takes
+        two (1967 p.83, p.91), so a mismatch would shift every word
+        after it, and a single real argument would go to T7 where two
+        words on the B6-list are read.  The manuals give no check and no
+        conversion; within one compile the compiler sees both sides, so
+        it is an error here (our choice).  A program compiled apart is
+        not checked.
+        """
+        params = self.info.callees.get(ap2_name(c.name), [])
+        for k, (arg, param) in enumerate(zip(c.args, params, strict=False)):
+            want = parameter_width(param) == _PAIR
+            if self.complex_argument(arg) != want:
+                what = "complex" if want else "not complex"
+                raise GenieError(
+                    self.line,
+                    f"argument {k + 1} of {c.name}: its parameter "
+                    f"{param.name} is {what}, and a complex value is two "
+                    "words (1967 p.91)",
+                )
 
     # -------------------------------------------------------- stores
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..asm import ap2_name, assemble
 from .analyse import ProgramInfo, analyse_set
+from .analyse_complex import parameter_words
 from .codegen import Generated, Generator
 from .codegen64 import Generator1964
 from .codegen67 import Generator1967
@@ -124,12 +125,20 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
         i for d in sets for i in analyse_set(d, dialect, fast_callees=callees)
     ]
     fast = frozenset(callees)
+    params = {info.name: info.params for info in infos}
     for info in infos:
+        info.callees = params
         gen = _generate(info, fast)
         own = info.symbols.get(info.name)
         fixed = own.fixed if own is not None else None
         out.programs.append(
-            _compiled(info.name, gen.ap1, gen.refs, fixed, len(info.params))
+            _compiled(
+                info.name,
+                gen.ap1,
+                gen.refs,
+                fixed,
+                parameter_words(info.params),
+            )
         )
         out.ap1 += gen.ap1
         out.comments += info.comments

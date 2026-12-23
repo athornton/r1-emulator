@@ -227,6 +227,9 @@ class ProgramInfo:
     io_copies: list[Symbol] = field(default_factory=list)
     """An RSEQ's private words that an I/O list names, in order of first
     I/O use: each is listed through a word ``←IOn`` (planner's call 78)."""
+    callees: dict[str, list[Symbol]] = field(default_factory=dict)
+    """The parameters of each program of the compile, by name, which the
+    compiler sets: a complex one is two words (1967 p.91)."""
 
 
 # ------------------------------------------------------------ analysis

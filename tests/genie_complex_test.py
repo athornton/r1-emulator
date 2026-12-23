@@ -562,7 +562,6 @@ def test_a_part_out_of_range_stops() -> None:
 # ------------------------------- Task 13: complex scalar code generation
 
 LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
-LATER_CALLS = "complex parameters, results and calls"  # Task 15
 LATER_IO = "complex input and output"  # Task 16
 ARRAYS = "complex ARRAYs"
 
@@ -977,34 +976,6 @@ def test_declared_complex_externals_alone_compile() -> None:
             ("COMPLEX VECTOR V", "VECTOR W"),
             5,
             "the complex routine MRE",
-        ),
-        # Task 15: complex parameters, results and calls; a computed
-        # complex argument of a library routine too.
-        (
-            tp("K = LENGTH(V+W)"),
-            ("COMPLEX VECTORS V,W", "INTEGER K"),
-            5,
-            LATER_CALLS,
-        ),
-        (
-            ("F(D).=SEQ", "    X = 1.0", "END"),
-            ("COMPLEX D",),
-            3,
-            LATER_CALLS,
-        ),
-        (
-            ("F(D).=SEQ", "    RESULT = 1.0+/2.0", "END"),
-            ("COMPLEX FUNCTION F",),
-            4,
-            LATER_CALLS,
-        ),
-        (tp("Y = P(X+/X)"), ("FUNCTION P",), 4, LATER_CALLS),
-        (tp("EXECUTE P(G)"), ("FUNCTION P", "COMPLEX G"), 5, LATER_CALLS),
-        (
-            tp("G = Q(1.0)"),
-            ("COMPLEX FUNCTION Q", "COMPLEX G"),
-            5,
-            LATER_CALLS,
         ),
         # Task 16: complex input and output.
         (tp("PRINT G"), ("COMPLEX G",), 4, LATER_IO),
@@ -1702,3 +1673,329 @@ def test_complex_storage_across_reorganizations() -> None:
     for name in ("A", "D"):
         for g, w in zip(cm(result, name).rows, a.rows, strict=True):
             assert g == pytest.approx(w, rel=1e-8)
+
+
+# ------------------------------- Task 15: complex parameters and results
+
+
+def _ap1(cs: CompiledSet, name: str) -> list[str]:
+    """Return program NAME's AP1 lines, comments dropped."""
+    p = next(p for p in cs.programs if p.name == name)
+    return [x.split(";")[0].rstrip() for x in p.ap1.splitlines()]
+
+
+def test_complex_scalar_function() -> None:
+    # 1967 p.87: a complex scalar RESULT is left in CMPLX (planner's call
+    # 106); the caller loads U and R from CMPLX, since END's T7 TRA PF
+    # sets U.  A single complex argument is two words on the B6-list
+    # (p.83: "Each complex parameter is counted as two parameters").
+    sq = ("SQ(X).=SEQ", "    RESULT = X*X", "END")
+    define = ("COMPLEX X,G,H", "COMPLEX FUNCTION SQ")
+    cs, result = run13(
+        *sq, *tp("G = SQ(1.+/2.)", "H = SQ(G) + SQ(G+G)"), define=define
+    )
+    close(pair(result, "G"), -3 + 4j)
+    close(pair(result, "H"), 5 * (-3 + 4j) ** 2)
+    sq_lines = _ap1(cs, "SQ")
+    assert " STO,DBL *CMPLX" in sq_lines
+    assert sq_lines[sq_lines.index("END TRA @*137") + 1] == " SB6 @Z"
+    lines = _ap1(cs, "TP")
+    k = lines.index(" CLA,DBL ←K1")
+    assert lines[k : k + 7] == [
+        " CLA,DBL ←K1",
+        " STO,DBL ←Q1",  # "Complex quantities are stored as pairs" (p.91)
+        " Z BAU+2 @←Q1,B6+1",
+        " Z BAU+2 @←Q1+1,B6+1",
+        " TSR *SQ",
+        " CLA,DBL *CMPLX",
+        " STO,DBL *G",
+    ]
+    # An external's two parts, through its and ditto's reference words.
+    assert " Z BAU+2 @*G,B6+1" in lines
+    assert " Z BAU+2 @*G.,B6+1" in lines
+    # A complex function's reference word is one word, its program's.
+    assert "SQ REF *SQ" in lines
+    assert not any(x.startswith("SQ. REF") for x in lines)
+
+
+def test_complex_matrix_function() -> None:
+    # Planner's call 106: a complex non-scalar RESULT is left in CSTAR;
+    # RESULT = A copies A there by CMCPY with B1 null (INVERT words
+    # 515-527), and the caller stores CSTAR by p.95's template.
+    cs = compile_source(
+        program_set(
+            "DBL(A).=SEQ",
+            "    RESULT = A+A",
+            "END",
+            "CP(A).=SEQ",
+            "    RESULT = A",
+            "END",
+            *tp("DATA R,J", "A = R+/J", "B = DBL(A)", "C = CP(A)"),
+            define=(
+                "COMPLEX MATRICES A,B,C",
+                "MATRICES R,J",
+                "COMPLEX MATRIX FUNCTION DBL,CP",
+            ),
+        ),
+        G67,
+    )
+    result = run_1967(cs.programs, entry="TP", data=_MATS)
+    assert result.halt is Halt.HTR, result.detail
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    same(cm(result, "B"), a + a)
+    same(cm(result, "C"), a)
+    cp = _ap1(cs, "CP")
+    k = cp.index(" CLA PF,U->B2")
+    assert cp[k : k + 2] == [" CLA PF,U->B2", " Z TSR *CMCPY,U->B1"]
+    for name in ("CP", "DBL"):
+        assert " CLA CSTAR,U->PF" not in _ap1(cs, name)  # no store
+    assert " CLA PF,U->B1" in _ap1(cs, "DBL")
+    tp_lines = _ap1(cs, "TP")
+    k = tp_lines.index(" TSR *DBL")
+    assert tp_lines[k - 2 : k + 2] == [
+        " CLA+2 A,B6+1",
+        " CLA+2 A.,B6+1",
+        " TSR *DBL",
+        " CLA,DBL B,R->B1",
+    ]
+
+
+def test_complex_parameter_frame() -> None:
+    # 1967 p.83: a complex parameter counts two, so P(B) has the
+    # multi-parameter frame (INVERT's, p.79 word 1), with B at PF+0 and
+    # its ditto at PF+1 (INVERT's "PARAMETERS AT PF+").
+    cs = compile_source(
+        program_set(
+            "P(B).=SEQ",
+            "    B_(1,2) = 5.0+/6.0",
+            "    G = B_(2,1)",
+            "    C = B",
+            "    B = C*(2.0+/0.0)",
+            "END",
+            *tp("DATA R,J", "A = R+/J", "EXECUTE P(A)"),
+            define=(
+                "COMPLEX MATRICES A,B,C",
+                "MATRICES R,J",
+                "COMPLEX G",
+                "FUNCTION P",
+            ),
+        ),
+        G67,
+    )
+    lines = _ap1(cs, "P")
+    k = lines.index("←BGIN -Z TRA @*136,U->R")
+    assert lines[k : k + 3] == [
+        "←BGIN -Z TRA @*136,U->R",
+        " SPF @B6-d12",
+        " PF RPA,WTG END+1",
+    ]
+    assert " STO,DBL *PF" in lines  # B_(1,2) through PF, ditto PF+1
+    assert " CLA,DBL *PF" in lines
+    assert " CLA PF,U->B2" in lines  # C = B: CMCPY of B's codeword
+    assert " CLA,DBL PF,R->B1" in lines  # B = ...: both of B's words
+    assert lines[lines.index("END TRA @*137") + 1] == " SB6 @Z"
+    result = run_1967(cs.programs, entry="TP", data=_MATS)
+    assert result.halt is Halt.HTR, result.detail
+    a = CM([[1 + 0.5j, 5 + 6j], [3 + 2j, 4 + 0.25j]], vector=False)
+    same(cm(result, "C"), a)
+    same(cm(result, "A"), a * 2)
+    close(pair(result, "G"), 3 + 2j)
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_mixed_parameters() -> None:
+    # p.83: X, complex, is PF+0 and PF+1, so K is PF+2, and p is 3.
+    cs, result = run13(
+        "F(X,K).=SEQ",
+        "    RESULT = X*K",
+        "END",
+        "R(K,X).=RSEQ",
+        "    RESULT = X*K",
+        "END",
+        *tp("G = 1.0-/2.0", "H = F(G,3) + R(2,G)"),
+        define=("COMPLEX X,G,H", "COMPLEX FUNCTION F,R", "INTEGER K"),
+    )
+    close(pair(result, "H"), 5 * (1 - 2j))
+    f = _ap1(cs, "F")
+    assert " SPF @B6-d13" in f
+    assert " 53100 -*PF+d2" in f  # K
+    assert " CLA @*PF,U->B1" in f  # X
+    # In an RSEQ, parameters are at PF-p ... PF-1 (p.85): K at PF-3,
+    # X at PF-2 and PF-1; B6 is backed up by p = 3.
+    r = _ap1(cs, "R")
+    assert " 53100 -*PF-d3" in r
+    assert " CLA @*PF-d2,U->B1" in r
+    assert " T7 AB6 @77774,R->CC" in r
+
+
+_CALLS15 = (
+    "PW(X,N).=RSEQ",
+    "    RESULT = X*PW(X,N-1) if 0 < N, 1.0+/0.0",
+    "END",
+    "SC(M,S).=RSEQ",
+    "    M = M*S",
+    "END",
+    "CP(A).=SEQ",
+    "    RESULT = A",
+    "END",
+    "AD(X,A,Y,B).=SEQ",
+    "    RESULT = A*X + B*Y",
+    "END",
+    "FW(X,N).=SEQ",
+    "    RESULT = PW(X,N) - PW(X*(0.0+/1.0),N)",
+    "END",
+)
+_DEFINE15 = (
+    "COMPLEX MATRICES A,B,C,D,E",
+    "MATRICES R,J",
+    "COMPLEX G,H,X,Y,S,P1",
+    "COMPLEX MATRIX FUNCTION CP,AD",
+    "COMPLEX FUNCTION PW,FW",
+    "FUNCTION SC",
+    "INTEGER K,N,L",
+    "COMPLEX MATRIX M",
+    "COMPLEX VECTOR V",
+)
+
+
+def test_complex_calls_run() -> None:
+    # Every form of complex argument, by name and computed, in each
+    # position; recursion through an RSEQ's complex parameter (p.85);
+    # a parameter passed on; computed vector and matrix arguments,
+    # *←Qn and *←Qn+1 with the * bit (p.91), of programs and of ROW and
+    # LENGTH (LIB67 p.17: "Two words are used on the B6-list for each
+    # complex argument").
+    result = run14(
+        *_CALLS15,
+        *tp(
+            "COMPLEX Q",
+            "LET Z1=0.5+/1.0",
+            "DATA R,J",
+            "A = R+/J",
+            "B = J+/R",
+            "EXECUTE VSPACE(V,3)",
+            "H = 1.0+/0.5",
+            "Q = 2.0-/1.0",
+            "G = PW(H,3) + PW(Q,2) + PW(Z1,2) + PW(A_(1,2),2)",
+            "P1 = FW(H*Q,2) + PW(PW(H,2),2)",
+            "C = AD(H, A+B, Q*H, CP(B))",
+            "D = AD(Z1, A, H, B-A) - CP(A*B)",
+            "E = B",
+            "EXECUTE SC(E, H*Q)",
+            "K = ROW(A*B) + LENGTH(V+V) + COL(CP(A)+B)",
+        ),
+        define=_DEFINE15,
+        data=_MATS,
+    )
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    b = CM([[0.5 + 1j, -1 + 2j], [2 + 3j, 0.25 + 4j]], vector=False)
+    h, q, z1 = 1 + 0.5j, 2 - 1j, 0.5 + 1j
+    close(pair(result, "G"), h**3 + q**2 + z1**2 + (2 - 1j) ** 2)
+    close(pair(result, "P1"), 2 * (h * q) ** 2 + (h * h) ** 2)
+    same(cm(result, "C"), (a + b) * h + b * (q * h))
+    same(cm(result, "D"), a * z1 + (b - a) * h - a * b)
+    same(cm(result, "E"), b * (h * q))
+    assert _integer(result, "K") == 2 + 3 + 2
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_complex_calls_do_not_leak() -> None:
+    # Review Focus 3 for calls: each computed complex vector or matrix
+    # argument is a pair ←Qn freed by STEX after the call (1967 p.91), so
+    # 300 passes leave STEX and B6 as one pass does.
+    results = []
+    for passes in (1, 300):
+        result = run14(
+            *_CALLS15,
+            *tp(
+                "DATA R,J",
+                "A = R+/J",
+                "B = A",
+                "EXECUTE VSPACE(V,3)",
+                "G = 0.0",
+                "H = 1.0+/0.5",
+                f"FOR L = 1,1,{passes}",
+                "G = G + PW(H,3)",
+                "EXECUTE SC(B, (1.0+/0.0)/PW(H,0))",
+                "C = CP(A+B) + AD(H, A+B, H, B-A)",
+                "K = ROW(A*B) + LENGTH(V+V)",
+                "REPEAT",
+            ),
+            define=_DEFINE15,
+            data=_MATS,
+        )
+        a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+        h = 1 + 0.5j
+        close(pair(result, "G"), passes * h**3)
+        same(cm(result, "B"), a)
+        same(cm(result, "C"), (a + a) + (a + a) * h)
+        assert _integer(result, "K") == 5
+        results.append(result)
+    once, many = results
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_computed_complex_argument_pushed_with_the_star_bit() -> None:
+    cs = compile_source(
+        program_set(
+            *tp("K = ROW(A+A)"),
+            define=("COMPLEX MATRIX A", "INTEGER K"),
+        ),
+        G67,
+    )
+    lines = _ap1(cs, "TP")
+    k = lines.index(" TSR *CROW")
+    assert lines[k - 4 : k + 7] == [
+        " CLA @←Q1,U->B1",
+        " B1 BNA+2 ←NUMB,B6+1",
+        " CLA @←Q1+1,U->B1",
+        " B1 BNA+2 ←NUMB,B6+1",
+        " TSR *CROW",
+        " STO B6,B6+1",
+        " CLA @←Q1+1,U->B1",
+        " Z TSR @*135,U->B2",
+        " NOP Z,B1-1",
+        " Z TSR @*135,U->B2",
+        " CLA B6-1,B6-1",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("call", "k", "param", "what"),
+    [
+        ("G = SQ(1.0)", 1, "X", "complex"),
+        ("Y = F2(G,1.0)", 1, "U1", "not complex"),
+        ("Y = F2(1.0,G)", 2, "V1", "not complex"),
+    ],
+)
+def test_complex_argument_must_match_its_parameter(
+    call: str, k: int, param: str, what: str
+) -> None:
+    # Within one compile a complex argument, two words, must meet a
+    # complex parameter (1967 p.91): a mismatch would shift the words
+    # after it (our check; the manuals give none).
+    with pytest.raises(GenieError) as err:
+        compile_source(
+            program_set(
+                "SQ(X).=SEQ",
+                "    RESULT = X*X",
+                "END",
+                "F2(U1,V1).=SEQ",
+                "    RESULT = U1+V1",
+                "END",
+                *tp(call),
+                define=(
+                    "COMPLEX X,G",
+                    "COMPLEX FUNCTION SQ",
+                    "FUNCTION F2",
+                ),
+            ),
+            G67,
+        )
+    name = call.split("= ")[1].split("(", maxsplit=1)[0]
+    assert err.value.message == (
+        f"argument {k} of {name}: its parameter {param} is {what}, and a "
+        "complex value is two words (1967 p.91)"
+    )
