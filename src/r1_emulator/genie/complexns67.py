@@ -171,7 +171,7 @@ class ComplexNonScalar1967(Complex1967):
             case Sub():
                 self.complex_element_value(e)
             case _:  # pragma: no cover - analysis types no other
-                self.not_yet(f"the complex non-scalar {type(e).__name__}")
+                raise AssertionError(e)
 
     def complex_element_value(self, sub: Sub) -> None:
         """Copy the complex ARRAY's element SUB to CSTAR: its two

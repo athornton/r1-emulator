@@ -224,6 +224,18 @@ class ExpressionAnalyser(ComplexAnalyser):
         value = "FALSE" if e.op == "=" else "TRUE"
         self.comments.append(f"line {line}: {unlike}; the relation is {value}")
 
+    def subscripted(self, name: str, sym: Symbol, line: int) -> None:
+        """Refuse a 1967 scalar with subscripts: "any non-scalar may be
+        subscripted" (1967 p.26 rule 12), where 1964 p.22 rule 9 let any
+        operand be.
+        """
+        if self.is_1967 and sym.shape is Shape.SCALAR:
+            raise self.error(
+                line,
+                f"{name} is a scalar; subscripts select an element of a "
+                "vector, matrix or array (1967 p.26)",
+            )
+
     def subscripts(self, indices: Sequence[Expr], line: int) -> None:
         for i in indices:
             if self.expr(i, line) != (Type.INTEGER, Shape.SCALAR):
@@ -252,6 +264,12 @@ class ExpressionAnalyser(ComplexAnalyser):
                 return _num_type(e), Shape.SCALAR
             case Name(name=n):
                 sym = self.use(n, line)
+                if sym.register == "CC":  # through LET K=CC (p.15, p.19)
+                    raise self.error(
+                        line,
+                        f"{n} is CC, which is set by CC = #label and is "
+                        f"not a value ({self.cite('27', '32')})",
+                    )
                 if sym.function:
                     self.fast_argument(n, (), line)
                 if sym.storage is Storage.LABEL:
@@ -277,6 +295,7 @@ class ExpressionAnalyser(ComplexAnalyser):
                 return self.power(e, line)
             case Sub(base=b, indices=ix):
                 sym = self.use(b, line)
+                self.subscripted(b, sym, line)
                 self.subscripts(ix, line)
                 if sym.shape is Shape.ARRAY:
                     # 1967 p.26; kept for code generation (call 76)

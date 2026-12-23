@@ -136,6 +136,7 @@ __all__ = [
 ]
 
 _RESULT = "RESUL"  # ap2_name("RESULT")
+_LOOP_NAMES = 35  # ←FORk, k = 1-9, a-z (1964 p.29; commands._LOOP_DIGITS)
 
 # The registers usable as GENIE names are `Rules.registers`.  In 1964 B6
 # and PF "may not be used in Genie language" (1964 p.34); in 1967 they
@@ -338,6 +339,7 @@ class _ProgramAnalyser(LetAnalyser):
         self.aliases: dict[str, str] = {}
         self.seen: set[str] = set()
         self.loops: list[tuple[str, int]] = []
+        self.for_count = 0
         self.formats: set[str] = set()  # labels of FORMAT statements
         self.declared_order: list[str] = []
         self.complex_line: int | None = None
@@ -460,7 +462,17 @@ class _ProgramAnalyser(LetAnalyser):
         self.seen.add(key)
         if key in self.symbols:
             self.infer_pending(key, self.inferred())
-            return self.symbols[key]
+            found = self.symbols[key]
+            if key == _RESULT and found.shape is not Shape.SCALAR:
+                # A non-scalar RESULT is U*'s codeword (or CSTAR), which
+                # "may appear only on the left hand side of an equation"
+                # (1964 p.78; 1967 p.87): not read, subscripted or listed.
+                raise self.error(
+                    line,
+                    "RESULT may appear only on the left hand side "
+                    f"({self.cite('78', '87')})",
+                )
+            return found
         if sym := self.vocabulary(key, src, line):
             return sym
         # p.11 and p.83 rule 1: first on the right, floating point.  In
@@ -682,6 +694,7 @@ class _ProgramAnalyser(LetAnalyser):
         else:
             src = target.base
             sym = self.use(src, line)
+            self.subscripted(src, sym, line)
             self.subscripts(target.indices, line)
             # An ARRAY's element is a non-scalar (1967 p.26; call 47).
             shape = (
@@ -755,6 +768,16 @@ class _ProgramAnalyser(LetAnalyser):
                 "the elements of FOR are integer or floating point (1967 "
                 "p.33)",
             )
+        # The compiler names the k-th loop ←FORk and ←RPTk, "k = 1, 2,
+        # ..., 9, a, b, ... in each program" (1964 p.29; 1967 p.34): 35
+        # names, one character each.  The pages give no more (our choice).
+        self.for_count += 1
+        if self.for_count > _LOOP_NAMES:
+            raise self.error(
+                st.line,
+                f"a program has at most {_LOOP_NAMES} FOR loops, named "
+                f"←FOR1 to ←FORz ({self.cite('29', '34')})",
+            )
         self.loops.append((_key(st.param), st.line))
 
     def execute(self, st: Execute) -> list[Stmt]:
@@ -796,7 +819,19 @@ class _ProgramAnalyser(LetAnalyser):
     def io(self, st: Io) -> None:
         for name in st.names:
             sym = self.use(name, st.line)
-            if sym.storage is Storage.PARAMETER and sym.register:
+            if self.resolve(_key(name)) == _RESULT:
+                raise self.error(
+                    st.line,
+                    "RESULT may appear only on the left hand side "
+                    f"({self.cite('78', '87')})",
+                )
+            # A register named in 1964 is refused as a fast parameter is
+            # (planner's call 78): 1964 p.31 lists names "of scalars or
+            # of non-scalars", which 1967 p.38 makes explicit.
+            if sym.register and sym.storage in (
+                Storage.PARAMETER,
+                Storage.REGISTER,
+            ):
                 raise self.error(
                     st.line,
                     f"{st.verb} {name}: fast registers may not be listed "

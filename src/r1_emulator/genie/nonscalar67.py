@@ -47,7 +47,7 @@ class NonScalar1967(NonScalarWalk):
         does; analysis leaves none for 1967 GENIE.
         """
         if sym.shape is not Shape.SCALAR:
-            self.not_yet("vector and matrix operations")
+            raise AssertionError(sym.name)
 
     @override
     def copy_to_accumulator(self, sym: Symbol) -> None:

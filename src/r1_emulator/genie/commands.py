@@ -9,14 +9,14 @@ behind them are described in `codegen64` and `codegen67`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
 from ..asm import ap2_name
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .emit import Emitter, Mark, Order
-from .library import Shape, Type
+from .library import LibraryFunction, Shape, Type
 from .nodes import (
     Abs,
     Address,
@@ -88,6 +88,7 @@ class Commands(Emitter):
     fast: bool
     reserved: set[str]
     fast_callees: frozenset[str]
+    library: Mapping[str, LibraryFunction]
 
     if TYPE_CHECKING:
 
@@ -104,6 +105,8 @@ class Commands(Emitter):
         def store_u(self, target: Name | Sub) -> None: ...
         def branch_false(self, p: Pred, false: Mark) -> None: ...
         def call(self, c: Call) -> None: ...
+        def call_into_accumulator(self, c: Call) -> None: ...
+        def shape_of(self, e: Expr) -> Shape: ...
         def scratch(self, label: str) -> str: ...
         def label(self, name: str) -> str: ...
         def io(self, st: Io) -> None: ...
@@ -161,7 +164,16 @@ class Commands(Emitter):
         named = self.named_registers(eqs, call)
         if call is not None:
             self.free = [t for t in TEMPS if t not in named]
-            self.call(call)
+            lib = self.library.get(ap2_name(call.name))
+            if self.shape_of(call) is Shape.SCALAR or (
+                lib is not None and lib.explicit_only
+            ):
+                self.call(call)
+            else:
+                # EXECUTE of a vector or matrix function: its result is
+                # left in U* (or CSTAR), as any call's is (1964 p.78;
+                # 1967 p.87), and nothing stores it.
+                self.call_into_accumulator(call)
         for eq in eqs:
             self.free = [t for t in TEMPS if t not in named]
             self.equation(eq)
@@ -245,15 +257,21 @@ class Commands(Emitter):
         """Store U in a scalar, unconverted (p.83)."""
         match sym.storage:
             case Storage.REGISTER:
-                if sym.register in ("SL", "IL", "CC", ""):
-                    self.not_yet(f"a store into {sym.register or sym.name}")
+                # Analysis refuses CC = other than CC = #label, and a
+                # non-scalar RESULT, the one register named "", is stored
+                # by the non-scalar walk.
+                if sym.register in ("CC", ""):
+                    raise AssertionError(sym.name)
+                if sym.register in ("SL", "IL"):
+                    self.not_yet(f"a store into {sym.register}")
                 self.to_register(sym.register)
             case Storage.PARAMETER if self.fast:
                 self.to_register(sym.name)
             case Storage.INTERNAL | Storage.PARAMETER | Storage.EXTERNAL:
                 self.emit("STO", self.value(sym))
-            case _:  # pragma: no cover
-                self.not_yet(f"a store into {sym.name}")
+            case _:  # pragma: no cover - analysis refuses the rest
+                msg = f"a store into the {sym.storage.value} {sym.name}"
+                raise AssertionError(msg)
 
     def temporaries_for(self, exprs: Sequence[Pred]) -> None:
         """Free the T4-T6 that EXPRS and the program leave alone."""
@@ -383,8 +401,9 @@ class Commands(Emitter):
         value is stored first (condensation A), in ←INCk or ←FINk after
         END: p.86 keeps it in the code (our choice).
         """
+        # Analysis refuses a 36th FOR (1964 p.29; 1967 p.34).
         if self.loop_count == len(_LOOP_DIGITS):
-            self.not_yet(f"more than {len(_LOOP_DIGITS)} FOR loops")
+            raise AssertionError(st)
         k = _LOOP_DIGITS[self.loop_count]
         self.loop_count += 1
         if st.label:

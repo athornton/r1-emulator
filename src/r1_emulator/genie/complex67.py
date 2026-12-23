@@ -167,6 +167,11 @@ class Complex1967(NonScalarWalk, Text1967):
         complex function's is one word, its program's (1967 p.91).
         """
         if sym.type is Type.COMPLEX and not sym.function:
+            if sym.fixed is not None:
+                # A complex external with a fixed address (1967 p.18-19):
+                # where its ditto would be is open; it is not linked by
+                # name.
+                self.not_yet(f"LET #{sym.name} of a complex variable")
             return self.pair_ref(sym)
         return super().ref(sym)
 
@@ -275,7 +280,7 @@ class Complex1967(NonScalarWalk, Text1967):
         (`complexns67` codes the products of two vectors).
         """
         if any(self.shape_of(e) is not Shape.SCALAR for e in exprs):
-            self.not_yet(NOT_SCALAR)
+            raise AssertionError(NOT_SCALAR)
 
     # -------------------------------------------------------- values
 
@@ -342,7 +347,7 @@ class Complex1967(NonScalarWalk, Text1967):
             case Name(name=n):  # a complex function executed implicitly
                 return self.computed(Call(n, ()))
             case _:  # pragma: no cover - analysis types no other
-                return self.not_yet(f"the complex value {type(e).__name__}")
+                raise AssertionError(e)
 
     def pair_at(self, e: Expr) -> str | None:
         """Return the operand of E's real part if E needs no code: a
@@ -355,7 +360,7 @@ class Complex1967(NonScalarWalk, Text1967):
                 if not self.is_complex(sym) or sym.function:
                     return None
                 if sym.shape is not Shape.SCALAR:
-                    return self.not_yet(NOT_SCALAR)
+                    raise AssertionError(NOT_SCALAR)
                 match sym.storage:
                     case Storage.INTERNAL | Storage.CONSTANT:
                         return self.storage_label(sym)
@@ -367,7 +372,7 @@ class Complex1967(NonScalarWalk, Text1967):
                     case _ if sym.name == _RESULT:
                         return self.cmplx()  # 1967 p.87
                     case _:  # pragma: no cover - no other complex scalar
-                        return self.not_yet(f"the complex {sym.name}")
+                        raise AssertionError(sym.name)
             case Complex(re=re, im=im):
                 parts = _constant(re), _constant(im)
                 if parts[0] is None or parts[1] is None:

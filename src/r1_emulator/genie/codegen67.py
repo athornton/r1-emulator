@@ -377,13 +377,13 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
             if isinstance(result, Shape) and not (
                 lib.explicit_only or accumulate
             ):
-                self.not_yet("vector and matrix arithmetic")
+                raise AssertionError(c)  # analysis types it a non-scalar
             return self.routine(key)
         sym = self.symbol(c.name)
         if sym.storage is Storage.PARAMETER:
             return "*" + self.function_word(sym)
         if sym.shape is not Shape.SCALAR and not accumulate:
-            self.not_yet("vector and matrix arithmetic")
+            raise AssertionError(c)  # EXECUTE accumulates it (`command`)
         if sym.fixed is not None:
             return f"@*{sym.fixed:o}"
         return "*" + self.ref(sym)
@@ -415,8 +415,8 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         """
         if self.single_store:
             return self.storage_label(sym)
-        if self.fast:
-            return self.not_yet(f"the fast function parameter {sym.name}")
+        if self.fast:  # a fast parameter is a register, never a FUNCTION
+            raise AssertionError(sym.name)
         return self.parameter_word(sym)
 
     @override
@@ -453,7 +453,6 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
             sym = self.symbol(arg.name)
             if (
                 sym.storage is Storage.EXTERNAL
-                and sym.fixed is None
                 and sym.shape is Shape.SCALAR
                 and not sym.function
             ):
@@ -720,12 +719,13 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
             return m[0]
         match sym.storage:
             case Storage.PARAMETER if self.fast:
-                return self.not_yet(f"the fast parameter {m[0]} in AP2")
+                # A fast parameter is a register, so AP1 names it as one.
+                raise AssertionError(m[0])
             case Storage.PARAMETER if self.single_store:
                 return self.storage_label(sym)
             case Storage.PARAMETER:
                 return self.parameter_word(sym)
-            case Storage.EXTERNAL if sym.fixed is None:
+            case Storage.EXTERNAL:
                 return self.ref(sym)
             case Storage.INTERNAL | Storage.LABEL:
                 return self.storage_label(sym)

@@ -312,11 +312,13 @@ class Generator(IoLists):
         match sym.storage:
             case Storage.REGISTER | Storage.PARAMETER if sym.register:
                 reg = sym.register
-                if reg == "CC":
-                    self.not_yet("CC as a value")
+                if reg == "CC":  # analysis refuses CC as a value
+                    raise AssertionError(sym.name)
                 return f"@{reg}" if reg.startswith("B") else reg
             case Storage.REGISTER:
-                return self.not_yet(f"{sym.name} as a value")
+                # Only a non-scalar RESULT has no register, and analysis
+                # refuses it as a value (1964 p.78; 1967 p.87).
+                raise AssertionError(sym.name)
             case Storage.PARAMETER if not self.single_store:
                 return self.parameter_operand(sym)
             case Storage.EXTERNAL:
@@ -482,8 +484,8 @@ class Generator(IoLists):
                 self.load(self.array_element(e), top=False)
             case (
                 Num() | Address() | Not() | Rel() | Complex()
-            ):  # pragma: no cover
-                self.not_yet(type(e).__name__)
+            ):  # pragma: no cover - operands, Booleans or complex67's
+                raise AssertionError(e)
 
     def floated(self, e: Expr) -> None:
         """Float an integer: ``+53100 -A``, ``FMP ←TW47`` (p.84)."""
@@ -595,10 +597,11 @@ class Generator(IoLists):
 
     def indices(self, indices: Sequence[Expr], *, store: bool) -> None:
         """Load INDICES into B1 ... Bn, as `element` describes."""
+        # A fast parameter in B3-B5 is lost to the subscripts of an
+        # element of more than two: B3, B4 and B5 "are disturbed by
+        # Genie-generated code only to address elements of arrays of
+        # more than two dimensions" (1964 p.34; 1967 p.47).
         n = len(indices)
-        for k in range(1, n + 1):
-            if f"B{k}" in self.reserved:
-                self.not_yet(f"a subscript in B{k}, the fast parameter")
         simple = [
             self.operand(ix, Type.INTEGER)
             if isinstance(ix, Name | Num)
@@ -625,21 +628,25 @@ class Generator(IoLists):
 
     def array_element(self, e: ArrayRef) -> str:
         """Load an ARRAY element's element; return its operand (1967
-        p.26 rule 12).  1964 GENIE has no ARRAY.
+        p.26 rule 12).  1964 GENIE has no ARRAY, so only 1967's is called.
         """
-        return self.not_yet(f"({e.inner.base}_..)_..")
+        raise AssertionError(e)
 
     def element_base(self, sym: Symbol) -> str:
         """Return the indirect address of a non-scalar's codeword (p.81)."""
         if sym.shape is Shape.SCALAR:
+            # 1964 p.22 rule 9: "any operand may be subscripted", and is
+            # then "indirectly addressed" (1967 analysis refuses it).
             return self.not_yet(f"subscripts of the scalar {sym.name}")
         if sym.storage is Storage.PARAMETER and not (
             self.fast or self.single_store
         ):
             return self.parameter_operand(sym)
-        if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+        if sym.storage is Storage.EXTERNAL:
             return "*" + self.ref(sym)
-        return self.not_yet(f"subscripts of {sym.name}")
+        # A non-scalar is a parameter or an external; analysis refuses
+        # RESULT's U* as an operand (1964 p.78; 1967 p.87).
+        raise AssertionError(sym.name)
 
     def to_b(self, sym: Symbol, reg: str) -> None:
         """Load a non-scalar's codeword address into B1 or B2."""
@@ -891,6 +898,7 @@ class Generator(IoLists):
     def release(self) -> None:
         """Free the ←Pn `hold` filled for the call just made."""
 
+    @override
     def call_into_accumulator(self, c: Call) -> None:
         """Execute C, whose result is a vector or matrix: the callee
         leaves it in U* (1964 p.78; 1967 p.87; PFIT words 113-123), for
@@ -939,9 +947,9 @@ class Generator(IoLists):
         """Return the word a non-scalar is passed by: its codeword address."""
         if sym.storage is Storage.PARAMETER and not self.single_store:
             return self.parameter_word(sym)
-        if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+        if sym.storage is Storage.EXTERNAL:
             return self.ref(sym)
-        return self.not_yet("this non-scalar as an argument")
+        raise AssertionError(sym.name)  # as `element_base`
 
     @override
     def storage_label(self, sym: Symbol) -> str:
@@ -983,14 +991,14 @@ class Generator(IoLists):
             ):
                 self.emit("CLA+2", self.parameter_word(sym), "B6+1")
                 return
-            if sym.storage is Storage.EXTERNAL and sym.fixed is None:
+            if sym.storage is Storage.EXTERNAL:
                 self.emit("CLA+2", self.ref(sym), "B6+1")
                 return
             if label := self.storage_label(sym):
                 self.emit("BAU+2", "@" + label, "B6+1", setu="Z")
                 return
             if sym.shape is not Shape.SCALAR:
-                self.not_yet("this non-scalar as an argument")
+                raise AssertionError(sym.name)  # as `element_base`
         self.p_count += 1
         name = self.scratch(f"←P{self.p_count}")
         self.gen(arg, self.type_of(arg), top=True)

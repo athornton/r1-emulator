@@ -208,11 +208,11 @@ class Generator1964(NonScalarWalk):
             if isinstance(lib.result, Shape) and not (
                 lib.explicit_only or accumulate
             ):
-                self.not_yet("vector and matrix results")
+                raise AssertionError(c)  # analysis types it a non-scalar
             return self.routine(key)
         sym = self.symbol(c.name)
         if sym.shape is not Shape.SCALAR and not accumulate:
-            self.not_yet("vector and matrix results")
+            raise AssertionError(c)  # EXECUTE accumulates it (`command`)
         if sym.fixed is not None:
             return f"@*{sym.fixed:o}"
         return "@*" + self.ref(sym)
@@ -248,8 +248,9 @@ class Generator1964(NonScalarWalk):
 
     @override
     def scalar(self, sym: Symbol) -> None:
+        """Check that analysis left no vector or matrix as a scalar."""
         if sym.shape is not Shape.SCALAR:
-            self.not_yet("vector and matrix operations")
+            raise AssertionError(sym.name)
 
     @override
     def scalar_product(self, e: BinOp) -> None:

@@ -118,12 +118,14 @@ class IoLists(Commands):
                 return self.parameter_operand(sym)
             case Storage.PARAMETER:
                 return self.parameter_word(sym)
-            case Storage.EXTERNAL if sym.fixed is None:
+            case Storage.EXTERNAL:
                 return self.ref(sym)
             case Storage.INTERNAL | Storage.CONSTANT if scalar:
                 return self.storage_label(sym)
             case _:
-                return self.not_yet(f"{verb} of {sym.name}")
+                # Analysis refuses a register, a label and RESULT in a
+                # list (1964 p.31, p.78; 1967 p.38, p.87).
+                raise AssertionError(f"{verb} {sym.name}")
 
 
 def parameter_word_text(name: str, address: str) -> ParameterWord:

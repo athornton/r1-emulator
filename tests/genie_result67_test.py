@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from r1_emulator.cpu import Halt
-from r1_emulator.genie import Dialect, GenieError
+from r1_emulator.genie import Dialect
 from r1_emulator.genie.compiler import CompiledSet, compile_source
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.spirel import Spirel1968
@@ -192,15 +192,28 @@ def test_results_in_a_loop(passes: int) -> None:
     assert result.spirel.machine.b[6] == result.spirel.b6_start
 
 
-def test_explicit_execution_of_a_vector_function_is_refused() -> None:
-    with pytest.raises(GenieError, match="not implemented yet"):
-        compile_source(
+@pytest.mark.parametrize("passes", [1, 300])
+def test_explicit_execution_of_a_vector_function(passes: int) -> None:
+    # EXECUTE F(V) of a vector function leaves its result in U*, as any
+    # call does (1967 p.87), and nothing stores it; a conditional one
+    # too, 300 times without a leak of STEX's domain or B6.
+    def run(n: int) -> RunResult[Spirel1968]:
+        return _run(
             _set(
                 *_DECLARED,
                 "TP(Z).=SEQ",
                 *_SETUP,
+                f"    FOR J = 1,1,{n}",
                 "    EXECUTE F(V)",
+                "    EXECUTE G(V,V) if J = 1, MF(M)",
+                "    REPEAT",
+                "    W = F(V)",
+                "    PRINT W,V",
                 "END",
-            ),
-            G67,
-        )
+            )
+        )[1]
+
+    result = run(passes)
+    assert result.printer == ["W", _V, "V", _V]
+    assert active_words(result.spirel) == active_words(run(1).spirel)
+    assert result.spirel.machine.b[6] == result.spirel.b6_start

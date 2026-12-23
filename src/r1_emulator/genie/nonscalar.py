@@ -61,8 +61,10 @@ class NonScalarWalk(Generator):
         raise NotImplementedError
 
     def matrix_power(self, e: Power) -> None:
-        """Leave a matrix to an integer power in U*."""
-        self.not_yet("a matrix to a power")
+        """Leave a matrix to an integer power in U*: 1967's; 1964
+        analysis refuses ``^`` of a non-scalar (1964 p.21).
+        """
+        raise AssertionError(e)
 
     # ------------------------------------------------------ the walk
 
@@ -107,8 +109,8 @@ class NonScalarWalk(Generator):
                 self.nonscalar_binop(e)
             case Power():
                 self.matrix_power(e)
-            case _:
-                self.not_yet("this vector or matrix expression")
+            case _:  # analysis gives no other node a non-scalar shape
+                raise AssertionError(e)
         if want is Type.FLOAT and self.type_of(e) is Type.INTEGER:
             self.tsr(self.routine("float"), "U->B1", setu="Z")
 
@@ -317,6 +319,7 @@ class NonScalarWalk(Generator):
             return None
         return sym
 
+    @override
     def shape_of(self, e: Expr) -> Shape:
         """Return the shape of E's value.  An ARRAY's element is a vector
         or a matrix (planner's call 47), the shape analysis gave it

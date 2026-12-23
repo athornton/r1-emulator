@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..asm import name_word
 from ..word import WORD_MASK, float_word
 from .analyse import Symbol
 from .library import Shape
@@ -207,8 +208,20 @@ class Emitter:
         return self.constant(float_word(2.0**47), "DEC 140737488355328.0")
 
     def ref(self, sym: Symbol) -> str:
-        """Return the label of an external's reference word (1964 p.78-79)."""
+        """Return the label of an external's reference word (1964 p.78-79).
+
+        An external with a fixed address (``LET #V=+n``: the codeword of
+        a function, vector or matrix "addressed at machine address n
+        instead of in the value table", 1964 p.15; also a numbered
+        scalar's own address, 1967 p.18-19) has no reference word for
+        the loader to link by name: a constant word holds what the
+        linked word would (1964 p.49-51; SP68 p.34): the name in bits
+        1-30, the ``*`` bit of a codeword address, and n.
+        """
         star = sym.function or sym.shape is not Shape.SCALAR
+        if sym.fixed is not None:
+            word = name_word(sym.name, star=star) | sym.fixed
+            return self.constant(word, f"OCT {word:o}")
         return self.ref_name(sym.name, star=star)
 
     def ref_name(self, name: str, *, star: bool) -> str:
