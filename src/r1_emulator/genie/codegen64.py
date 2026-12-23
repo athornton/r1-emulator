@@ -85,6 +85,8 @@ Commands (1964 p.24-30, p.84-87; SP64 p.99):
 
 Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
 
+- A scalar may be subscripted (p.22 rule 9): its word is the indirect
+  word, as a codeword is a vector's (`Generator1964.scalar_codeword`).
 - Subscripts go into B1 ... B5 by p.81's procedure.  An index that is
   a name or number is loaded with ``21740 J,U->B1`` in a formula and with
   CLA for a store (SUBR words 55, 76); an element is then addressed
@@ -184,6 +186,39 @@ class Generator1964(NonScalarWalk):
     def single_parameter_label(self, sym: Symbol) -> str:
         """Store a single scalar parameter at ←T7ST (REMND word 2)."""
         return "←T7ST"
+
+    @override
+    def scalar_codeword(self, sym: Symbol) -> str:
+        """Return the operand of a subscripted scalar, ``S_(i,j)``, its
+        indices already in B1 ... Bn.
+
+        1964 p.22 rule 9: "any operand may be subscripted by as many as
+        five integer operands ... The operand which is subscripted will
+        be indirectly addressed after the integer subscripts are loaded
+        into B1, ..., B5 from left to right"; p.81: "any variable may be
+        subscripted", a subscripted variable being, "in the sense of
+        SPIREL", an array, addressed through its codeword.
+
+        RECONSTRUCTION scalar-subscript-1964: the order that reaches a
+        subscripted scalar's element. Evidence: 1964 p.22 rule 9 and p.81
+        above; BMO VII-5: an indirect word's own BM bits and ``*`` bit go
+        on forming the address. No page shows the code for any kind of
+        storage. Ours: the scalar's word is the indirect word, as a
+        codeword is a vector's: ``*S`` for a scalar with an address of
+        its own (an internal, a LET constant, a single stored parameter
+        at ←T7ST, T4-T7, SL and IL, or a preloaded T register); one
+        reached through a word of its own (an external's reference word,
+        a parameter's word on the B6-list), held in a B register, or a
+        label's address, is copied to ←SUB after the indices are loaded,
+        with nothing between the copy and its use, and reached as
+        ``*←SUB``.  No bound is checked (none is named on p.22 or p.81).
+        """
+        text = self.value(sym)
+        if not text.startswith(("*", "@")):
+            return "*" + text
+        self.emit("CLA", text)
+        self.emit("STO", self.scratch("←SUB"))
+        return "*←SUB"
 
     @override
     def routine(self, key: str) -> str:

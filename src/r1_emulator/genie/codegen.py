@@ -591,9 +591,19 @@ class Generator(IoLists):
         is loaded with 21740 in a formula and with CLA for a store
         (SUBR words 55 and 76).
         """
-        text = self.element_base(self.symbol(sub.base))
+        sym = self.symbol(sub.base)
+        if sym.shape is Shape.SCALAR:  # 1964 p.22 rule 9
+            self.indices(sub.indices, store=store)
+            return self.scalar_codeword(sym)
+        text = self.element_base(sym)
         self.indices(sub.indices, store=store)
         return text
+
+    def scalar_codeword(self, sym: Symbol) -> str:
+        """Return the operand of a subscripted scalar, its indices loaded
+        (1964 only: 1967 analysis refuses it, p.26 rule 12).
+        """
+        raise AssertionError(sym.name)
 
     def indices(self, indices: Sequence[Expr], *, store: bool) -> None:
         """Load INDICES into B1 ... Bn, as `element` describes."""
@@ -634,10 +644,6 @@ class Generator(IoLists):
 
     def element_base(self, sym: Symbol) -> str:
         """Return the indirect address of a non-scalar's codeword (p.81)."""
-        if sym.shape is Shape.SCALAR:
-            # 1964 p.22 rule 9: "any operand may be subscripted", and is
-            # then "indirectly addressed" (1967 analysis refuses it).
-            return self.not_yet(f"subscripts of the scalar {sym.name}")
         if sym.storage is Storage.PARAMETER and not (
             self.fast or self.single_store
         ):

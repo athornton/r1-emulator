@@ -281,20 +281,6 @@ def test_a_1967_scalar_has_no_subscripts() -> None:
         )
 
 
-def test_a_1964_scalar_with_subscripts_is_not_yet() -> None:
-    # 1964 p.22 rule 9: "any operand may be subscripted ... indirectly
-    # addressed"; not yet for a scalar.
-    message = _error(
-        compile64,
-        "    DEFINE",
-        "TP(DUMMY).=SEQ",
-        "    AA = 1.0",
-        "    BB = AA_1",
-        "END",
-    )
-    assert message == "not implemented yet: subscripts of the scalar AA"
-
-
 @pytest.mark.parametrize(
     ("compile_", "head", "cite"),
     [

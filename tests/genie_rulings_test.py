@@ -1,5 +1,6 @@
 """The last refusals of milestone 3, settled by the user's rulings
-(2026-12-23): a store into SL or IL sets the lights exactly.
+(2026-12-23): a store into SL or IL sets the lights exactly, and a 1964
+scalar may be subscripted.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import pytest
 from r1_emulator.cpu import IL, SL, Halt
 from r1_emulator.genie.run import RunResult, run_1964, run_1967
 from r1_emulator.spirel import GenieSpirel, GenieSpirel1964, Spirel1968
+from r1_emulator.word import float_word
 
 from .support.genie import compile64, compile67
 
@@ -165,3 +167,209 @@ def test_the_light_store_orders() -> None:
     assert " SLF @77777\n STO SL\n" in cs.programs[0].ap1
     cs = compile64(_set("    DEFINE", "TP(DUMMY).=SEQ", "    IL = 5", "END"))
     assert " ILF @77777\n STO IL\n" in cs.programs[0].ap1
+
+
+# ------------------------------------------------------- 1964 S_i
+
+# P's word is the indirect word (1964 p.22 rule 9): B1's bit (1 << 16)
+# and the address 17000, words the run leaves free (STEX takes words
+# from the bottom of free storage up).
+_BASE = 0o17000
+_SETUP = (
+    "    P = 0.0",  # P is floating: its first value's type (p.34)
+    "    P = +217000",  # an unlike type, stored unconverted (p.83)
+    "    P_1 = 2.5",
+    "    P_2 = 3.5",
+)
+
+
+def _run64(*lines: str) -> RunResult[GenieSpirel1964]:
+    cs = compile64(_set(*lines))
+    return _ok(run_1964(cs.programs, entry="TP"))
+
+
+def test_an_internal_scalar_with_subscripts_1964() -> None:
+    result = _run64(
+        "    DEFINE",
+        "    INTEGER J",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    XX = P_1 + P_2",
+        "    J = 2",
+        "    P_(J+1) = XX*2.0",
+        "    Y = P_(J+1) - P_1",
+        "    PRINT XX,Y",
+        "END",
+    )
+    assert result.printer == [
+        "XX    +6.000000000000e+00",
+        "Y     +9.500000000000e+00",
+    ]
+    mem = result.spirel.machine.mem
+    assert mem[_BASE + 3] == float_word(12.0)
+    assert mem[_BASE] == 0
+
+
+def test_each_kind_of_scalar_with_subscripts_1964() -> None:
+    # A parameter (several, and the single stored one), a fast T4 or B3
+    # parameter, an external, a T register and RESULT.
+    result = _run64(
+        "    DEFINE",
+        "    INTEGERS J,B",
+        "    SCALAR Q",
+        "    FUNCTIONS G,H,K,L,M,N",
+        "G(A,B).=SEQ",
+        "    RESULT = A_(B)",
+        "END",
+        "H(A).=SEQ",
+        "    RESULT = A_2",
+        "END",
+        "K(T4).=SEQ",
+        "    RESULT = T4_1",
+        "END",
+        "L(B3).=SEQ",
+        "    RESULT = B3_1",  # B3 holds an address: no B1 bit
+        "END",
+        "M(DUMMY).=SEQ",
+        "    RR = Q_2",
+        "    Q_3 = RR + 1.0",
+        "END",
+        "N(A).=SEQ",
+        "    RESULT = A",
+        "    RESULT_4 = RESULT_3 + 1.0",
+        "END",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    Q = 0.0",
+        "    Q = +217000",
+        "    J = 2",
+        "    G1 = G(P,J)",
+        "    H1 = H(P)",
+        "    T4 = P",
+        "    K1 = K(T4)",
+        "    B3 = +17001",
+        "    L1 = L(B3)",
+        "    EXECUTE M(0)",
+        "    Q4 = Q_3",
+        "    T5 = 0.0",
+        "    T5 = +217000",
+        "    T51 = T5_1",
+        "    N1 = N(P)",
+        "    N4 = P_4",
+        "    PRINT G1,H1,K1,L1,Q4,T51,N4",
+        "END",
+    )
+    assert result.printer == [
+        "G1    +3.500000000000e+00",
+        "H1    +3.500000000000e+00",
+        "K1    +2.500000000000e+00",
+        "L1    +2.500000000000e+00",
+        "Q4    +4.500000000000e+00",
+        "T51   +2.500000000000e+00",
+        "N4    +5.500000000000e+00",
+    ]
+
+
+def test_a_parameter_with_subscripts_stored_1964() -> None:
+    result = _run64(
+        "    DEFINE",
+        "    INTEGERS J,B",
+        "    FUNCTION G",
+        "G(A,B).=SEQ",
+        "    A_(B) = 7.0",
+        "    A_(B+1) = A_(B) + 1.0",
+        "    RESULT = A_(B+1)",
+        "END",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    J = 1",
+        "    G1 = G(P,J)",
+        "    PRINT G1",
+        "END",
+    )
+    assert result.printer == ["G1    +8.000000000000e+00"]
+    assert result.spirel.machine.mem[_BASE + 1] == float_word(7.0)
+
+
+@pytest.mark.parametrize("passes", [1, 300])
+def test_a_scalar_with_subscripts_in_a_loop_1964(passes: int) -> None:
+    result = _run64(
+        "    DEFINE",
+        "    INTEGERS J,K",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    SS = 0.0",
+        f"    FOR J = 1,1,{passes}",
+        "    FOR K = 1,1,3",
+        "    P_(K+1) = 1.0 J",
+        "    SS = SS + P_(K+1) + P_K",
+        "    REPEAT",
+        "    REPEAT",
+        "    PRINT SS",
+        "END",
+    )
+    # Each pass adds J + 2.5, J + J and J + J.
+    total = 5 * passes * (passes + 1) // 2 + 2.5 * passes
+    assert result.printer == [f"SS    {total:+.12e}"]
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_subscripts_of_subscripts_1964() -> None:
+    # An index is itself an element; ←SUB is used and done with before
+    # the next copy, the target's last.
+    result = _run64(
+        "    DEFINE",
+        "    INTEGERS J,N",
+        "TP(DUMMY).=SEQ",
+        "    N = +217000",
+        "    N_1 = 3",
+        "    N_2 = 1",
+        "    N_3 = 9",
+        "    J = N_(N_(N_2) - 1)",
+        "    N_(N_2) = N_(N_1) + 1",
+        "    PRINT J",
+        "END",
+    )
+    assert result.printer == ["J     +1"]
+    assert result.spirel.machine.mem[_BASE + 1] == 10
+
+
+def test_scalar_elements_as_arguments_and_cases_1964() -> None:
+    result = _run64(
+        "    DEFINE",
+        "    INTEGER J",
+        "    FUNCTION G",
+        "G(A,B).=SEQ",
+        "    RESULT = A*B",
+        "END",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    J = 2",
+        "    P_3 = 1.0 if 1 < J, 2.0",
+        "    G1 = G(P_1, P_(J))",
+        "    E3 = P_3",
+        "    PRINT E3,G1",
+        "END",
+    )
+    assert result.printer == [
+        "E3    +1.000000000000e+00",
+        "G1    +8.750000000000e+00",
+    ]
+
+
+def test_the_scalar_subscript_orders_1964() -> None:
+    cs = compile64(
+        _set(
+            "    DEFINE",
+            "    SCALAR Q",
+            "TP(DUMMY).=SEQ",
+            "    P = 1.0",
+            "    Y = P_1",
+            "    Y = Q_2",
+            "END",
+        )
+    )
+    ap1 = cs.programs[0].ap1
+    assert " CLA+40 @d1,U->B1  ; line 5\n CLA+40 *P\n" in ap1
+    assert " CLA+40 @d2,U->B1  ; line 6\n CLA *Q\n STO ←SUB\n" in ap1
+    assert " STO ←SUB\n CLA+40 *←SUB\n" in ap1
