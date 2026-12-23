@@ -127,6 +127,26 @@ def test_floating_subtract_equal_gives_approximate_zero() -> None:
     assert m.u >> 48 == 0o77 ^ 0o04  # exponent 1 - 5 = -4, ones' complement
 
 
+def test_floating_multiply_zero_takes_twelve_shifts() -> None:
+    # BMO XI-4: twelve normalisation shifts after a multiply (INFERRED for
+    # a zero product, docs/isa.md).  GENIE floats integer 0 this way.
+    m = Machine()
+    m.mem[0o200] = from_octal("06 20000 00 0000 00000")  # 2^47 (<-TW47)
+    m.mem[0o201] = float_word(2.5)
+    m.load_words(
+        0o100,
+        [
+            from_octal("01 53100 00 0000 00000"),  # 53100 -A with A = 0
+            from_octal("01 10600 00 0000 00200"),  # FMP <-TW47
+            from_octal("01 10400 04 0000 00201"),  # FAD 2.5, U->T4
+            from_octal(HALT),
+        ],
+    )
+    m.start(0o100)
+    m.run()
+    assert float_value(m.a[4]) == 2.5
+
+
 def test_circular_left_shift_example() -> None:
     # BMO VIII-5: "T4 CRL @5, R->B1" with R zero sends the first five bits
     # of (T4) to B1.

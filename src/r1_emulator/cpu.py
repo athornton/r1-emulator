@@ -1105,6 +1105,14 @@ class Machine:
                 total, e, MAG_BITS, max_shifts=12, no_norm=no_norm
             )
             if prod == 0:
+                # A zero product takes all twelve normalisation shifts
+                # (BMO XI-4), as a zero sum takes its five; inferred,
+                # see docs/isa.md.  Below -31 it underflows to null.
+                if not no_norm:
+                    e -= 12
+                if e < -31:
+                    self.u = self.r = 0
+                    return
                 self.u = self.r = make_word(
                     self._exp_field(e), self._signed(sign, 0)
                 )

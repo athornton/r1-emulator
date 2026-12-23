@@ -125,6 +125,15 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
      by the reduced argument, which is exactly zero for x = 0.25, 1.25, …,
      and the result is right only if that quotient is huge. A fixed point
      divide by zero still only turns on the light.
+   - A floating multiply whose product mantissa is zero gives an
+     approximate zero with exponent twelve less than the operands' sum,
+     as BMO XI-4 allows twelve normalisation shifts after a multiply and
+     says a zero difference has its exponent decreased by five. Below −31
+     it underflows to null; with the no-normalise option it keeps the sum.
+     **INFERRED**: the BMO states the zero case only for add. Without it,
+     GENIE's integer-to-float template (1964 p.84, 1967 p.97: `53100 -A`,
+     `FMP ←TW47`) makes 0 an approximate zero of exponent +6, which wipes
+     out any addend below 256 (BMO XI-6).
 5. **Zero results** take the sign rule "mantissa sign = sign of the product".
    This gives +0 for (+0)×(+0), as BMO says. Other zero cases may differ in
    sign from the hardware.
