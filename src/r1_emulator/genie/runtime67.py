@@ -66,6 +66,21 @@ from .complexes import (
     mcmpl,
     mod,
 )
+from .complexlib import (
+    INVERSE_BRANCHES,
+    RULES,
+    cartesian,
+    cdet,
+    cinv,
+    csoln,
+    ctran,
+    elementary,
+    map_matrix,
+    map_scalar,
+    part_matrix,
+    polar,
+    real_part,
+)
 from .dialect import not_yet
 from .forms import atake, mindex, minsert, mpatch, mtake, standard, ttake
 from .library import Shape
@@ -917,6 +932,114 @@ _COMPLEX_NONSCALAR = (
 )
 
 
+_ONE = "B6-list A, A ditto (dropped)"
+_PAGE = {
+    # LIB67's page of each complex function (planner's call 112).
+    "CSQR": 73,
+    "CEXP": 45,
+    "CLOG": 50,
+    "CSIN": 68,
+    "CCOS": 40,
+    "CTAN": 75,
+    "CCOT": 41,
+    "CSNH": 69,
+    "CCSH": 42,
+    "CTNH": 76,
+    "CASN": 32,
+    "CATN": 35,
+    "CASNH": 33,
+    "CACSH": 29,
+    "CATNH": 36,
+}
+_COMPLEX_FUNCTIONS = (
+    NamedStandIn(
+        "RE", real_part("RE", 0), "LIB67 p.136, p.17", _ONE + " -> U, T7"
+    ),
+    NamedStandIn(
+        "IM", real_part("IM", 1), "LIB67 p.94, p.17", _ONE + " -> U, T7"
+    ),
+    NamedStandIn(
+        "CONJ",
+        map_scalar("CONJ", lambda z: z.conjugate()),
+        "LIB67 p.60",
+        _ONE + " -> U, R, CMPLX",
+    ),
+    NamedStandIn(
+        "ITIME",
+        map_scalar("ITIME", lambda z: 1j * z),
+        "LIB67 p.97",
+        _ONE + " -> U, R, CMPLX: -y+/x",
+    ),
+    NamedStandIn(
+        "POLAR",
+        map_scalar("POLAR", polar),
+        "LIB67 p.131",
+        _ONE + " -> U, R, CMPLX: r+/θ, 0 <= θ < 2π",
+    ),
+    NamedStandIn(
+        "CARTN",
+        map_scalar("CARTN", cartesian),
+        "LIB67 p.31",
+        "B6-list r, θ (dropped) -> U, R, CMPLX: x+/y",
+    ),
+    *(
+        NamedStandIn(
+            name,
+            elementary(name),
+            f"LIB67 p.{_PAGE[name]}; planner's call 112",
+            _ONE + " -> U, R, CMPLX; out of range: the page's result and "
+            "error line",
+            reconstruction=(
+                "complex-inverse-branches"
+                if name in INVERSE_BRANCHES
+                else None
+            ),
+        )
+        for name in RULES
+    ),
+    NamedStandIn("MRE", part_matrix("MRE", 0), "LIB67 p.122", _ONE + " -> U*"),
+    NamedStandIn("MIM", part_matrix("MIM", 1), "LIB67 p.111", _ONE + " -> U*"),
+    NamedStandIn(
+        "MCONJ",
+        map_matrix("MCONJ", lambda z: z.conjugate()),
+        "LIB67 p.107",
+        _ONE + " " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MITIM",
+        map_matrix("MITIM", lambda z: 1j * z),
+        "LIB67 p.115",
+        _ONE + " " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MPOLA",
+        map_matrix("MPOLA", polar),
+        "LIB67 p.120",
+        _ONE + " " + _CSTAR + ", polar",
+    ),
+    NamedStandIn(
+        "MCART",
+        map_matrix("MCART", cartesian),
+        "LIB67 p.105",
+        _ONE + " (polar) " + _CSTAR,
+    ),
+    NamedStandIn(
+        "CINV",
+        cinv,
+        "LIB67 p.48",
+        _ONE + " " + _CSTAR + "; singular: null CSTAR",
+    ),
+    NamedStandIn("CTRAN", ctran, "LIB67 p.77", _ONE + " " + _CSTAR),
+    NamedStandIn("CDET", cdet, "LIB67 p.43", _ONE + " -> U, R, CMPLX"),
+    NamedStandIn(
+        "CSOLN",
+        csoln,
+        "LIB67 p.72",
+        "B6-list A, A ditto, B, B ditto (dropped) " + _CSTAR,
+    ),
+)
+
+
 def _registry() -> dict[str, NamedStandIn]:
     t7 = "T7 -> U, T7"
     table = "LIB67 p.4-5"
@@ -1213,6 +1336,7 @@ def _registry() -> dict[str, NamedStandIn]:
             "B6-list real and imaginary parts (dropped) -> U, T7 (float)",
         ),
         *_COMPLEX_NONSCALAR,
+        *_COMPLEX_FUNCTIONS,
         NamedStandIn(
             "←INOU",
             _inou,

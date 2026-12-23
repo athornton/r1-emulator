@@ -38,6 +38,7 @@ from ..word import WORD_MASK
 from .analyse_complex import ComplexAnalyser, parameter_words
 from .dialect import GenieError, not_yet, refused_1964
 from .library import (
+    COMPLEX_FORMS_1967,
     COMPLEX_PARTS_1967,
     FLOATING_RESULT_1967,
     VARIABLE_ARGS_1967,
@@ -455,6 +456,8 @@ class ExpressionAnalyser(ComplexAnalyser):
         if self.is_1967 and key in COMPLEX_PARTS_1967:
             return self.complex_part(call, line)
         self.not_a_function(key, call.name, line)
+        if self.is_1967 and key in COMPLEX_FORMS_1967:
+            return self.complex_routine(call, key, line, explicit=explicit)
         if lib := self.rules.library.get(key):
             return self.library_call(lib, call, line, explicit=explicit)
         sym = self.symbols.get(self.resolve(key))
@@ -552,6 +555,7 @@ class ExpressionAnalyser(ComplexAnalyser):
             return Type.FLOAT, lib.result
         return got[0][0], lib.result
 
+    @override
     def execution(
         self, lib: LibraryFunction, call: Call, line: int, *, explicit: bool
     ) -> None:

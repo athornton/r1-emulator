@@ -283,9 +283,12 @@ def test_not_yet_library() -> None:
     # MEAN compiles from milestone 3's Task 8 (planner's call 79's tests).
     p = info(wrap("A = MEAN(V)", define=("VECTOR V",)))
     assert p.symbols["A"].type is Type.FLOAT
+    # CSQR, named by the program, compiles from milestone 3's Task 18.
+    p = info(wrap("H = CSQR(G)", define=("COMPLEX G,H",)))
+    assert p.symbols["H"].type is Type.COMPLEX
     with pytest.raises(GenieError) as err:
-        infos(wrap("A = CSQR(V)", define=("VECTOR V",)))
-    assert err.value.message == "not implemented yet: CSQR (milestone 3)"
+        infos(wrap("EXECUTE FFT(V,1.0,T)", define=("VECTOR V",)))
+    assert err.value.message == "not implemented yet: FFT (milestone 3)"
 
 
 def test_library_1967() -> None:

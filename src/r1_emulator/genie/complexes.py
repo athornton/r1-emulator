@@ -69,6 +69,7 @@ __all__ = [
     "cmpy",
     "cmspa",
     "cmsub",
+    "complex_operand",
     "complex_rows",
     "crow",
     "csmdv",
@@ -78,6 +79,7 @@ __all__ = [
     "cxexp",
     "mcmpl",
     "mod",
+    "no_operation",
     "read_pair",
     "scalar_result",
     "write_cstar",
@@ -304,7 +306,9 @@ def complex_rows(s: Spirel1968, at: int) -> _Rows | None:
     ]
 
 
-def _operand(s: Spirel1968, at: int, name: str) -> tuple[Shape, _Rows] | None:
+def complex_operand(
+    s: Spirel1968, at: int, name: str
+) -> tuple[Shape, _Rows] | None:
     """Return the shape and elements of the complex operand at AT for the
     routine NAME, or None: the operand is missing (a null codeword), or
     the run has stopped, as for a form that is not standard
@@ -327,7 +331,7 @@ def _operand(s: Spirel1968, at: int, name: str) -> tuple[Shape, _Rows] | None:
     return (Shape.MATRIX if m.mem[at] & STAR else Shape.VECTOR), got
 
 
-def _no_operation(m: Machine, name: str) -> None:
+def no_operation(m: Machine, name: str) -> None:
     """Print the error line of a missing operand and return, unless the
     run has stopped.
     """
@@ -447,9 +451,9 @@ def cmcpy(s: Spirel1968, m: Machine) -> None:
     if dest == src:
         return_via_pf(m)
         return
-    got = _operand(s, src, "CMCPY")
+    got = complex_operand(s, src, "CMCPY")
     if got is None:
-        _no_operation(m, "CMCPY")
+        no_operation(m, "CMCPY")
         return
     shape, values = got
     write_pair_of(s, m, dest, values, shape, then=lambda m: None, name="CMCPY")
@@ -540,10 +544,14 @@ def _complex_sum(
     """
 
     def routine(s: Spirel1968, m: Machine) -> None:
-        a = _operand(s, _operand_at(s, m, 1), name)
-        b = _operand(s, _operand_at(s, m, 2), name) if a is not None else None
+        a = complex_operand(s, _operand_at(s, m, 1), name)
+        b = (
+            complex_operand(s, _operand_at(s, m, 2), name)
+            if a is not None
+            else None
+        )
         if a is None or b is None:
-            _no_operation(m, name)
+            no_operation(m, name)
             return
         (shape, x), (other, y) = a, b
         if shape is not other:
@@ -576,10 +584,10 @@ def cmmpy(s: Spirel1968, m: Machine) -> None:
     (planner's call 10).
     """
     ats = (_operand_at(s, m, 1), _operand_at(s, m, 2))
-    a = _operand(s, ats[0], "CMMPY")
-    b = _operand(s, ats[1], "CMMPY") if a is not None else None
+    a = complex_operand(s, ats[0], "CMMPY")
+    b = complex_operand(s, ats[1], "CMMPY") if a is not None else None
     if a is None or b is None:
-        _no_operation(m, "CMMPY")
+        no_operation(m, "CMMPY")
         return
     (left, x), (right, y) = a, b
     if left is Shape.VECTOR and right is Shape.VECTOR:
@@ -643,9 +651,9 @@ def _complex_scaled(name: str) -> _StandIn:
     def routine(s: Spirel1968, m: Machine) -> None:
         scalar_at = m.a[1] & SHORT_MASK
         y = read_pair(m, scalar_at)
-        got = _operand(s, _operand_at(s, m, 1), name)
+        got = complex_operand(s, _operand_at(s, m, 1), name)
         if got is None:
-            _no_operation(m, name)
+            no_operation(m, name)
             return
         if name == "CSMDV" and y == 0:
             error_line(m, name, f"ARGUMENT {format_number(m.read(scalar_at))}")
@@ -705,7 +713,7 @@ def mcmpl(s: Spirel1968, m: Machine) -> None:
     at = accumulator_or(s, m, 1)
     got = _real_operand(s, at, "MCMPL")
     if got is None:
-        _no_operation(m, "MCMPL")
+        no_operation(m, "MCMPL")
         return
     shape, values = got
     write_cstar(
@@ -728,7 +736,7 @@ def cmcon(s: Spirel1968, m: Machine) -> None:
     a = _real_operand(s, ats[0], "CMCON")
     b = _real_operand(s, ats[1], "CMCON") if a is not None else None
     if a is None or b is None:
-        _no_operation(m, "CMCON")
+        no_operation(m, "CMCON")
         return
     (shape, x), (other, y) = a, b
     if shape is not other or [len(r) for r in x] != [len(r) for r in y]:

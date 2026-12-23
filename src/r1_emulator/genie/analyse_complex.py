@@ -12,9 +12,14 @@ made):
 - The complex scalar routines RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES
   take a complex argument: they are "functions of a single complex
   argument" (LIB67 p.3), and a real or integer argument is an error.
-- A complex name a program writes itself, such as CSQR or MRE, keeps
-  milestone 2's ``not implemented yet`` refusal; only the generic name
-  switches to it.
+- A complex function a program names itself, such as CSQR, MRE or
+  CINV, is typed as its generic name's switched call is
+  (`complex_routine`).  Every argument of a complex function must be
+  complex, but for the dimensions of CVSPACE and CMSPACE and the
+  scalars of CMTAKE, CATAKE and CCONTROL: each page takes "complex"
+  arguments, and a real one is one word where the routine reads two
+  (LIB67 p.17).  So ``SOLN(A,V)`` of a complex A and a real V is an
+  error, not a call of CSOLN with V made complex.
 - A complex value is never stored into a register: a register is one
   word, so ``T4 = G`` is the error of planner's call 102.
 """
@@ -50,6 +55,45 @@ __all__ = [
 ]
 
 _PARTS = frozenset({Type.INTEGER, Type.FLOAT})
+_ONLY_FIRST = frozenset({"CVSPA", "CMSPA", "CCONT", "CMTAK", "CATAK"})
+"""The complex forms whose only complex argument is the first."""
+_REAL_MATRIX_FORMS = frozenset({"MRE", "MIM"})
+_PAGES = {
+    # Each complex function's page in LIB67, for its error messages.
+    "CLENG": "49",
+    "CROW": "67",
+    "CCOL": "38",
+    "CVSPA": "78",
+    "CMSPA": "56",
+    "CINV": "48",
+    "CTRAN": "77",
+    "CDET": "43",
+    "CSOLN": "72",
+    "CSQR": "73",
+    "CEXP": "45",
+    "CLOG": "50",
+    "CSIN": "68",
+    "CCOS": "40",
+    "CTAN": "75",
+    "CCOT": "41",
+    "CASN": "32",
+    "CATN": "35",
+    "CSNH": "69",
+    "CCSH": "42",
+    "CTNH": "76",
+    "CASNH": "33",
+    "CACSH": "29",
+    "CATNH": "36",
+    "MRE": "122",
+    "MIM": "111",
+    "MCONJ": "107",
+    "MPOLA": "120",
+    "MCART": "105",
+    "MITIM": "115",
+    "CCONT": "39",
+    "CMTAK": "58",
+    "CATAK": "34",
+}
 
 
 class ComplexAnalyser:
@@ -75,6 +119,14 @@ class ComplexAnalyser:
             name: str,
             got: Sequence[tuple[Type, Shape]],
             line: int,
+        ) -> None: ...
+        def execution(
+            self,
+            lib: LibraryFunction,
+            call: Call,
+            line: int,
+            *,
+            explicit: bool,
         ) -> None: ...
 
     def expr(self, e: Expr, line: int) -> tuple[Type, Shape]:
@@ -187,8 +239,76 @@ class ComplexAnalyser:
             )
         if lib.args and lib.name != "CONTR":  # as `library_call` checks
             self.library_shapes(lib.name, call.name, got, line)
+        self.complex_arguments(form, call.name, got, line)
         self.switch(call, form)
         return self.form_result(COMPLEX_FORMS_1967[form], got)
+
+    def complex_arguments(
+        self,
+        form: str,
+        name: str,
+        got: Sequence[tuple[Type, Shape]],
+        line: int,
+    ) -> None:
+        """Refuse a real argument of the complex function FORM where it
+        takes a complex one: its page takes "complex" arguments, two words
+        each on the B6-list (LIB67 p.17), and a real one is one word (our
+        check; the manuals give no conversion).
+        """
+        count = 1 if form in _ONLY_FIRST else len(got)
+        for k, (type_, _) in enumerate(got[:count], 1):
+            if type_ is not Type.COMPLEX:
+                raise self.error(
+                    line,
+                    f"argument {k} of {name} must be complex, as {form}'s "
+                    f"is (LIB67 p.{_PAGES[form]})",
+                )
+
+    def complex_routine(
+        self, call: Call, key: str, line: int, *, explicit: bool
+    ) -> tuple[Type, Shape]:
+        """Type a complex function the program names itself, KEY its AP1
+        spelling (LIB67 p.3-9): CSQR(G) as SQR(G) switched, and MRE(V) as
+        RE(V).  The matrix forms of `GENERIC_NONSCALAR` take a complex
+        vector or matrix and give one of its shape, real for MRE and MIM
+        (LIB67 p.122, p.111); the others take the shapes of their entries
+        in `COMPLEX_FORMS_1967`, with an ARRAY allowed as CVSPACE's or
+        CMSPACE's A, as VSPACE's (code generation refuses a complex one).
+        """
+        lib = COMPLEX_FORMS_1967[key]
+        page = f"LIB67 p.{_PAGES[key]}"
+        self.execution(lib, call, line, explicit=explicit)
+        if len(call.args) != len(lib.args):
+            count = len(lib.args)
+            raise self.error(
+                line,
+                f"{call.name} takes {count} argument{'s' * (count != 1)} "
+                f"({page})",
+            )
+        got = [self.expr(a, line) for a in call.args]
+        self.complex_arguments(key, call.name, got, line)
+        if key in GENERIC_NONSCALAR.values():
+            shape = got[0][1]
+            if shape not in (Shape.VECTOR, Shape.MATRIX):
+                raise self.error(
+                    line,
+                    f"{call.name} takes a complex vector or matrix ({page})",
+                )
+            real = key in _REAL_MATRIX_FORMS
+            return (Type.FLOAT if real else Type.COMPLEX), shape
+        for k, (want, (_, shape)) in enumerate(
+            zip(lib.args, got, strict=True), 1
+        ):
+            allowed = {want}
+            if key in ("CVSPA", "CMSPA") and k == 1:
+                allowed.add(Shape.ARRAY)
+            if shape not in allowed:
+                what = " or ".join(sorted(x.value for x in allowed))
+                raise self.error(
+                    line,
+                    f"argument {k} of {call.name} must be a {what} ({page})",
+                )
+        return self.form_result(lib, got)
 
     @staticmethod
     def form_result(

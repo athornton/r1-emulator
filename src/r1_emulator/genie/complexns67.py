@@ -156,11 +156,10 @@ class ComplexNonScalar1967(Complex1967):
                 self.pair(re, im, "CMCON", Type.FLOAT)
             case BinOp():
                 self.complex_operation(e)
-            case Call(name=n) if ap2_name(n) in self.library:
-                self.call(e)  # MRE ... MCART: refused until Tasks 18-19
             case Call():
-                # A program's complex non-scalar RESULT is left in CSTAR
-                # (1967 p.87; planner's call 106).
+                # A complex function's result is in CSTAR (LIB67 p.17),
+                # and so is a program's complex non-scalar RESULT (1967
+                # p.87; planner's call 106).
                 self.call_into_accumulator(e)
             case Name(name=n):  # a complex function executed implicitly
                 self.call_into_accumulator(Call(n, ()))

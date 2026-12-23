@@ -121,6 +121,13 @@ Every routine called by TSR returns through PF.
 | CSMMP, CSMDV | LIB67 p.71, p.70 | B1 the non-scalar's real codeword address (null: CSTAR), U the scalar's real part's address → CSTAR; CSMDV by zero is the error line |
 | MCMPL | LIB67 p.106 | B1 a real non-scalar's codeword address (null: U\*, then freed) → CSTAR, zero imaginary parts |
 | CMCON | LIB67 p.52 | B1 the real part's codeword address, B2 the imaginary part's (null: U\*, then freed) → CSTAR |
+| RE, IM | LIB67 p.136, p.94, p.17 | A's parts' addresses on the B6-list, dropped → U, T7 (floating point); GENIE code takes the part itself (`genie.complexlib`) |
+| CONJ, ITIME, POLAR, CARTN | LIB67 p.60, p.97, p.131, p.31 | A's parts' addresses on the B6-list, dropped → U, R and CMPLX; POLAR gives r+/θ, 0 ≤ θ < 2π, and CARTN takes it |
+| CSQR, CEXP, CLOG, CSIN, CCOS, CTAN, CCOT, CSNH, CCSH, CTNH, CASN, CATN, CASNH, CACSH, CATNH | LIB67 p.73, p.45, p.50, p.68, p.40, p.75, p.41, p.69, p.42, p.76, p.32, p.35, p.33, p.29, p.36; call 112 | A's parts' addresses on the B6-list, dropped → U, R and CMPLX; out of range, the page's result and the error line; the inverse functions' branches are ours ([`complex-inverse-branches`](reconstructions.md)) |
+| MRE, MIM | LIB67 p.122, p.111 | A's reference word and ditto's on the B6-list, dropped → U\*, the half's words |
+| MCONJ, MITIM, MPOLA, MCART | LIB67 p.107, p.115, p.120, p.105 | A's reference word and ditto's on the B6-list, dropped → CSTAR, each element mapped |
+| CINV, CTRAN, CDET | LIB67 p.48, p.77, p.43 | A's reference word and ditto's on the B6-list, dropped → CSTAR (CDET: U, R and CMPLX); CINV of a singular matrix leaves CSTAR null |
+| CSOLN | LIB67 p.72 | A's and B's reference words and dittos on the B6-list, dropped → CSTAR |
 | ←INOU | LIB67 p.164, p.95; 1967 p.38-41; calls 30 and 78 | reached by `TRA`; (B1) the operation (17 and 20 octal: PUNCH and READ of a function's block, `genie.blocks`); the parameter words follow and end with a null word; returns after the null |
 | ←INOU return | call 48 | one word where a user's INPUT or OUTPUT program returns to ←INOU |
 | trampoline | | one word where STEX returns to a stand-in that called it |
@@ -128,7 +135,7 @@ Every routine called by TSR returns through PF.
 ## Not here yet
 
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
-  - complex ARRAYs, and the complex routines not in the table above;
+  - complex ARRAYs, and CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

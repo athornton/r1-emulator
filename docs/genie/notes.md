@@ -80,7 +80,7 @@ Both dialects:
 - **Externals before any `.=`:** a set-level declaration after the first program header is an error citing p.14.
 - **Recursion:** a program calls itself only if it is `.=RSEQ`; otherwise the call is an error citing p.16.
 - **Function parameters:** a parameter declared FUNCTION is a function; a library name passed alone is accepted.
-- **Special routines (call 79).** MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP and FLEX, called or passed by name, are `NAME is a library routine for special execution, not a function (LIB67 p.18)`; CALL is `CALL is the Magnetic Tape System's resident program (MT p.8), not a library function (LIB67 p.18)`.
+- **Special routines (call 79).** MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP and FLEX, and the complex ones (CADD, CSUB, CMPY, CDIV, CXEXP, CFEXP, CCEXP, MCMPL, CMCPY, CMADD, CMSUB, CMMPY, CSMMP, CSMDV and CMCON), called or passed by name, are `NAME is a library routine for special execution, not a function (LIB67 p.18)`; CALL is `CALL is the Magnetic Tape System's resident program (MT p.8), not a library function (LIB67 p.18)`.
 - **MODUL's arguments** must be integers (LIB67 p.118: "where A and B are integers"), or Z; a floating one is an error citing the page.
 - **Registers.** Z may not be stored into (p.8, call 42); B6 and PF are private names.
 - **I/O lists (p.38).** A label, a fast register (a fast parameter too: `PRINT T4: fast registers may not be listed (1967 p.38)`, 1964 p.76 in 1964) or an ARRAY in a list is an error.

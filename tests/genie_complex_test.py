@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import cmath
 import math
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -43,11 +44,15 @@ from r1_emulator.genie.nodes import (
 )
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.genie.runtime import STAR, format_number, rows
-from r1_emulator.genie.runtime67 import format_print_1967, install67
+from r1_emulator.genie.runtime67 import (
+    STAND_INS_67,
+    format_print_1967,
+    install67,
+)
 from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
 
-from .support.genie import active_words, call_targets
+from .support.genie import active_words, call_targets, invert_reference
 
 G67 = Dialect.GENIE_1967
 
@@ -362,9 +367,17 @@ def test_generic_switching() -> None:
     for form in [*GENERIC_COMPLEX.values(), *GENERIC_NONSCALAR.values()]:
         assert form in VOCABULARY_1967
     assert set(GENERIC_COMPLEX.values()) <= set(COMPLEX_FORMS_1967)
-    # A complex form named by the program is still not implemented.
-    assert "not implemented yet: CSQR (milestone 3)" in error(
-        "X = CSQR(G)", define=define
+    # A complex form named by the program is typed as the switched call
+    # (Task 18), and a special one is an error (call 79).
+    p = info("X = CSQR(G)", "W = MRE(B)", define=(*define, "MATRIX W"))
+    assert p.symbols["X"].type is Type.COMPLEX
+    assert (p.symbols["W"].type, p.symbols["W"].shape) == (
+        Type.FLOAT,
+        Shape.MATRIX,
+    )
+    assert error("X = CADD(G,G)", define=define).endswith(
+        "CADD is a library routine for special execution, not a function "
+        "(LIB67 p.18)"
     )
 
 
@@ -969,16 +982,13 @@ def test_declared_complex_externals_alone_compile() -> None:
         (tp("A_(1) = V"), ("COMPLEX ARRAY A", "COMPLEX VECTOR V"), 5, ARRAYS),
         (tp("ERASE A"), ("COMPLEX ARRAY A",), 4, ARRAYS),
         (tp("EXECUTE VSPACE(A,2)"), ("COMPLEX ARRAY A",), 4, ARRAYS),
-        # Tasks 18-19: the complex matrix forms of the scalar routines.
+        # Task 19: CMTAKE, CATAKE and CCONTROL.
         (
-            tp("W = RE(V)"),
-            ("COMPLEX VECTOR V", "VECTOR W"),
-            5,
-            "the complex routine MRE",
+            tp("EXECUTE MTAKE(B,2,3,2)"),
+            ("COMPLEX MATRIX B",),
+            4,
+            "the complex routine CMTAK",
         ),
-        # Tasks 18-19: the rest of the complex vocabulary.
-        (tp("Y = SQR(X+/X)"), (), 3, "the complex routine CSQR"),
-        (tp("G = CONJ(G)"), ("COMPLEX G",), 4, "the complex routine CONJ"),
     ],
 )
 def test_later_complex_forms_are_refused(
@@ -2297,3 +2307,665 @@ def test_complex_input_and_output() -> None:
     a = s.define_pair("A")
     assert [w & 0o77777 for w in t7] == [g, g + 1, a, a + 1]
     assert float_value(m.mem[g + 1]) == -2.0
+
+
+# ------------------------------- Task 18: the rest of the complex vocabulary
+
+
+def _pair_words(z: complex) -> tuple[int, int]:
+    return float_word(z.real), float_word(z.imag)
+
+
+def _reals(result: RunResult[Spirel1968], name: str) -> list[list[float]]:
+    """Return the real external vector or matrix NAME, by row."""
+    s = result.spirel
+    at = s.lookup(name)
+    assert at is not None
+    got = rows(s, at)
+    assert got is not None
+    return [[float_value(w) for w in row] for row in got]
+
+
+def _det2(m: list[list[complex]]) -> complex:
+    return m[0][0] * m[1][1] - m[0][1] * m[1][0]
+
+
+def _inverse2(m: list[list[complex]]) -> list[list[complex]]:
+    d = _det2(m)
+    return [[m[1][1] / d, -m[0][1] / d], [-m[1][0] / d, m[0][0] / d]]
+
+
+@pytest.mark.parametrize(
+    ("name", "z", "want"),
+    [
+        # Checked by hand from each page (LIB67 p.60, p.97, p.131, p.31).
+        ("CONJ", 1 + 2j, 1 - 2j),
+        ("ITIME", 1 + 2j, -2 + 1j),  # "-y+ix"
+        ("POLAR", 2j, complex(2, math.pi / 2)),
+        ("POLAR", 3 + 4j, complex(5, math.atan2(4, 3))),
+        ("POLAR", -1 + 0j, complex(1, math.pi)),
+        ("POLAR", -1j, complex(1, 3 * math.pi / 2)),  # 0 <= θ < 2π
+        ("POLAR", 0j, 0j),  # "if x = y = 0, then r = θ = 0"
+        ("CARTN", complex(2, 0), 2 + 0j),
+        ("CARTN", complex(3, math.pi), -3 + 0j),
+        # The elementary functions where a value is known exactly, and
+        # the branches LIB67 gives CSQR and CLOG (p.73, p.50: "imaginary
+        # part >= 0").
+        ("CSQR", 3 + 4j, 2 + 1j),
+        ("CSQR", 3 - 4j, -2 + 1j),
+        ("CSQR", -4 + 0j, 2j),
+        ("CEXP", 0j, 1 + 0j),
+        ("CLOG", 1 + 0j, 0j),
+        ("CLOG", -1 + 0j, complex(0, math.pi)),
+        ("CLOG", -1j, complex(0, 3 * math.pi / 2)),
+        ("CSIN", 0j, 0j),
+        ("CCOS", 0j, 1 + 0j),
+        ("CTAN", 0j, 0j),
+        ("CSNH", 0j, 0j),
+        ("CCSH", 0j, 1 + 0j),
+        ("CTNH", 0j, 0j),
+        ("CASN", 0j, 0j),
+        ("CATN", 0j, 0j),
+        ("CASNH", 0j, 0j),
+        ("CACSH", 1 + 0j, 0j),
+        ("CATNH", 0j, 0j),
+    ],
+)
+def test_complex_scalar_functions_exact(
+    name: str, z: complex, want: complex
+) -> None:
+    # LIB67 p.17: the argument's two parts' addresses on the B6-list,
+    # dropped; the result in CMPLX (and U and R).  The words are the
+    # value's own: CARTN(3, π) is -3 to within the word's last bits.
+    s, seen = _c_routine(name, push=z)
+    assert seen["b6"] == -2
+    got = complex(float_value(seen["u"]), float_value(seen["r"]))
+    if name == "CARTN":
+        assert got == pytest.approx(want, abs=1e-11)
+    else:
+        assert (seen["u"], seen["r"]) == _pair_words(want)
+    assert _cmplx(s) == got
+    assert s.machine.printer.lines == []
+
+
+def test_real_and_imaginary_part_stand_ins() -> None:
+    # LIB67 p.136, p.94: RE and IM in U and T7, for assembly coding.
+    for name, want in (("RE", 1.5), ("IM", -2.0)):
+        _, seen = _c_routine(name, push=1.5 - 2j)
+        assert seen["u"] == seen["t7"] == float_word(want)
+        assert seen["b6"] == -2
+
+
+_ELEMENTARY = {
+    "SQR": cmath.sqrt,
+    "EXP": cmath.exp,
+    "LOG": cmath.log,
+    "SIN": cmath.sin,
+    "COS": cmath.cos,
+    "TAN": cmath.tan,
+    "COT": lambda z: 1 / cmath.tan(z),
+    "ASIN": cmath.asin,
+    "ATAN": cmath.atan,
+    "SINH": cmath.sinh,
+    "COSH": cmath.cosh,
+    "TANH": cmath.tanh,
+    "ASINH": cmath.asinh,
+    "ACOSH": cmath.acosh,
+    "ATANH": cmath.atanh,
+}
+
+
+@pytest.mark.parametrize("generic", list(_ELEMENTARY))
+def test_complex_elementary_functions(generic: str) -> None:
+    # Planner's call 112: at z = 0.5+0.25i each is cmath's (CCOT as
+    # 1/tan), by the generic name and by the complex name, alone, in a
+    # formula and of a computed argument.
+    form = GENERIC_COMPLEX[generic[:5]]
+    cs, result = run13(
+        *tp(
+            "G = 0.5+/0.25",
+            f"H = {generic}(G)",
+            f"K = {form}(G)",
+            f"P1 = 2.0*{generic}(G*(1.0+/0.0)) - {form}(G+0.0)",
+            f"X1 = RE({generic}(G)) + IM({form}(G))",
+        ),
+        define=("COMPLEX G,H,K,P1", "SCALAR X1"),
+    )
+    want = _ELEMENTARY[generic](0.5 + 0.25j)
+    for name in ("H", "K", "P1"):
+        close(pair(result, name), want)
+    close(real(result, "X1"), want.real + want.imag)
+    assert f" TSR *{form}" in cs.ap1
+    inverse = form in ("CASN", "CATN", "CASNH", "CACSH", "CATNH")
+    assert ("complex-inverse-branches" in result.reconstructions) == inverse
+
+
+@pytest.mark.parametrize(
+    ("name", "z", "want", "part"),
+    [
+        # LIB67 p.45, p.68, p.40, p.75, p.41, p.69, p.42, p.76, p.50,
+        # p.35, p.36: the result for the limit, or 0, and the error line
+        # with the part the limit is on.
+        ("CEXP", 171 + 1j, cmath.exp(170 + 1j), "+1.710000000000e+02"),
+        ("CEXP", -171 + 1j, 0j, None),  # 0, with no line (p.45)
+        ("CSIN", 1 + 171j, cmath.sin(1 + 170j), "+1.710000000000e+02"),
+        ("CCOS", 1 - 171j, cmath.cos(1 - 170j), "-1.710000000000e+02"),
+        ("CTAN", 1 + 86j, cmath.tan(1 + 85j), "+8.600000000000e+01"),
+        ("CCOT", 1 + 86j, 1 / cmath.tan(1 + 85j), "+8.600000000000e+01"),
+        ("CCOT", 0j, 0j, "+0"),  # a pole, as COT's (p.65; our choice)
+        ("CSNH", -171 + 1j, cmath.sinh(-170 + 1j), "-1.710000000000e+02"),
+        ("CCSH", 171 + 1j, cmath.cosh(170 + 1j), "+1.710000000000e+02"),
+        ("CTNH", 86 + 1j, cmath.tanh(85 + 1j), "+8.600000000000e+01"),
+        ("CLOG", 0j, 0j, "+0"),
+        ("CATN", 1j, 0j, "+1.000000000000e+00"),
+        ("CATN", -1j, 0j, "-1.000000000000e+00"),
+        ("CATNH", 1 + 0j, 0j, "+1.000000000000e+00"),
+        ("CATNH", -1 + 0j, 0j, "-1.000000000000e+00"),
+    ],
+)
+def test_complex_function_error_limits(
+    name: str, z: complex, want: complex, part: str | None
+) -> None:
+    # Planner's call 112 has CEXP, CSNH and CCSH beyond 170 give 0; the
+    # pages give "result for RE(A) = 170.0" (LIB67 p.3, p.45, p.69, p.42),
+    # as EXP's does (p.4), and the pages are followed.
+    s, seen = _c_routine(name, push=z)
+    got = complex(float_value(seen["u"]), float_value(seen["r"]))
+    assert got == pytest.approx(want, rel=1e-10, abs=1e-12)
+    lines = s.machine.printer.lines
+    if part is None:
+        assert lines == []
+    else:
+        assert lines == [f"ERROR IN {name} ARGUMENT {part}"]
+
+
+def test_complex_function_error_goes_on() -> None:
+    # A library error prints its line and the run goes on (LIB67 p.4-5).
+    _, result = run13(
+        *tp("H = LOG(0.0+/0.0)", "G = EXP(171.0+/0.0) + SQR(-4.0+/0.0)"),
+        define=("COMPLEX G,H",),
+    )
+    assert result.printer == [
+        "ERROR IN CLOG ARGUMENT +0",
+        "ERROR IN CEXP ARGUMENT +1.710000000000e+02",
+    ]
+    close(pair(result, "H"), 0j)
+    close(pair(result, "G"), cmath.exp(170) + 2j)
+
+
+def test_complex_maps() -> None:
+    # LIB67 p.60, p.97, p.131, p.31, and the matrix forms p.107, p.115,
+    # p.120, p.105, p.122, p.111, by the generic names (call 110) and
+    # the complex names.
+    result = run14(
+        *tp(
+            "DATA R,J,P,Q",
+            "G = 1.0+/2.0",
+            "H = CONJ(G)",
+            "K = ITIMES(G)",
+            "F = POLAR(0.0+/2.0)",
+            "S = CARTN(F)",
+            "A = R+/J",
+            "V = P+/Q",
+            "B = CONJ(A)",
+            "C = ITIMES(A) - MITIM(A)",
+            "E = POLAR(A)",
+            "D = CARTN(MPOLA(A))",
+            "X = MCONJ(V)",
+            "W = RE(V)",
+            "U = IM(V) + MIM(V)",
+            "M = RE(A)",
+            "N = MRE(A) + IM(A)",
+        ),
+        define=(
+            "COMPLEX G,H,K,F,S",
+            "COMPLEX MATRICES A,B,C,D,E",
+            "COMPLEX VECTORS V,X",
+            "MATRICES R,J,M,N",
+            "VECTORS P,Q,W,U",
+        ),
+        data=_MATS + vdata([1.0, -2.0]) + vdata([0.5, 3.0]),
+    )
+    s = result.spirel
+    m = s.machine
+    assert m.mem[s.define_pair("H")] == float_word(1.0)
+    assert m.mem[s.define_pair("H") + 1] == float_word(-2.0)
+    close(pair(result, "K"), -2 + 1j)
+    f = s.define_pair("F")
+    assert (m.mem[f], m.mem[f + 1]) == _pair_words(complex(2, math.pi / 2))
+    close(pair(result, "S"), 2j)
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    v = CM([[1 + 0.5j, -2 + 3j]], vector=True)
+    same(cm(result, "B"), a._map(lambda z: z.conjugate()))
+    same(cm(result, "C"), a._map(lambda z: 0j))
+    # POLAR's angle is in [0, 2π) (p.120): A_(1,2) = 2-1i's is 2π - 0.46.
+    same(
+        cm(result, "E"),
+        a._map(lambda z: complex(abs(z), cmath.phase(z) % (2 * math.pi))),
+    )
+    same(cm(result, "D"), a)
+    same(cm(result, "X"), v._map(lambda z: z.conjugate()))
+
+    assert _reals(result, "W") == [[1.0, -2.0]]
+    assert _reals(result, "U") == [[1.0, 6.0]]
+    assert _reals(result, "M") == [[1.0, 2.0], [3.0, 4.0]]
+    assert _reals(result, "N") == [[1.5, 1.0], [5.0, 4.25]]
+    assert result.printer == ["DATA R.", "DATA J", "DATA P", "DATA Q"]
+
+
+def _matrix_data(values: list[list[complex]]) -> str:
+    return mdata([[z.real for z in r] for r in values]) + mdata(
+        [[z.imag for z in r] for r in values]
+    )
+
+
+def _vector_data(values: list[complex]) -> str:
+    return vdata([z.real for z in values]) + vdata([z.imag for z in values])
+
+
+# INVERT's 3x3 data (tests/genie_invert_test.py), dyadic.
+_THREE = [
+    [2 + 1j, 1 - 1j, 0.5j],
+    [1 + 0j, 3 + 0j, 1 + 2j],
+    [0.5 - 0.5j, 1j, 1 + 1j],
+]
+
+
+def _exact_det(m: list[list[complex]]) -> complex:
+    """Return M's determinant in Fractions, its parts dyadic."""
+    type Pair = tuple[Fraction, Fraction]
+
+    def mul(x: Pair, y: Pair) -> Pair:
+        return x[0] * y[0] - x[1] * y[1], x[0] * y[1] + x[1] * y[0]
+
+    def det(rows_: list[list[Pair]]) -> Pair:
+        if len(rows_) == 1:
+            return rows_[0][0]
+        total = (Fraction(0), Fraction(0))
+        for j, x in enumerate(rows_[0]):
+            minor = [r[:j] + r[j + 1 :] for r in rows_[1:]]
+            term = mul(x, det(minor))
+            sign = -1 if j % 2 else 1
+            total = (total[0] + sign * term[0], total[1] + sign * term[1])
+        return total
+
+    exact = det([[(Fraction(z.real), Fraction(z.imag)) for z in r] for r in m])
+    return complex(float(exact[0]), float(exact[1]))
+
+
+def test_cinv_matches_invert() -> None:
+    # LIB67 p.48, p.43, p.72: CINV of INVERT's data is INVERT's result;
+    # CDET is the exact determinant; CSOLN with b = (1, 0, 0) is the
+    # inverse's first column.
+    result = run14(
+        *tp(
+            "DATA R,J,P,Q",
+            "A = R+/J",
+            "V = P+/Q",
+            "B = INV(A)",
+            "C = CINV(A)",
+            "G = DET(A)",
+            "W = SOLN(A,V)",
+            "X = CSOLN(A,V)",
+        ),
+        define=(
+            "COMPLEX MATRICES A,B,C",
+            "COMPLEX VECTORS V,W,X",
+            "MATRICES R,J",
+            "VECTORS P,Q",
+            "COMPLEX G",
+        ),
+        data=_matrix_data(_THREE) + _vector_data([1, 0, 0]),
+    )
+    want = invert_reference(_THREE)
+    assert want is not None
+    inverse = CM(want, vector=False)
+    same(cm(result, "B"), inverse)
+    same(cm(result, "C"), inverse)
+    det = _exact_det(_THREE)
+    assert det == 6.75 + 7.25j  # by hand: Laplace along the first row
+    close(pair(result, "G"), det)
+    first = CM([[r[0] for r in want]], vector=True)
+    same(cm(result, "W"), first)
+    same(cm(result, "X"), first)
+    assert "singular-stops" in result.reconstructions
+
+
+def test_cinv_forms_and_errors() -> None:
+    # LIB67 p.48: more columns than rows gives the left square's inverse
+    # and the systems' solutions; more rows than columns, and a singular
+    # matrix, are the error line, with no operation and no result.
+    # p.43: CDET of a matrix not square is 0 and the line.  p.72: CSOLN
+    # of improper dimensions or a singular A is the line and no operation.
+    wide = [[1 + 1j, 1 + 0j, 2 + 0j], [0j, 2 + 0j, 1j]]
+    tall = [[1 + 0j, 0j], [0j, 1 + 0j], [1 + 0j, 1 + 0j]]
+    singular = [[1 + 1j, 2 + 2j], [2 + 0j, 4 + 0j]]
+    result = run14(
+        *tp(
+            "DATA R,J,P,Q,S,T",
+            "A = R+/J",
+            "B = INV(A)",
+            "C = P+/Q",
+            "D = INV(C)",
+            "G = DET(C)",
+            "E = S+/T",
+            "F = INV(E)",
+            "H = DET(E)",
+            "EXECUTE VSPACE(V,2)",
+            "V_(1) = 1.0",
+            "W = SOLN(E,V)",
+            "X = SOLN(C,V)",
+        ),
+        define=(
+            "COMPLEX MATRICES A,B,C,D,E,F",
+            "MATRICES R,J,P,Q,S,T",
+            "COMPLEX G,H",
+            "COMPLEX VECTORS V,W,X",
+        ),
+        data=_matrix_data(wide) + _matrix_data(tall) + _matrix_data(singular),
+    )
+    left = [[1 + 1j, 1 + 0j], [0j, 2 + 0j]]
+    inv = [[0.5 - 0.5j, -0.25 + 0.25j], [0j, 0.5 + 0j]]
+    solution = [
+        sum(inv[i][k] * wide[k][2] for k in range(2)) for i in range(2)
+    ]
+    assert [
+        [sum(left[i][k] * inv[k][j] for k in range(2)) for j in range(2)]
+        for i in range(2)
+    ] == [[1, 0], [0, 1]]
+    same(
+        cm(result, "B"),
+        CM([[*inv[i], solution[i]] for i in range(2)], vector=False),
+    )
+    close(pair(result, "G"), 0j)
+    close(pair(result, "H"), 0j)
+    s = result.spirel
+    for name in ("D", "F", "W", "X"):
+        at = s.define_pair(name)
+        assert s.machine.mem[at] == s.machine.mem[at + 1] == 0, name
+    assert [x for x in result.printer if x.startswith("ERROR")] == [
+        "ERROR IN CINV DIMENSIONS",
+        "ERROR IN CDET DIMENSIONS",
+        "ERROR IN CINV SINGULAR",
+        "ERROR IN CSOLN SINGULAR",
+        "ERROR IN CSOLN DIMENSIONS",
+    ]
+
+
+def test_ctran() -> None:
+    # LIB67 p.77: "B_i,j = A_j,i", not conjugated.
+    m = [[1 + 2j, 3 - 1j, 0.5j], [2 + 0j, -1 - 1j, 4 + 0.25j]]
+    result = run14(
+        *tp("DATA R,J", "A = R+/J", "B = TRAN(A)", "C = CTRAN(A+A)"),
+        define=("COMPLEX MATRICES A,B,C", "MATRICES R,J"),
+        data=_matrix_data(m),
+    )
+    t = [[m[j][i] for j in range(2)] for i in range(3)]
+    same(cm(result, "B"), CM(t, vector=False))
+    same(cm(result, "C"), CM([[2 * z for z in r] for r in t], vector=False))
+
+
+def test_missing_complex_operands() -> None:
+    # LIB67 p.6: "A complex matrix routine prints an error message if a
+    # non-scalar operand does not exist and then performs no operation."
+    result = run14(
+        *tp("B = INV(A)", "C = TRAN(A)", "W = RE(A)", "V = CONJ(A)"),
+        define=("COMPLEX MATRICES A,B,C,V", "MATRIX W"),
+    )
+    assert result.printer == [
+        "ERROR IN CINV OPERAND",
+        "ERROR IN CTRAN OPERAND",
+        "ERROR IN MRE OPERAND",
+        "ERROR IN MCONJ OPERAND",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("statement", "define", "form"),
+    [
+        # Each generic name, by its argument's shape (planner's call 110).
+        *(
+            (f"H = {g}(G)", ("COMPLEX G,H",), GENERIC_COMPLEX[g[:5]])
+            for g in _ELEMENTARY
+        ),
+        ("X1 = RE(G)", ("COMPLEX G", "SCALAR X1"), None),  # inline
+        ("X1 = IM(G)", ("COMPLEX G", "SCALAR X1"), None),
+        ("X1 = MOD(G)", ("COMPLEX G", "SCALAR X1"), "MOD"),
+        ("H = CONJ(G)", ("COMPLEX G,H",), "CONJ"),
+        ("H = POLAR(G)", ("COMPLEX G,H",), "POLAR"),
+        ("H = CARTN(G)", ("COMPLEX G,H",), "CARTN"),
+        ("H = ITIMES(G)", ("COMPLEX G,H",), "ITIME"),
+        *(
+            (f"W = {g}(A)", (f"COMPLEX {shape} A", f"{shape} W"), m)
+            for shape in ("VECTOR", "MATRIX")
+            for g, m in (("RE", "MRE"), ("IM", "MIM"))
+        ),
+        *(
+            (f"B = {g}(A)", (f"COMPLEX {shape} A,B",), m)
+            for shape in ("VECTOR", "MATRIX")
+            for g, m in (
+                ("CONJ", "MCONJ"),
+                ("POLAR", "MPOLA"),
+                ("CARTN", "MCART"),
+                ("ITIMES", "MITIM"),
+            )
+        ),
+        ("B = INV(A)", ("COMPLEX MATRICES A,B",), "CINV"),
+        ("B = TRAN(A)", ("COMPLEX MATRICES A,B",), "CTRAN"),
+        ("H = DET(A)", ("COMPLEX MATRIX A", "COMPLEX H"), "CDET"),
+        (
+            "V = SOLN(A,V)",
+            ("COMPLEX MATRIX A", "COMPLEX VECTOR V"),
+            "CSOLN",
+        ),
+        ("K = LENGTH(V)", ("COMPLEX VECTOR V", "INTEGER K"), "CLENG"),
+        ("K = ROW(A)", ("COMPLEX MATRIX A", "INTEGER K"), "CROW"),
+        ("K = COL(A)", ("COMPLEX MATRIX A", "INTEGER K"), "CCOL"),
+    ],
+)
+def test_generic_names_reach_their_stand_ins(
+    statement: str, define: tuple[str, ...], form: str | None
+) -> None:
+    # Each call is the one TSR of its line, to the complex form, which is
+    # a stand-in; RE and IM of a scalar call nothing (LIB67 p.136, p.94).
+    cs = compile_source(program_set(*tp(statement), define=define), G67)
+    (program,) = cs.programs
+    targets = [t for t in call_targets(program) if not t.startswith("*")]
+    assert targets == ([] if form is None else [form])
+    if form is not None:
+        assert form in STAND_INS_67
+
+
+@pytest.mark.parametrize(
+    ("statement", "define", "message"),
+    [
+        # A shape the complex form does not take, or a real argument where
+        # it takes a complex one.
+        ("H = SQR(V)", ("COMPLEX VECTOR V", "COMPLEX H"), "argument 1 of SQR"),
+        ("H = DET(V)", ("COMPLEX VECTOR V", "COMPLEX H"), "argument 1 of DET"),
+        (
+            "V = SOLN(A,W)",
+            ("COMPLEX MATRIX A", "COMPLEX VECTOR V", "VECTOR W"),
+            "argument 2 of SOLN must be complex, as CSOLN's is (LIB67 p.72)",
+        ),
+        (
+            "H = CSQR(2.0)",
+            ("COMPLEX H",),
+            "argument 1 of CSQR must be complex, as CSQR's is (LIB67 p.73)",
+        ),
+        (
+            "W = MRE(G)",
+            ("COMPLEX G", "VECTOR W"),
+            "MRE takes a complex vector or matrix (LIB67 p.122)",
+        ),
+        ("H = CEXP(G,G)", ("COMPLEX G,H",), "CEXP takes 1 argument (LIB67"),
+        (
+            "B = CINV(V)",
+            ("COMPLEX VECTOR V", "COMPLEX MATRIX B"),
+            "argument 1 of CINV must be a matrix (LIB67 p.48)",
+        ),
+        (
+            "H = CMPY(G,G)",
+            ("COMPLEX G,H",),
+            "CMPY is a library routine for special execution",
+        ),
+    ],
+)
+def test_complex_function_arguments_checked(
+    statement: str, define: tuple[str, ...], message: str
+) -> None:
+    assert message in error(statement, define=define)
+
+
+def test_complex_functions_do_not_leak() -> None:
+    # Review Focus 3: every Task 18 routine, with computed arguments and
+    # inside formulas, 300 passes as one.
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    v = CM([[1 + 0.5j, -2 + 3j]], vector=True)
+    results = []
+    for passes in (1, 300):
+        result = run14(
+            *tp(
+                "INTEGER L",
+                "DATA R,J,P,Q",
+                "A = R+/J",
+                "V = P+/Q",
+                "G = 0.5+/0.25",
+                f"FOR L = 1,1,{passes}",
+                "H = SQR(G*G) + EXP(LOG(G+G))*CONJ(G) - ITIMES(POLAR(G))",
+                "K = ATANH(TANH(G)) + ASIN(SIN(G))/ACOSH(COSH(G+1.0))",
+                "B = INV(A+A) + TRAN(CONJ(A*A)) - ITIMES(CARTN(POLAR(A)))",
+                "F = DET(A*A) + DET(INV(A))",
+                "W = SOLN(A+A, CONJ(V+V)) + CONJ(V)*2.0",
+                "M = RE(A*A) + IM(A+A)",
+                "X1 = MOD(LOG(G)) + RE(TAN(G)) + IM(COT(G))",
+                "REPEAT",
+            ),
+            define=(
+                "COMPLEX G,H,K,F",
+                "COMPLEX MATRICES A,B",
+                "COMPLEX VECTORS V,W",
+                "MATRICES R,J,M",
+                "VECTORS P,Q",
+                "SCALAR X1",
+            ),
+            data=_MATS + vdata([1.0, -2.0]) + vdata([0.5, 3.0]),
+        )
+        g = 0.5 + 0.25j
+        close(
+            pair(result, "H"),
+            cmath.sqrt(g * g)
+            + cmath.exp(cmath.log(g + g)) * g.conjugate()
+            - 1j * complex(abs(g), cmath.phase(g)),
+        )
+        close(
+            pair(result, "K"),
+            cmath.atanh(cmath.tanh(g))
+            + cmath.asin(cmath.sin(g)) / cmath.acosh(cmath.cosh(g + 1)),
+        )
+        aa = a * a
+        same(
+            cm(result, "B"),
+            CM(_inverse2((a + a).rows), vector=False)
+            + CM(
+                [
+                    [aa.rows[j][i].conjugate() for j in range(2)]
+                    for i in range(2)
+                ],
+                vector=False,
+            )
+            - a._map(lambda z: 1j * z),
+        )
+        close(pair(result, "F"), _det2(aa.rows) + _det2(_inverse2(a.rows)))
+        inv = _inverse2(a.rows)
+        cv = [z.conjugate() for z in v.rows[0]]
+        w = [sum(inv[i][k] * cv[k] for k in range(2)) for i in range(2)]
+        same(
+            cm(result, "W"),
+            CM([[x + 2 * y for x, y in zip(w, cv, strict=True)]], vector=True),
+        )
+        want_m = [
+            [aa.rows[i][j].real + 2 * a.rows[i][j].imag for j in range(2)]
+            for i in range(2)
+        ]
+        for got, want in zip(_reals(result, "M"), want_m, strict=True):
+            assert got == pytest.approx(want)
+        close(
+            real(result, "X1"),
+            abs(cmath.log(g)) + cmath.tan(g).real + (1 / cmath.tan(g)).imag,
+        )
+        results.append(result)
+        assert not [x for x in result.printer if x.startswith("ERROR")]
+    once, many = results
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_complex_functions_in_programs() -> None:
+    # An RSEQ's private complex scalar, recursion, and complex parameters
+    # of a SEQ, as arguments of the complex functions (1967 p.83-91);
+    # conditional equations (1967 p.30).
+    a = CM([[1 + 0.5j, 2 - 1j], [3 + 2j, 4 + 0.25j]], vector=False)
+    result = run14(
+        "RS(N).=RSEQ",
+        "    COMPLEX S",
+        "    S = SQR(N+/1.0)",
+        "    RESULT = CONJ(S)*RS(N-1) if 1 < N, LOG(S)",
+        "END",
+        "PM(X,M).=SEQ",
+        "    RESULT = ITIMES(INV(M))*SQR(X) + TRAN(CONJ(M))",
+        "END",
+        "PD(X,M).=SEQ",
+        "    RESULT = DET(M)*EXP(X) - MOD(X)",
+        "END",
+        *tp(
+            "DATA R,J",
+            "A = R+/J",
+            "G = RS(3)",
+            "B = PM(1.0+/0.5, A)",
+            "H = PD(G, A*A)",
+            "X1 = 0.5",
+            "F = SQR(G) if X1 < 1.0, EXP(G)",
+            "K = SQR(G) if 1.0 < X1, EXP(G)",
+            "C = INV(A) if X1 < 1.0, TRAN(A)",
+            "D = INV(A) if 1.0 < X1, TRAN(A)",
+        ),
+        define=(
+            "COMPLEX G,H,F,K",
+            "COMPLEX MATRICES A,B,C,D",
+            "MATRICES R,J",
+            "SCALAR X1",
+            "COMPLEX FUNCTION RS,PD",
+            "COMPLEX MATRIX FUNCTION PM",
+            "INTEGER N",
+            "COMPLEX X",
+            "COMPLEX MATRIX M",
+        ),
+        data=_MATS,
+    )
+
+    def rs(n: int) -> complex:
+        s = cmath.sqrt(complex(n, 1))
+        return s.conjugate() * rs(n - 1) if n > 1 else cmath.log(s)
+
+    g = rs(3)
+    close(pair(result, "G"), g)
+    inv = CM(_inverse2(a.rows), vector=False)
+    transposed = CM(
+        [[a.rows[j][i].conjugate() for j in range(2)] for i in range(2)],
+        vector=False,
+    )
+    same(
+        cm(result, "B"),
+        inv._map(lambda z: 1j * z * cmath.sqrt(1 + 0.5j)) + transposed,
+    )
+    close(pair(result, "H"), _det2((a * a).rows) * cmath.exp(g) - abs(g))
+    close(pair(result, "F"), cmath.sqrt(g))
+    close(pair(result, "K"), cmath.exp(g))
+    same(cm(result, "C"), inv)
+    same(
+        cm(result, "D"),
+        CM([[a.rows[j][i] for j in range(2)] for i in range(2)], vector=False),
+    )
+    assert result.spirel.machine.b[6] == result.spirel.b6_start

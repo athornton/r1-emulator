@@ -43,10 +43,10 @@ from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .library import Shape
 from .matrices import (
-    _eliminate,
     _product,
     _value,
     _words,
+    eliminate,
     write_new_accumulator,
 )
 from .reconstruction import used
@@ -603,7 +603,7 @@ def _inv(s: GenieSpirel, m: Machine) -> None:
 
     1964 p.14 gives INV(A) "if A non-singular" and no error: a singular,
     null or non-square matrix, or a vector, stops the run (call 67).  The
-    singularity test is `matrices._eliminate`'s, as 1967's INV has it
+    singularity test is `matrices.eliminate`'s, as 1967's INV has it
     (reconstruction singular-stops).
     """
     value = _value(s, m.a[7] & SHORT_MASK)
@@ -618,7 +618,7 @@ def _inv(s: GenieSpirel, m: Machine) -> None:
     if len(a) != len(a[0]):
         fail(m, f"INV of a {len(a)} by {len(a[0])} matrix")
         return
-    solved = _eliminate(s, [[float(x) for x in row] for row in a])
+    solved = eliminate(s, [[float(x) for x in row] for row in a])
     if solved is None:
         fail(m, "INV of a singular matrix")
         return

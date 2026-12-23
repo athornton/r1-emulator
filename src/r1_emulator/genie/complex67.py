@@ -57,8 +57,7 @@ our check).
 Complex vectors and matrices are `complexns67.ComplexNonScalar1967`'s,
 which extends this mixin.  What the later tasks of milestone 3 generate
 is refused with ``not implemented yet: ... (milestone 3)``: complex
-ARRAYs, and the complex routines other than RE, IM, MOD and those of
-`complexns67` (Tasks 18 and 19).
+ARRAYs, and CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC (Task 19).
 
 Input and output (planner's calls 99-101): a complex item of a list is
 two parameter words, the second named ditto (`io_words`); a complex
@@ -78,7 +77,13 @@ from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .analyse_complex import parameter_width
 from .dialect import GenieError
 from .iolist import ParameterWord, parameter_word_text
-from .library import COMPLEX_FORMS_1967, GENERIC_NONSCALAR, Shape, Type
+from .library import (
+    COMPLEX_FORMS_1967,
+    GENERIC_NONSCALAR,
+    LATER_COMPLEX_1967,
+    Shape,
+    Type,
+)
 from .nodes import (
     BinOp,
     Call,
@@ -253,6 +258,8 @@ class Complex1967(NonScalarWalk, Text1967):
                 lib = COMPLEX_FORMS_1967.get(key)
                 if lib is not None and isinstance(lib.result, Type):
                     return Shape.SCALAR
+                if key == "CSOLN":  # a vector, from a matrix (LIB67 p.72)
+                    return Shape.VECTOR
                 return self.shape_of(first)
             case _:
                 return super().shape_of(e)
@@ -494,9 +501,12 @@ class Complex1967(NonScalarWalk, Text1967):
     @override
     def call(self, c: Call) -> None:
         """RE and IM inline, MOD by name (planner's call 110; LIB67 p.3,
-        p.117).  The other complex routines, and a program called with a
-        complex argument or giving a complex result, wait for later
-        tasks; the rest as `Generator.call`.
+        p.117).  CMTAKE, CATAKE, CCONTROL and the transforms wait for a
+        later task.  The other complex functions are called as any
+        library function is (`Generator.call`): each complex argument two
+        words on the B6-list (LIB67 p.17; `push_complex`), a complex
+        scalar result in CMPLX, a complex vector or matrix in CSTAR, and
+        MRE's and MIM's in U* (LIB67 p.17, p.122, p.111).
         """
         key = ap2_name(c.name)
         if key in _REAL_PARTS:
@@ -511,7 +521,7 @@ class Complex1967(NonScalarWalk, Text1967):
             else:
                 self.emit("CLA", self.imaginary(at) if key == "IM" else at)
             return
-        if key in _COMPLEX_ROUTINES:
+        if key in LATER_COMPLEX_1967:
             self.not_yet(f"the complex routine {key}")
         if key not in self.library:
             self.complex_parameters(c)

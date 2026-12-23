@@ -280,6 +280,24 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     Any complex argument switches the call, not only the first.
     A complex argument to another library routine is `NAME has no complex form (LIB67 p.8)`; SCRIBE and PRESCRIBE take any value.
     RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
-    A C- or M-form the program names itself, such as CSQR, is still refused as not implemented until the task that implements it.
+    A C- or M-form the program names itself, such as CSQR, MRE or CINV, is typed as the generic name's switched call is (Task 18); CMTAKE, CATAKE, CCONTROL, ITRAN and FFTC are still refused as not implemented.
+    Every argument of a complex function must be complex, but for the dimensions of CVSPACE and CMSPACE and the scalars of CMTAKE, CATAKE and CCONTROL: `SOLN(A,W)` of a complex A and a real W is the error `argument 2 of SOLN must be complex, as CSOLN's is (LIB67 p.72)`, as a real argument is one word where the routine reads two (LIB67 p.17), and the manuals give no conversion (our check).
+    The complex special routines (CADD, CSUB, CMPY, CDIV, CXEXP, CFEXP, CCEXP, MCMPL, CMCPY, CMADD, CMSUB, CMMPY, CSMMP, CSMDV, CMCON; LIB67 p.3.1, p.4-6: "special") named by a program are call 79's error.
     RE and IM of a complex scalar are a load of its real or imaginary part, with no call; MOD pushes the addresses of its argument's two parts.
-    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, and `the complex routine NAME` for the other complex routines.
+    Every other complex function is called as any library function is: each complex argument two words on the B6-list, the result in CMPLX for a complex scalar, in CSTAR for a complex vector or matrix, and in U\* for MRE's and MIM's (LIB67 p.17).
+    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, and `the complex routine NAME` for CMTAKE, CATAKE and CCONTROL.
+111. **p.103's "complex terms" are compound subterms,** not complex numbers; the rule is already in `rearrange`.
+112. **The complex library** (Task 18; `genie.complexlib`).
+    Every complex routine on 1967 p.8 but the transforms and CMTAKE, CATAKE and CCONTROL is a stand-in (Task 19 has those).
+    - The elementary functions follow each page's limits and branches, which differ from the plan's call in two ways, where the pages are followed: beyond 170.0 (CEXP, CSNH, CCSH, CSIN, CCOS) or 85.0 (CTAN, CCOT, CTNH) the result is the one for the limit, with the error line, not 0 (LIB67 p.3-3.1, p.45, p.69, p.42, p.68, p.40, p.75, p.41, p.76), as EXP's is (p.4), and CEXP below -170.0 gives 0 with no line (p.45); and CSQR's and CLOG's results have an imaginary part ≥ 0 (p.73, p.50), not cmath's principal branch, so CSQR(3-/4) = -2+/1 and CLOG(0-/1) = 0+/(3π/2).
+    - CLOG(0) is 0, CATN(±i) and CATNH(±1) are 0, each with the error line (p.50, p.35, p.36).
+    - CASN, CATN, CASNH, CACSH and CATNH are cmath's principal values ([`complex-inverse-branches`](reconstructions.md)).
+    - The error line is `ERROR IN NAME ARGUMENT x`, x the part the page's limit or condition is on: the real part for CEXP, CSNH, CCSH, CTNH, CLOG and CATNH, the imaginary part for CSIN, CCOS, CTAN, CCOT and CATN (our choice).
+    - "Near singularity" of CTAN and CTNH (p.75, p.76) is a cosine or hyperbolic cosine of exactly 0, as TAN's test (p.151): never for a floating argument, but tested; then the result is the tangent of the real part, as printed, with the line.
+      CCOT at a pole (a sine of 0: the argument 0) gives 0 and the line, as COT does (p.65); its page names no such error (our choice).
+    - POLAR's angle is in [0, 2π), and POLAR of 0 is 0+/0 (p.131, p.120); CARTN and MCARTN take r+/θ (p.31, p.105).
+    - CINV, CDET and CSOLN eliminate by Gauss-Jordan in complex numbers, pivoting by modulus ([`singular-stops`](reconstructions.md)); CINV of more columns than rows gives the left square's inverse and the systems' solutions (p.48), more rows than columns is `ERROR IN CINV DIMENSIONS` and no operation, and a singular matrix `ERROR IN CINV SINGULAR` and a null CSTAR; CDET of a matrix not square is 0 with `ERROR IN CDET DIMENSIONS`; CSOLN of improper dimensions or a singular matrix is its line and no operation, and takes a matrix B too, as p.72 allows "in assembly language coding".
+    - CTRAN does not conjugate (p.77: B_i,j = A_j,i).
+    - MRE and MIM copy the half's words into U\*, "on any double word non-scalar argument" (p.122, p.111).
+    - A vector where CINV, CTRAN, CDET or CSOLN take a matrix stops the run, as for INV.
+    - RE and IM are stand-ins too, for assembly coding (p.136, p.94), though GENIE code takes the part itself.

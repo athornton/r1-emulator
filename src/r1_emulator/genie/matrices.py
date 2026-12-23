@@ -92,6 +92,7 @@ __all__ = [
     "crcor",
     "det",
     "diag",
+    "eliminate",
     "error_line",
     "inv",
     "length",
@@ -531,41 +532,47 @@ def tran(s: GenieSpirel, m: Machine) -> None:
 _SINGULAR = 2.0**-44  # a pivot this small, relative to the matrix, is 0
 
 
-def _eliminate(
+def eliminate[N: (float, complex)](
     s: GenieSpirel,
-    a: list[list[float]],
-) -> tuple[list[list[float]], float] | None:
+    a: list[list[N]],
+) -> tuple[list[list[N]], N] | None:
     """Gauss-Jordan elimination with partial pivoting of the n x m
-    matrix A, m >= n (LIB67 p.96), for the run on S.
+    matrix A, m >= n (LIB67 p.96), for the run on S: real for INV, DET,
+    SOLN and MPOWE, complex for CINV, CDET and CSOLN (LIB67 p.48, p.43,
+    p.72), whose pivots are chosen by modulus (CINV's support includes
+    MOD, p.48).
 
     Return the n x m matrix whose left square is the inverse of A's
     left square and whose column n+p is the solution of the p-th system
     ``A_i,1 X_1 + ... + A_i,n X_n = A_i,n+p``, with the determinant of
     A's left square; None if that square is singular.
 
-    RECONSTRUCTION singular-stops: when INV, DET, SOLN and MPOWE find a
-    matrix singular, and what they then give. Evidence: LIB67 p.96
-    (INV), p.80 (DET), p.148 (SOLN) and p.121 (MPOWE) each say what a
+    RECONSTRUCTION singular-stops: when INV, DET, SOLN and MPOWE, and
+    CINV, CDET and CSOLN, find a matrix singular, and what they then
+    give. Evidence: LIB67 p.96 (INV), p.80 (DET), p.148 (SOLN), p.121
+    (MPOWE), p.48 (CINV), p.43 (CDET) and p.72 (CSOLN) each say what a
     singular matrix gives (planner's call 60), but none gives a test
     for one, or the method. Ours: Gauss-Jordan elimination with partial
-    pivoting in Python floats, rounded to R1 words at the end; a pivot
-    no larger than 2^-44 of the matrix's largest element, times its
-    order, makes the matrix singular; INV and MPOWE to a negative power
-    then print the error line with ``SINGULAR`` and leave U* null, INV
-    with 0.0 in T7; SOLN prints it and does nothing; DET gives 0 with
-    no error line. 1964's INV (*224; 1964 p.14, "if A non-singular")
-    makes the same test and stops the run (planner's call 71).
+    pivoting in Python floats or complex numbers, pivots by modulus,
+    rounded to R1 words at the end; a pivot no larger than 2^-44 of the
+    matrix's largest element, times its order, makes the matrix
+    singular; INV and MPOWE to a negative power then print the error
+    line with ``SINGULAR`` and leave U* null, INV with 0.0 in T7, and
+    CINV prints it and leaves CSTAR null; SOLN and CSOLN print it and do
+    nothing; DET and CDET give 0 with no error line. 1964's INV (*224;
+    1964 p.14, "if A non-singular") makes the same test and stops the
+    run (planner's call 71).
     """
     used(s, "singular-stops")
     n = len(a)
+    zero = a[0][0] * 0 + 0  # 0.0 or 0j, not -0.0
+    one = zero + 1
     work = [
-        [float(x) for x in row[:n]]
-        + [1.0 if j == i else 0.0 for j in range(n)]
-        + [float(x) for x in row[n:]]
+        row[:n] + [one if j == i else zero for j in range(n)] + row[n:]
         for i, row in enumerate(a)
     ]
     scale = max((abs(x) for row in a for x in row[:n]), default=0.0)
-    det = 1.0
+    det = one
     for k in range(n):
         pivot = max(range(k, n), key=lambda i: abs(work[i][k]))
         if abs(work[pivot][k]) <= _SINGULAR * scale * n:
@@ -577,7 +584,7 @@ def _eliminate(
         det *= p
         work[k] = [x / p for x in work[k]]
         for i in range(n):
-            if i != k and work[i][k] != 0.0:
+            if i != k and work[i][k] != 0:
                 f = work[i][k]
                 work[i] = [
                     x - f * y for x, y in zip(work[i], work[k], strict=True)
@@ -640,7 +647,7 @@ def inv(s: GenieSpirel, m: Machine) -> None:
         error_line(m, "INV", "DIMENSIONS")
         return_via_pf(m)
         return
-    solved = _eliminate(s, [[float(x) for x in row] for row in a])
+    solved = eliminate(s, [[float(x) for x in row] for row in a])
     if solved is None:
 
         def zero(m: Machine) -> None:
@@ -679,7 +686,7 @@ def det(s: GenieSpirel, m: Machine) -> None:
     if len(a) != len(a[0]):
         error_line(m, "DET", "DIMENSIONS")
     elif (
-        solved := _eliminate(s, [[float(x) for x in r] for r in a])
+        solved := eliminate(s, [[float(x) for x in r] for r in a])
     ) is not None:
         determinant = solved[1]
     words = _float_words(m, "DET", [[determinant]])
@@ -721,7 +728,7 @@ def soln(s: GenieSpirel, m: Machine) -> None:
         error_line(m, "SOLN", "DIMENSIONS")
         return_via_pf(m)
         return
-    solved = _eliminate(
+    solved = eliminate(
         s,
         [
             [float(x) for x in row] + [float(b[0][i])]
@@ -779,7 +786,7 @@ def mpowe(s: GenieSpirel, m: Machine) -> None:
             return
     square = [[float(x) for x in row[:order]] for row in a[:order]]
     if power < 0:
-        solved = _eliminate(s, square)
+        solved = eliminate(s, square)
         if solved is None:
             _no_result(s, m, "MPOWE")
             return

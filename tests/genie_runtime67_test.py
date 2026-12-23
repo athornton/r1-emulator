@@ -534,6 +534,12 @@ def test_stand_ins_are_listed() -> None:
         *("CADD", "CSUB", "CMPY", "CDIV", "CXEXP", "CFEXP", "CCEXP", "MOD"),
         *("CMCPY", "CMSPA", "CVSPA", "CLENG", "CROW", "CCOL", "CMADD"),
         *("CMSUB", "CMMPY", "CSMMP", "CSMDV", "MCMPL", "CMCON"),
+        # milestone 3, Task 18 (planner's call 112)
+        *("RE", "IM", "CONJ", "ITIME", "POLAR", "CARTN"),
+        *("CSQR", "CEXP", "CLOG", "CSIN", "CCOS", "CTAN", "CCOT", "CSNH"),
+        *("CCSH", "CTNH", "CASN", "CATN", "CASNH", "CACSH", "CATNH"),
+        *("MRE", "MIM", "MCONJ", "MITIM", "MPOLA", "MCART"),
+        *("CINV", "CTRAN", "CDET", "CSOLN"),
     }
     assert all(st.source and st.registers for st in STAND_INS_67.values())
     assert all(n == st.name for n, st in STAND_INS_67.items())

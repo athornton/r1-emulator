@@ -26,6 +26,7 @@ __all__ = [
     "FLOATING_RESULT_1967",
     "GENERIC_COMPLEX",
     "GENERIC_NONSCALAR",
+    "LATER_COMPLEX_1967",
     "LIBRARY_1964",
     "LIBRARY_1967",
     "PRIVATE_REFUSED",
@@ -307,10 +308,6 @@ def _entries_1967() -> dict[str, LibraryFunction]:
     return {e.name: e for e in entries}
 
 
-LIBRARY_1967: dict[str, LibraryFunction] = _entries_1967()
-"""The 1967 library functions this milestone implements, keyed by AP1
-spelling.  Each is called by name (``codeword`` None)."""
-
 VOCABULARY_1967 = frozenset(
     [
         # Transcribed from the image of 1967 p.8 (July 1968), column by
@@ -494,37 +491,6 @@ stand-ins read the B6-list backward from the last argument (`forms`),
 so no count word is pushed, as LIB67 p.17 has none."""
 
 
-SPECIAL_1967 = frozenset(
-    {"MADD", "MSUB", "MMPY", "MCOPY", "MFLT", "SMMPY", "SMDIV", "MPOWE"}
-    | {"FXEXP", "FLEX"}
-)
-"""LIB67's routines for special execution, which the compiler calls and a
-user may not name: "In the Genie language only function execution may be
-specified" (LIB67 p.18; planner's call 79).  FLEX is p.8's spelling of
-LIB67's FLEXP."""
-
-RECOGNISED_1967: dict[str, int] = dict.fromkeys(
-    sorted(
-        VOCABULARY_1967
-        - _NOT_ROUTINES_1967
-        - set(LIBRARY_1967)
-        - SPECIAL_1967
-        - {"CALL"}  # the Magnetic Tape System's (planner's call 79)
-    ),
-    3,
-)
-"""The other library routines of 1967 p.8, which analysis refuses with
-``not implemented yet: NAME (milestone 3)`` (planner's call 59): each
-maps to the milestone that implements it.  Milestone 3 is the complex
-ones' (`_COMPLEX_1967`); the final review ruled that every 1967 refusal
-names a milestone, so it takes the others too."""
-
-FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
-"""The registers a 1967 program's single "fast" parameter may be
-(planner's call 41): 1964's, and Z, which EXAMPLE3(Z) uses (1967 p.68,
-p.70 word 1)."""
-
-
 GENERIC_COMPLEX: dict[str, str] = {
     # The software routines (LIB67 p.8-9) and the matrix routines (p.4-5)
     # marked with a dagger, "if argument is complex, corresponding complex
@@ -610,6 +576,13 @@ def _complex_forms() -> dict[str, LibraryFunction]:
             LibraryFunction(n, None, (s,), c)
             for n in ("CONJ", "POLAR", "CARTN", "ITIME")
         ),
+        # The complex matrix routines of GENERIC_NONSCALAR (LIB67 p.7),
+        # which take a vector or a matrix and give one of its shape, real
+        # for MRE and MIM (p.122, p.111): `analyse_complex` checks them.
+        *(
+            LibraryFunction(n, None, (m,), m)
+            for n in ("MRE", "MIM", "MCONJ", "MPOLA", "MCART", "MITIM")
+        ),
     ]
     return {e.name: e for e in entries}
 
@@ -620,10 +593,58 @@ complex scalar routines RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES (LIB67
 p.3-9), keyed by AP1 spelling.  A non-scalar result is complex; a scalar
 result has its entry's type.  The matrix forms of `GENERIC_NONSCALAR`
 keep their argument's shape, real for MRE and MIM and complex for the
-others."""
+others, whatever their entry says."""
 
 COMPLEX_PARTS_1967 = frozenset(
     {"RE", "IM", "MOD", "CONJ", "POLAR", "CARTN", "ITIME"}
 )
 """The complex scalar routines, "functions of a single complex argument"
 (LIB67 p.3), which a program names itself."""
+
+SPECIAL_1967 = frozenset(
+    {"MADD", "MSUB", "MMPY", "MCOPY", "MFLT", "SMMPY", "SMDIV", "MPOWE"}
+    | {"FXEXP", "FLEX"}
+    # The complex ones (LIB67 p.3.1, p.4, p.6: "special").
+    | {"CADD", "CSUB", "CMPY", "CDIV", "CXEXP", "CFEXP", "CCEXP", "MCMPL"}
+    | {"CMCPY", "CMADD", "CMSUB", "CMMPY", "CSMMP", "CSMDV", "CMCON"}
+)
+"""LIB67's routines for special execution, which the compiler calls and a
+user may not name: "In the Genie language only function execution may be
+specified" (LIB67 p.18; planner's call 79).  FLEX is p.8's spelling of
+LIB67's FLEXP.  The complex special routines (LIB67 p.3.1, p.4 MCMPL,
+p.5 CMCON, p.6) are the compiler's too."""
+
+LATER_COMPLEX_1967 = frozenset({"CMTAK", "CATAK", "CCONT", "ITRAN", "FFTC"})
+"""The complex routines of p.8 still refused as not implemented yet:
+CMTAKE, CATAKE and CCONTROL, and the transforms ITRAN and FFTC (the
+plan's Task 19)."""
+
+LIBRARY_1967: dict[str, LibraryFunction] = _entries_1967() | {
+    name: lib
+    for name, lib in COMPLEX_FORMS_1967.items()
+    if name not in LATER_COMPLEX_1967
+}
+"""The 1967 library functions this milestone implements, keyed by AP1
+spelling: the real ones, then the complex functions of `COMPLEX_FORMS_1967`
+(LIB67 p.3-9).  Each is called by name (``codeword`` None)."""
+
+RECOGNISED_1967: dict[str, int] = dict.fromkeys(
+    sorted(
+        VOCABULARY_1967
+        - _NOT_ROUTINES_1967
+        - set(LIBRARY_1967)
+        - SPECIAL_1967
+        - {"CALL"}  # the Magnetic Tape System's (planner's call 79)
+    ),
+    3,
+)
+"""The other library routines of 1967 p.8, which analysis refuses with
+``not implemented yet: NAME (milestone 3)`` (planner's call 59): each
+maps to the milestone that implements it.  Milestone 3 is the complex
+ones' (`_COMPLEX_1967`); the final review ruled that every 1967 refusal
+names a milestone, so it takes the others too."""
+
+FAST_PARAMETERS_1967 = frozenset({"T4", "T5", "T6", "B3", "B4", "B5", "Z"})
+"""The registers a 1967 program's single "fast" parameter may be
+(planner's call 41): 1964's, and Z, which EXAMPLE3(Z) uses (1967 p.68,
+p.70 word 1)."""

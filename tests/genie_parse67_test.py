@@ -163,6 +163,12 @@ def test_library_1967() -> None:
         *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
         # milestone 3, Task 10 (planner's calls 93, 94)
         *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),
+        # milestone 3, Tasks 12-18: the complex functions (calls 110, 112)
+        *("CSQR", "CEXP", "CLOG", "CSIN", "CCOS", "CTAN", "CCOT", "CASN"),
+        *("CATN", "CSNH", "CCSH", "CTNH", "CASNH", "CACSH", "CATNH"),
+        *("CLENG", "CROW", "CCOL", "CVSPA", "CMSPA", "CINV", "CTRAN"),
+        *("CDET", "CSOLN", "RE", "IM", "MOD", "CONJ", "POLAR", "CARTN"),
+        *("ITIME", "MRE", "MIM", "MCONJ", "MPOLA", "MCART", "MITIM"),
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
     assert LIBRARY_1967["SOLN"].args == (Shape.MATRIX, Shape.VECTOR)
@@ -174,12 +180,16 @@ def test_library_1967() -> None:
         *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
         *("VREV", "DIAG", "TTAKE", "PLOT"),  # milestone 3's Task 9
         *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),  # Task 10
+        *("CVSPA", "CMSPA"),  # Task 14
     }
     # Every 1967 refusal names a milestone (final review ruling).
     assert RECOGNISED_1967["FFT"] == 3
     assert RECOGNISED_1967["CMTAK"] == 3  # MINDE until milestone 3's Task 10
-    assert RECOGNISED_1967["CSQR"] == 3
-    assert RECOGNISED_1967["MOD"] == 3
+    # Milestone 3's Task 18 implements CSQR and MOD, and makes the complex
+    # special routines errors (call 79).
+    assert "CSQR" in LIBRARY_1967
+    assert "MOD" in LIBRARY_1967
+    assert "CADD" in SPECIAL_1967
     assert not set(RECOGNISED_1967) & set(LIBRARY_1967)
     assert "PRINT" not in RECOGNISED_1967
     assert "LINCT" not in RECOGNISED_1967
