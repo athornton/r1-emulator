@@ -70,7 +70,7 @@ from __future__ import annotations
 import re
 from typing import override
 
-from ..asm import ap2_name
+from ..asm import ap2_name, name_word
 from ..spirel import DITTO
 from ..word import float_word
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
@@ -168,12 +168,31 @@ class Complex1967(NonScalarWalk, Text1967):
         """
         if sym.type is Type.COMPLEX and not sym.function:
             if sym.fixed is not None:
-                # A complex external with a fixed address (1967 p.18-19):
-                # where its ditto would be is open; it is not linked by
-                # name.
-                self.not_yet(f"LET #{sym.name} of a complex variable")
+                return self.fixed_pair_ref(sym, sym.fixed)
             return self.pair_ref(sym)
         return super().ref(sym)
+
+    def fixed_pair_ref(self, sym: Symbol, address: int) -> str:
+        """Return the label of the two constant words that stand for a
+        complex external's reference words when ``LET #G=+n`` fixes its
+        address (1967 p.18-19): the real part's at n, ditto's at n+1
+        (user's ruling, 2026-12-23).
+
+        A double operand's name and ditto are consecutive (SP68 p.48),
+        and a DBL order reaches the address and the next (AL68 p.9), so
+        ditto's word is the next.  Each word is what the loader would
+        have linked (1964 p.49-51; SP68 p.34, as `emit.Emitter.ref`): the
+        name, ditto's for the second (1967 p.80), the ``*`` bit of a
+        codeword address, and the address.  The second word is labelled
+        as ditto's reference word is (`DITTO_LABEL`).
+        """
+        star = sym.shape is not Shape.SCALAR
+        label = self.label(sym.name)
+        real = name_word(sym.name, star=star) | address
+        ditto = name_word(DITTO, star=star) | (address + 1)
+        return self.keep(
+            label, f"OCT {real:o}\n{label}{DITTO_LABEL} OCT {ditto:o}"
+        )
 
     @override
     def storage_label(self, sym: Symbol) -> str:

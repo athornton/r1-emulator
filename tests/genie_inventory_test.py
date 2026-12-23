@@ -42,13 +42,7 @@ def test_no_milestone_3_messages() -> None:
 
 
 def test_refusal_inventory() -> None:
-    """The final review's recommendation (planner's calls 64 and 65).
-
-    The assertion that every ``not_yet(`` passes ``needs=`` is not made:
-    three refusals still wait for the user's ruling (Task 20's report),
-    a store into SL or IL, a 1964 scalar with subscripts, and a complex
-    external with a fixed address.
-    """
+    """The final review's recommendation (planner's calls 64 and 65)."""
     sources = _sources()
     deferred = {
         (construct, needs)
@@ -64,6 +58,33 @@ def test_refusal_inventory() -> None:
         assert not re.search(r"not_yet\([^)]*milestone=", text), path
         assert "not_supported" not in text, path
     assert not any("(milestone" in needs for _, needs in deferred)
+
+
+# The one refusal without ``needs``: the guard on an unknown statement
+# class, pinned by tests/genie_codegen_test.py (milestone 1).
+_PINNED_GUARD = (
+    Path("genie") / "commands.py",
+    "self.not_yet(type(st).__name__)",
+)
+
+
+def test_every_not_yet_is_deferred() -> None:
+    """Every ``not_yet(`` call passes ``needs=``, but the pinned guard
+    (planner's call 64; the user's rulings of 2026-12-23 settled the
+    last three refusals without it).
+    """
+    calls = []
+    for path, text in _sources().items():
+        for m in re.finditer(r"(?<!def )\b(?:self\.)?not_yet\(", text):
+            depth, end = 0, m.end() - 1
+            for end in range(m.end() - 1, len(text)):
+                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                if depth == 0:
+                    break
+            calls.append((path.relative_to(SRC), text[m.start() : end + 1]))
+    bare = [(p, c) for p, c in calls if "needs=" not in c]
+    assert bare == [_PINNED_GUARD]
+    assert len(calls) > len(bare)
 
 
 def test_reconstruction_rows_cite_their_call() -> None:

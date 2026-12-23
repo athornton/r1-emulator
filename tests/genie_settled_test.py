@@ -146,22 +146,6 @@ def test_fixed_addresses_1967() -> None:
     assert mem[block + 1] == float_word(7.0)
 
 
-def test_fixed_complex_external_is_not_yet() -> None:
-    with pytest.raises(
-        GenieError, match="not implemented yet: LET #G of a complex variable"
-    ):
-        compile67(
-            _set(
-                "    DEFINE",
-                "    COMPLEX G",
-                "    LET #G=+200",
-                "TP(Z).=SEQ",
-                "    G = 1.0+/2.0",
-                "END",
-            )
-        )
-
-
 # ------------------------------------------------------- EXECUTE
 
 

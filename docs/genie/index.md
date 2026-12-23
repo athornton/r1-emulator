@@ -51,8 +51,7 @@ There were two GENIE dialects.
 1967 GENIE is the default.
 It is implemented in full, complex numbers included: complex scalars, vectors, matrices and ARRAYs (COMPLEX, `+/` and `-/`, `+ - * /`, powers), complex parameters, results and calls, complex input and output, and every routine of the 1967 library vocabulary (LIB67 p.8), the complex ones, the statistics, the filters, the storage routines, the transforms and PLOT among them; INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`).
 ACCEPT and DISPLAY compile but stop the run if reached: they are deferred until the emulator models the console typewriter and the storage scope (planner's calls 52 and 65; [Deferred](stand-ins.md#deferred)).
-One form is still refused with `not implemented yet: ...`, waiting for a ruling on what it should do: `LET #G=+n` of a complex external.
-A store into SL or IL sets the lights exactly, and a 1964 scalar may be subscripted (user's rulings, 2026-12-23; [`light-store`, `scalar-subscript-1964`](reconstructions.md)).
+Apart from those two, no construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex CADD … CMCON) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
 **A 1964 program needs `--era 1963`.**

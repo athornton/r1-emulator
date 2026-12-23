@@ -1,6 +1,7 @@
 """The last refusals of milestone 3, settled by the user's rulings
 (2026-12-23): a store into SL or IL sets the lights exactly, and a 1964
-scalar may be subscripted.
+scalar may be subscripted, and ``LET #G=+n`` puts a complex external's
+imaginary part at n+1.
 """
 
 from __future__ import annotations
@@ -373,3 +374,134 @@ def test_the_scalar_subscript_orders_1964() -> None:
     assert " CLA+40 @d1,U->B1  ; line 5\n CLA+40 *P\n" in ap1
     assert " CLA+40 @d2,U->B1  ; line 6\n CLA *Q\n STO ←SUB\n" in ap1
     assert " STO ←SUB\n CLA+40 *←SUB\n" in ap1
+
+
+# ------------------------------------------------------- fixed complex
+
+
+def _run67(*lines: str, data: str = "") -> RunResult[Spirel1968]:
+    cs = compile67(_set(*lines))
+    return _ok(run_1967(cs.programs, entry="TP", data=data))
+
+
+def test_a_fixed_complex_scalar_is_n_and_n_plus_1() -> None:
+    # The user's ruling: G's real part at 200, ditto's at 201.  AR and AI
+    # are fixed real scalars at the same words, so each part is read and
+    # written both ways.
+    result = _run67(
+        "    DEFINE",
+        "    COMPLEX G,H,C",
+        "    REAL AR,AI",
+        "    FUNCTION F",
+        "    INTEGER J",
+        "    LET #G=+200, #AR=+200, #AI=+201",
+        "F(C).=SEQ",
+        "    RESULT = RE(C) + IM(C)",
+        "END",
+        "TP(Z).=SEQ",
+        "    G = 1.0+/2.0",
+        "    BB = AI",
+        "    CC1 = AR",
+        "    AR = 3.0",
+        "    AI = 7.0",
+        "    H = G",
+        "    DD = F(G)",
+        "    J = 2",
+        "    G = (0.0+/1.0)*G if 1 < J, G",
+        "    EE = F(G+G)",
+        "    PRINT BB,CC1,H,DD,G,EE",
+        "    DATA G",
+        "    PRINT G",
+        "END",
+        data="1.5, 2.5\n",
+    )
+    assert result.printer == [
+        (
+            "BB    +2.000000000000e+00  CC1   +1.000000000000e+00  "
+            "H     +3.000000000000e+00  ←←←←← +7.000000000000e+00"
+        ),
+        (
+            "DD    +1.000000000000e+01  G     -7.000000000000e+00  "
+            "←←←←← +3.000000000000e+00  EE    -8.000000000000e+00"
+        ),
+        "DATA G",
+        "DATA ←←←←←",
+        "G     +1.500000000000e+00  ←←←←← +2.500000000000e+00",
+    ]
+    mem = result.spirel.machine.mem
+    assert mem[0o200] == float_word(1.5)
+    assert mem[0o201] == float_word(2.5)
+
+
+@pytest.mark.parametrize("passes", [3, 300])
+def test_a_fixed_complex_scalar_in_loops_and_rseq(passes: int) -> None:
+    result = _run67(
+        "    DEFINE",
+        "    COMPLEX G,H",
+        "    FUNCTIONS F,S",
+        "    INTEGER J",
+        "    LET #G=+200",
+        "F(Z).=SEQ",
+        "    H = G*G",
+        "END",
+        "S(J).=RSEQ",
+        "    G = G + (1.0+/0.5) if J <= 1, G",
+        "    EXECUTE S(J-1) if 1 < J",
+        "END",
+        "TP(Z).=SEQ",
+        "    G = 1.0+/2.0",
+        "    EXECUTE F(0)",
+        f"    FOR J = 1,1,{passes}",
+        "    G = G + (1.0+/1.0)",
+        "    REPEAT",
+        "    EXECUTE S(3)",
+        "    PRINT H",
+        "END",
+    )
+    assert result.printer == [
+        "H     -3.000000000000e+00  ←←←←← +4.000000000000e+00"
+    ]
+    mem = result.spirel.machine.mem
+    assert mem[0o200] == float_word(2.0 + passes)
+    assert mem[0o201] == float_word(2.5 + passes)
+    assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_a_fixed_complex_vector_has_its_codewords_at_n_and_n_plus_1() -> None:
+    result = _run67(
+        "    DEFINE",
+        "    COMPLEX VECTORS V,W",
+        "    LET #V=+200",
+        "TP(Z).=SEQ",
+        "    EXECUTE CVSPACE(V,2)",
+        "    V_1 = 1.0+/2.0",
+        "    V_2 = 3.0+/4.0",
+        "    W = V+V",
+        "    PRINT W",
+        "END",
+    )
+    assert result.printer == [
+        "W",
+        "    1 +2.000000000000e+00 +6.000000000000e+00",
+        "←←←←←",
+        "    1 +4.000000000000e+00 +8.000000000000e+00",
+    ]
+    mem = result.spirel.machine.mem
+    assert mem[(mem[0o200] & 0o77777) + 1] == float_word(1.0)
+    assert mem[(mem[0o201] & 0o77777) + 2] == float_word(4.0)
+
+
+def test_the_fixed_pair_words() -> None:
+    cs = compile67(
+        _set(
+            "    DEFINE",
+            "    COMPLEX G",
+            "    LET #G=+200",
+            "TP(Z).=SEQ",
+            "    G = 1.0+/2.0",
+            "END",
+        )
+    )
+    ap1 = cs.programs[0].ap1
+    assert "\nG OCT 462525252500000200\nG. OCT 757575757500000201\n" in ap1
+    assert " REF G" not in ap1

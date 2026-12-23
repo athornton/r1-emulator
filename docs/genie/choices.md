@@ -194,7 +194,7 @@ Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstruct
     `dialect.not_yet(line, construct, needs=what)` gives `not implemented yet: CONSTRUCT (needs WHAT)`, and a run-time halt the same text after `GENIE: `; it is for a construct whose sources exist but which waits for work outside GENIE, and `needs` and `milestone` are exclusive.
     There is no "not supported" form: a permanent refusal would be added when one is needed.
     Three refusals without `needs` remained after Task 20's triage, each waiting for a ruling: a store into SL or IL (`SL = 5`; an R1 store into the lights ORs them, BMO IX-6, so a plain store could not turn a light off), a 1964 scalar with subscripts (1964 p.22 rule 9 lets any operand be subscripted, "indirectly addressed", which needs a rule per kind of storage), and `LET #G=+n` of a complex external (where ditto's word goes).
-    Amended (user's ruling, 2026-12-23): a store into SL or IL and a 1964 scalar with subscripts are implemented; see [The user's rulings of 2026-12-23](#the-users-rulings-of-2026-12-23).
+    Amended (user's ruling, 2026-12-23): all three are implemented, and every `not_yet` but that guard passes `needs` (tests/genie_inventory_test.py); see [The user's rulings of 2026-12-23](#the-users-rulings-of-2026-12-23).
     `not implemented yet: Odd` stays as the guard on an unknown statement class, pinned by a milestone-1 test.
 65. **ACCEPT and DISPLAY are deferred** to a future console-device project (user's ruling, 2026-12-20), not refused for good: see [Deferred](stand-ins.md#deferred).
     They compile, as call 52 has them, and stop the run with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `... DISPLAY (needs the storage scope model)`.
@@ -373,13 +373,13 @@ Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstruct
 ## Choices made in Task 20
 
 Task 20 settled the refusals milestone 3 left as `not implemented yet`: those no program can reach became internal assertions, those the manuals forbid became errors citing the page, and the small ones the manuals allow were implemented.
-The three that waited for a ruling are listed under call 64.
+The three that waited for a ruling are listed under call 64, and settled below.
 
 - **An integer stored into a floating RESULT stays an integer word** (user's ruling, 2026-12-23: keep the manual's rule).
   `RESULT = N` in a floating function gets the comment `equating unlike types: RESULT is floating point, right side is integer` and stores N unfloated, as any unlike-type store keeps the right side's form (1964 p.83; 1967 p.96), RESULT being T7 (1964 p.78; 1967 p.87).
 - **A fixed codeword or address** (`LET #V=+265`, 1964 p.15; 1967 p.18-19) works for a vector, a matrix and a 1967 scalar external: the reference word is a constant holding the name and the address, so I/O parameter words still carry the name ([`io-parameter-word`](reconstructions.md)).
   A 1967 fixed external scalar was linked by name before, not to its address: a silent miscompile, now fixed.
-  A complex one waits for a ruling (call 64).
+  A complex one has its imaginary part at n+1 (below).
 - **`EXECUTE F(V)` of a vector or matrix function** leaves its value in U\* (call 74).
 - **A fast B3-B5 parameter in a program that subscripts by three or more indices** is used, not refused: the subscript code disturbs it, as the manuals warn (1964 p.34; 1967 p.47).
 - **RESULT may appear only on the left hand side** (1964 p.78; 1967 p.87): reading a vector or matrix RESULT, or listing RESULT in an I/O list, is that error.
@@ -391,7 +391,7 @@ The three that waited for a ruling are listed under call 64.
 
 ## The user's rulings of 2026-12-23
 
-The refusals left by Task 20 (call 64) are implemented as the user ruled.
+The three refusals left by Task 20 (call 64) are implemented as the user ruled.
 
 - **A store into SL or IL sets the lights exactly** (user's ruling, 2026-12-23).
   `SL = X` leaves exactly the low 15 bits of X lit: `SLF @77777` (`ILF` for 1964 IL) turns every light off after the value is made, then `STO SL` ORs the value in (BMO IX-6, VII-13; [`light-store`](reconstructions.md)).
@@ -402,3 +402,7 @@ The refusals left by Task 20 (call 64) are implemented as the user ruled.
   The element has S's type (p.22 rule 8), and no bound is checked, as neither page names one.
   A B register's 15 bits are an address with no B bits, so its subscripts do not move the element; a subscript load into B1 … B5 disturbs a register of those named, as 1964 p.34 warns for arrays.
   1967 GENIE still refuses a subscripted scalar (1967 p.26 rule 12).
+- **`LET #G=+n` of a complex external puts its real part at n and its imaginary part, ditto's, at n+1** (user's ruling, 2026-12-23), as a double operand's name and ditto are consecutive (SP68 p.48) and a DBL order reaches the next word (AL68 p.9).
+  The two reference words the loader would have linked are two constant words after END, labelled as the name's and ditto's are: the name, or ditto's name (1967 p.80), the `*` bit for a vector or matrix, and n or n+1, so I/O parameter words still carry the names.
+  A complex vector or matrix has its two codewords at n and n+1.
+  Nothing checks that n+1 is a word of storage, as nothing checks n.
