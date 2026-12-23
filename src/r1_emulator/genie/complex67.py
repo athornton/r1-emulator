@@ -57,9 +57,13 @@ our check).
 Complex vectors and matrices are `complexns67.ComplexNonScalar1967`'s,
 which extends this mixin.  What the later tasks of milestone 3 generate
 is refused with ``not implemented yet: ... (milestone 3)``: complex
-ARRAYs; complex input and output, and SCRIBE of a complex argument (Task
-16); and the complex routines other than RE, IM, MOD and those of
+ARRAYs, and the complex routines other than RE, IM, MOD and those of
 `complexns67` (Tasks 18 and 19).
+
+Input and output (planner's calls 99-101): a complex item of a list is
+two parameter words, the second named ditto (`io_words`); a complex
+argument of SCRIBE or PRESCRIBE is two words and fills two dummies
+(`argument_words`).
 """
 
 from __future__ import annotations
@@ -68,10 +72,12 @@ import re
 from typing import override
 
 from ..asm import ap2_name
+from ..spirel import DITTO
 from ..word import float_word
 from .analyse import ProgramInfo, Storage, Symbol, rearrange_in
 from .analyse_complex import parameter_width
 from .dialect import GenieError
+from .iolist import ParameterWord, parameter_word_text
 from .library import COMPLEX_FORMS_1967, GENERIC_NONSCALAR, Shape, Type
 from .nodes import (
     BinOp,
@@ -79,7 +85,6 @@ from .nodes import (
     Complex,
     Equation,
     Expr,
-    Io,
     Name,
     Neg,
     Num,
@@ -100,7 +105,6 @@ register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
 LATER_ARRAYS = "complex ARRAYs"
 NOT_SCALAR = "a complex vector or matrix as a scalar operand"
 """What `Complex1967.scalar_operands` refuses; analysis leaves none."""
-LATER_IO = "complex input and output"  # Task 16
 
 _CMPLX = "CMPLX"
 _RESULT = "RESUL"  # ap2_name("RESULT"): CMPLX for a complex scalar (p.87)
@@ -621,21 +625,65 @@ class Complex1967(NonScalarWalk, Text1967):
             )
         super().cond_assign(target, cases)
 
-    # -------------------------------------------------------- later tasks
+    # ------------------------------------------------- input and output
 
     @override
-    def io(self, st: Io) -> None:
-        """Input and output of a complex name waits for Task 16."""
-        if any(self.is_complex(self.symbol(n)) for n in st.names):
-            self.not_yet(LATER_IO)
-        super().io(st)
+    def io_words(self, verb: str, name: str) -> list[ParameterWord]:
+        """Give a complex item two parameter words: its own, then one
+        named ditto (``←←←←←``) addressing the imaginary part, as a second
+        item (planner's calls 99 and 100).
+
+        The ditto word's address is the imaginary part's as `imaginary`
+        gives it: ditto's reference word (``G.``) for an external, the
+        next parameter word for a parameter (``*PF+d3`` after ``*PF+d2``,
+        ``PF+d3`` after ``PF+d2``; 1967 p.91), and the next word for an
+        internal, a LET constant or an RSEQ's ``←IOn`` copy.
+
+        RECONSTRUCTION complex-data: how a list's complex value is read,
+        punched and passed. Evidence: 1967 p.39-40 make PRINT of a
+        complex value "two items", the real part under the name and the
+        imaginary part under "ditto"; p.80 and SP68 p.48 make ditto the
+        second component of a double operand; p.38 (DATA), p.39-40 (PUNCH
+        and READ), p.41 (DPUNCH) and LIB67 p.95 (INPUT and OUTPUT) say
+        nothing of complex values. Ours: every verb takes a complex item
+        as the same two items, the real part, then the imaginary part
+        named ditto, each in its usual form: DATA reads two numbers for a
+        scalar and two vector or matrix records for a vector or matrix
+        (SL14 off prints ``DATA ←←←←←`` before the second); PUNCH punches
+        two blocks, the second named ditto, which READ reads back by that
+        name; DPUNCH punches the two halves as DATA reads them; and the
+        user's INPUT or OUTPUT program is entered twice, the second time
+        with ditto's name and the imaginary part's address in T7.
+        """
+        words = super().io_words(verb, name)
+        sym = self.symbol(name)
+        if not self.is_complex(sym) or sym.function:
+            return words
+        address = self.io_address(verb, sym)
+        if sym.storage is Storage.EXTERNAL:
+            ditto = address + DITTO_LABEL
+        else:
+            ditto = self.imaginary(address)
+        return [*words, parameter_word_text(DITTO, ditto)]
 
     @override
-    def scribe(self, c: Call) -> None:
-        """SCRIBE of a complex argument waits for Task 16 (call 101)."""
-        if any(self.complex_argument(a) for a in c.args):
-            self.not_yet(LATER_IO)
-        super().scribe(c)
+    def io_copies_of(self, name: str) -> list[tuple[str, str]]:
+        """Copy a complex RSEQ private's two words, to ``←IOn`` and
+        ``←IOn+1`` (reconstruction rseq-io-copy; `codegen67` keeps two
+        words for it).
+        """
+        copies = super().io_copies_of(name)
+        if copies and self.is_complex(self.symbol(name)):
+            private, word = copies[0]
+            copies.append((self.imaginary(private), word + "+1"))
+        return copies
+
+    @override
+    def argument_words(self, arg: Expr) -> int:
+        """Count a complex argument of SCRIBE or PRESCRIBE as two words
+        (1967 p.91; planner's call 101).
+        """
+        return _PAIR if self.complex_argument(arg) else 1
 
 
 def _constant(e: Expr) -> float | None:

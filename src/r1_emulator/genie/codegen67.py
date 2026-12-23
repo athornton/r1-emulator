@@ -360,8 +360,10 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
             if label not in declared
         ]
         if self.recursive:
-            after += [
-                f"←IO{k + 1} OCT 0" for k in range(len(self.info.io_copies))
+            after += [  # a complex private's copy is two words
+                f"←IO{k + 1} OCT 0"
+                + ("\n OCT 0" if sym.type is Type.COMPLEX else "")
+                for k, sym in enumerate(self.info.io_copies)
             ]
         return before, after + self.titles
 

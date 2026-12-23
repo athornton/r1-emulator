@@ -128,7 +128,7 @@ Every routine called by TSR returns through PF.
 ## Not here yet
 
 - 1967 GENIE, each refused as `not implemented yet: ... (milestone 3)`:
-  - complex ARRAYs; complex parameters, results and calls, and a computed complex argument of a library routine; complex input and output; and the complex routines not in the table above;
+  - complex ARRAYs, and the complex routines not in the table above;
   - ACCEPT and DISPLAY, deferred until the console typewriter and storage scope are modelled (planner's call 52);
   - the library routines of the 1967 vocabulary not in the table above (planner's call 59).
 - SPIREL's monitoring, other than the `DATA NAME` lines.

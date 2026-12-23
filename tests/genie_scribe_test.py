@@ -238,6 +238,73 @@ def test_scribe_of_a_computed_vector(monkeypatch: pytest.MonkeyPatch) -> None:
     assert checked == ["SCRIB"]
 
 
+def test_scribe_complex_argument() -> None:
+    # Planner's call 101: a complex argument fills two dummies, real then
+    # imaginary (1967 p.91: "each part is treated like a non-complex
+    # parameter").  G is a named pair, 1.0+/2.0 a constant ←Kn, G*G a
+    # computed pair ←Qn, and the count is the words: -@d4 for (G, X, F)
+    # with G two words.
+    result = run(
+        "    G = 1.5+/-2.0",
+        "    X = 3.0",
+        "    EXECUTE SCRIBE(G,X,OUT)",
+        "    EXECUTE SCRIBE(1.0+/2.0,OUT)",
+        "    EXECUTE SCRIBE(G*G,OUT)",
+        "    CC=#END",
+        "OUT FORMAT",
+        "RE=+d.dd IM=+d.dd",
+        define=("COMPLEX G",),
+    )
+    assert result.printer == [
+        "RE=+1.50 IM=-2.00",
+        "RE=+3.00 IM=",
+        "RE=+1.00 IM=+2.00",
+        "RE=-1.75 IM=-6.00",
+    ]
+    ap1 = compile67(
+        wrap(
+            "    G = 1.5+/-2.0",
+            "    EXECUTE SCRIBE(G,OUT)",
+            "    CC=#END",
+            "OUT FORMAT",
+            "dd",
+            define=("COMPLEX G",),
+        )
+    ).ap1.splitlines()
+    k = ap1.index(" TSR *SCRIB")
+    assert ap1[k - 4 : k] == [
+        " Z BAU+2 @*G,B6+1  ; line 5",
+        " Z BAU+2 @*G.,B6+1",
+        " CLA+2 @OUT,B6+1",
+        " CLA+2 -@d3,B6+1",
+    ]
+
+
+def test_scribe_complex_matrix_argument() -> None:
+    # A complex matrix is two codewords (1967 p.91): its real elements by
+    # rows, then its imaginary ones; a computed one (←Qn, the * bit) is
+    # freed after the call, so 300 passes of a FOR loop run.
+    result = run(
+        "    EXECUTE MSPACE(A,1,2)",
+        "    A_(1,1) = 1.0+/2.0",
+        "    A_(1,2) = 3.0+/4.0",
+        "    EXECUTE SCRIBE(A,OUT)",
+        "    FOR I = 1, 1, 300",
+        "    EXECUTE SCRIBE(A+A,OUT) if I = 300",
+        "    REPEAT",
+        "    CC=#END",
+        "OUT FORMAT",
+        "dd.d dd.d",
+        define=("COMPLEX MATRIX A", "INTEGER I"),
+    )
+    assert result.printer == [
+        " 1.0  3.0",
+        " 2.0  4.0",
+        " 2.0  6.0",
+        " 4.0  8.0",
+    ]
+
+
 def test_scribe_code() -> None:
     # 1967 p.70: EXAMP's SCRIBE(HEADER) is three words (LOOP at 15);
     # p.80's BYE is CLA+2 @MESS,B6+1.

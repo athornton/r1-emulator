@@ -6,7 +6,8 @@ matrices, Booleans, predicates, calls, commands, loops and inline words.
 Where a dialect's templates differ it calls a hook (`HOOKS`), which the
 dialect's subclass gives: `codegen64.Generator1964` for 1964 GENIE and
 `codegen67.Generator1967` for 1967 GENIE.  The templates and the choices
-behind them are described in those modules.
+behind them are described in those modules.  The statements are the
+`commands.Commands` mixin's, and the I/O calls the `iolist.IoLists` one's.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NoReturn, override
 
-from ..asm import AssemblyError, ap2_line, ap2_name, name_word
+from ..asm import AssemblyError, ap2_line, ap2_name
 from ..word import WORD_MASK, float_word, int_to_word, mant_to_int
 from .analyse import (
     FALSE_WORD,
@@ -27,9 +28,10 @@ from .analyse import (
     rearrange_in,
 )
 from .analyse_complex import parameter_words
-from .commands import Commands, _Loop, calls_in
+from .commands import _Loop, calls_in
 from .dialect import GenieError
 from .emit import REGISTER_TEXT, Mark, absolute, negated
+from .iolist import IoLists, name_order_fields
 from .library import LibraryFunction, Shape, Type
 from .nodes import (
     Abs,
@@ -110,7 +112,7 @@ _REL_TESTS = {
 }
 
 
-class Generator(Commands):
+class Generator(IoLists):
     """The code of one program, statement by statement.
 
     A dialect's subclass gives the hooks named in `HOOKS` and the class
@@ -172,6 +174,7 @@ class Generator(Commands):
         """Emit the program's END sequence."""
         raise NotImplementedError
 
+    @override
     def parameter_operand(self, sym: Symbol) -> str:
         """Return the operand a parameter is reached by, as ``*PF+d2``."""
         raise NotImplementedError
@@ -184,6 +187,7 @@ class Generator(Commands):
         """Return the label a single stored scalar parameter is kept at."""
         raise NotImplementedError
 
+    @override
     def routine(self, key: str) -> str:
         """Return the call target of a runtime routine.
 
@@ -924,98 +928,7 @@ class Generator(Commands):
         self.gen(arg, want, top=True)
         self.tsr(target, "U->T7")
 
-    # -------------------------------------------------------- I/O calls
-
-    def io_calls(
-        self,
-        st: Io,
-        op: int,
-        matrices: int | None,
-        functions: int | None = None,
-    ) -> None:
-        """Code the I/O program's calls for ST (1964 p.65 words 200-206).
-
-        ``SB1 @op`` and ``TRA`` to the I/O program, then a parameter word
-        for each name, then a null word; the I/O program returns after
-        the null.  A parameter word has no room for a shape (planner's
-        call 8), so where MATRICES is given (DATA, and in 1967 INPUT and
-        OUTPUT) a matrix is a call of its own with ``SB1 @matrices``; the
-        other names of the list keep their order around it; so is a
-        function, with ``SB1 @functions`` (1967 PUNCH and READ).  The I/O
-        program's reference is taken before the names' (EXAMP's ←INOU
-        at 77774, before X0 ... XE, 1967 p.70).
-        """
-        runs: list[tuple[int, list[str]]] = []
-        for name in st.names:
-            item = op
-            sym = self.symbol(name)
-            if matrices is not None and sym.shape is Shape.MATRIX:
-                item = matrices
-            if functions is not None and sym.function:
-                item = functions
-            if runs and runs[-1][0] == item:
-                runs[-1][1].append(name)
-            else:
-                runs.append((item, [name]))
-        for item, names in runs:
-            target = self.routine("io")
-            words = [self.io_word(st.verb, name) for name in names]
-            self.emit("SB1", f"@{item:o}")
-            self.emit("TRA", target)
-            for setu, opn, address, aux in words:
-                self.emit(opn, address, aux, setu)
-            self.emit("OCT", "0")
-
-    def io_word(self, verb: str, name: str) -> tuple[str, str, str, str]:
-        """Return the (SETU, OPN, ADDR, AUX) text of NAME's parameter
-        word (planner's call 8): the name in bits 1-30, and an address
-        field in bits 31-54.
-
-        RECONSTRUCTION io-parameter-word: how an I/O command's parameter
-        word addresses its item. Evidence: SUBR's listing (1964 p.65,
-        words 202-206) shows five parameter words after the call of the
-        I/O program, each a name in printer hexads followed by an
-        address field; LIB67 p.164 says each holds "name in BCD and
-        addressing information"; no page says how the I/O program reads
-        the field. Ours: the name in bits 1-30, blank 25 filling it;
-        bits 31-54 read as an order's address field: ``*PF+(k-1)`` for
-        a scalar parameter, ``PF+(k-1)`` for a non-scalar one, the
-        CC-relative label of an internal scalar, and for an external the
-        address of its reference word, which the I/O program knows by
-        the name in its bits 1-30.
-        """
-        sym = self.symbol(name)
-        address = self.io_address(verb, sym)
-        # The name as AP1 spells it: in 1967, I. for the private I (call 42).
-        setu, opn, aux, im = name_order_fields(self.label(sym.name))
-        if im & 2:
-            address = f"|{address}|"
-        if im & 1:
-            address = "-" + address
-        if im & 4:
-            address = "@" + address
-        return f"{setu:02o}", f"{opn:05o}", address, f"{aux:02o}"
-
-    def io_address(self, verb: str, sym: Symbol) -> str:
-        """Return the address field of SYM's I/O parameter word (planner's
-        call 8; reconstruction io-parameter-word).  A function parameter's
-        is its word, which holds the function's ``*`` codeword address.
-        """
-        scalar = sym.shape is Shape.SCALAR and not sym.function
-        match sym.storage:
-            case Storage.PARAMETER if self.single_store:
-                return self.storage_label(sym)
-            case Storage.PARAMETER if scalar:
-                return self.parameter_operand(sym)
-            case Storage.PARAMETER:
-                return self.parameter_word(sym)
-            case Storage.EXTERNAL if sym.fixed is None:
-                return self.ref(sym)
-            case Storage.INTERNAL | Storage.CONSTANT if scalar:
-                return self.storage_label(sym)
-            case _:
-                return self.not_yet(f"{verb} of {sym.name}")
-
+    @override
     def parameter_word(self, sym: Symbol) -> str:
         """Return the address of a parameter's word: what it is passed by,
         in the dialect's spelling (`parameter_word_operand`).
@@ -1030,6 +943,7 @@ class Generator(Commands):
             return self.ref(sym)
         return self.not_yet("this non-scalar as an argument")
 
+    @override
     def storage_label(self, sym: Symbol) -> str:
         """Return the label of a scalar stored in the program, or ""."""
         match sym.storage:
@@ -1159,16 +1073,6 @@ class Generator(Commands):
         lines += after
         lines.append(" END")
         return Generated("\n".join(lines) + "\n", tuple(self.refs))
-
-
-def name_order_fields(name: str) -> tuple[int, int, int, int]:
-    """Return the (SETU, OPN, AUX, IM) fields that hold NAME's word.
-
-    They put bits 1-30 of `name_word` (the name in printer hexads) in an
-    order, for the I/O parameter words of 1964 p.65 (planner's call 8).
-    """
-    bits = name_word(name) >> 24
-    return bits >> 24 & 0o77, bits >> 9 & 0o77777, bits >> 3 & 0o77, bits & 7
 
 
 def mentions(e: Expr, nonscalar: Callable[[Expr], Symbol | None]) -> bool:

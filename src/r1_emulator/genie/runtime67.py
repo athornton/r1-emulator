@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING
 
 from ..cpu import SL, Halt, Machine
 from ..devices import flex_frames
+from ..spirel import DITTO_BITS
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
@@ -186,6 +187,9 @@ _VERBS = {
     _PUNCH_PROGRAM: "PUNCH",
     _READ_PROGRAM: "READ",
 }
+_DITTO = DITTO_BITS & NAME_BITS
+"""A complex item's second parameter word's name (`complex67.io_words`;
+reconstruction complex-data)."""
 _LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
 # The complex accumulators, each a name and its ditto (LIB67 p.16; 1967
 # p.80, p.87; planner's call 95): CMPLX a scalar pair, CSTAR two codewords.
@@ -550,6 +554,11 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     ``04yz`` with y = 4, SP68 p.20-21), each making it anew through STEX;
     DPUNCH punches what DATA reads (planner's call 51).  PUNCH or DPUNCH
     of a null vector or matrix stops the run (the manual is silent).
+
+    A complex item is two parameter words, the second named ditto
+    (``←←←←←``; `complex67.Complex1967.io_words`), and each is an item as
+    any other: PRINT's two fields or blocks (planner's call 100), and
+    for the other verbs reconstruction complex-data (call 99).
     """
     op = m.b[1]
     if op in _RECONSTRUCTED:
@@ -580,6 +589,8 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
         operand = decode_parameter(m, at)
         at += 1
         name_bits = word & NAME_BITS
+        if name_bits == _DITTO and op != _PRINT:
+            used(s, "complex-data")  # reconstruction complex-data (call 99)
         if op in _USERS:
             if operand.kind == "scalar" and op not in (_INPUT, _OUTPUT):
                 what = f"{_VERBS[op]} {operand.name}"

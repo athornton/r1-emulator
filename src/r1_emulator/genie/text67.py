@@ -27,7 +27,7 @@ from ..asm import ap2_name
 from .analyse import Storage, Symbol
 from .codegen import Generator
 from .dialect import GenieError
-from .nodes import Call, Erase, Format, Io, Name, Page, SetLights, Title
+from .nodes import Call, Erase, Expr, Format, Io, Name, Page, SetLights, Title
 from .scribe import format_words
 
 __all__ = ["Text1967"]
@@ -84,6 +84,11 @@ class Text1967(Generator):
         1967 p.70) and INVERT's four with its SPF (p.80), so the count is
         one word.  PRESCRIBE's count includes F, as SCRIBE's does (see
         `scribe`).
+
+        A complex argument is two words, its real part's and its
+        imaginary part's, and counts as two, so that it fills two dummies,
+        real then imaginary (planner's call 101; 1967 p.91: "each part is
+        treated like a non-complex parameter").
         """
         outer, self.held = self.held, []
         for arg in c.args:
@@ -94,10 +99,18 @@ class Text1967(Generator):
                 self.emit("CLA+2", "@" + label, "B6+1")
             else:
                 self.push(arg)
-        self.emit("CLA+2", f"-@d{len(c.args)}", "B6+1")
+        count = sum(self.argument_words(arg) for arg in c.args)
+        self.emit("CLA+2", f"-@d{count}", "B6+1")
         self.tsr(self.routine(ap2_name(c.name)))
         self.release()
         self.held = outer
+
+    def argument_words(self, arg: Expr) -> int:
+        """Return the words ARG takes on the B6-list: one; a complex
+        argument's two (`complex67`; 1967 p.91).
+        """
+        del arg
+        return 1
 
     def erase(self, st: Erase) -> None:
         """``ERASE A,B``: STEX frees each one's storage (1967 p.35, p.95):
@@ -188,8 +201,7 @@ class Text1967(Generator):
         An RSEQ's private words are copied to their ``←IOn`` words before
         the calls, and back after DATA, READ and INPUT (`io_copy`).
         """
-        found = (self.io_copy(name) for name in st.names)
-        copies = dict(c for c in found if c is not None)
+        copies = dict(c for name in st.names for c in self.io_copies_of(name))
         for private, word in copies.items():
             self.emit("CLA", private)
             self.emit("STO", word)
@@ -204,6 +216,14 @@ class Text1967(Generator):
                 self.emit("CLA", word)
                 self.emit("STO", private)
 
+    def io_copies_of(self, name: str) -> list[tuple[str, str]]:
+        """Return the (private word, ``←IOn`` word) pairs that `io` copies
+        for NAME: none, or one (`io_copy`); a complex private's two
+        (`complex67`).
+        """
+        copy = self.io_copy(name)
+        return [] if copy is None else [copy]
+
     def io_copy(self, name: str) -> tuple[str, str] | None:
         """Return (the private word, its ``←IOn``) of NAME, an RSEQ's
         private word that an I/O list names, or None for another name.
@@ -216,8 +236,9 @@ class Text1967(Generator):
         addresses by an order's address field (reconstruction
         io-parameter-word), which cannot hold PF+i as a location. Ours:
         a word ``←IOn`` after END for each private an I/O list names
-        (`ProgramInfo.io_copies`), copied from PF+i before the ←INOU
-        calls and back after DATA, READ and INPUT; the parameter word
+        (`ProgramInfo.io_copies`), two for a complex one, copied from
+        PF+i before the ←INOU calls and back after DATA, READ and INPUT;
+        the parameter word
         holds the private's own name, so monitoring lines print it.  A
         user's INPUT or OUTPUT program that runs the same RSEQ again
         while ←INOU waits shares the word.

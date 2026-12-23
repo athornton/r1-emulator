@@ -219,6 +219,13 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     - A real or integer operand of a complex operation is made a pair with a zero imaginary part, a constant `←Kn` or a `←Qn`, and the complex routine called: 1967 p.25 rule 8 makes the result complex and LIB67 gives no mixed routine.
       A real value stored into a complex name is floated, then `LDR @Z` and the store (call 102).
     - A real base of a complex power is such a pair, with CCEXP.
+99. **DATA, PUNCH and READ of complex values** ([`complex-data`](reconstructions.md); Task 16; `genie.complex67`).
+    A complex item of a list is two parameter words, the item's own, then one named ditto (`←←←←←`) addressing the imaginary part: ditto's reference word for an external (`G.`), the next word for an internal or a LET constant (`Q+1`), the next parameter word for a parameter (`*PF+d1` after `*PF`, `PF+d3` after `PF+d2`; 1967 p.91), and the next word of a two-word `←IOn` for an RSEQ's private, both words copied around the call (`rseq-io-copy`).
+    So every verb takes it as two items, each in its usual form: DATA reads two numbers, or two vector or matrix records, printing `DATA ←←←←←` before the second when SL14 is off; PUNCH punches two blocks, the second named ditto, and READ reads them back by name, so a list in another order stops at the name check; DPUNCH punches both halves as DATA reads them; INPUT and OUTPUT enter the user's program twice, the second time with ditto's name and the imaginary part's address in T7.
+    1967 p.38 is silent for complex values; p.39-40 make PRINT "two items".
+100. **PRINT of a complex value** prints the real part under its name and the imaginary part under ditto, as two items in call 31's layout: two fields for a scalar, `G     +1.500000000000e+00  ←←←←← -2.000000000000e+00`, and for a vector or matrix the real block under its name, then the imaginary block under ditto, each in call 9's layout.
+101. **SCRIBE of a complex argument** fills two dummies, real then imaginary (1967 p.91: "each part is treated like a non-complex parameter"): its two words are pushed as a complex argument's are (call 106), and count as two in the count after F.
+    A complex vector or matrix gives its real elements by rows, then its imaginary ones, as its two codewords are two arguments (our reading).
 102. **Mixed stores** (1967 p.96).
     A real or integer value stored into a complex name gets p.96's comment, `equating unlike types: G is complex, right side is floating point`; it is made complex, with a zero imaginary part.
     A complex value stored into any other name is the error `X is floating point; a complex value cannot be stored in it (1967 p.96)`, since a two-word store over one word would overwrite the next word.
@@ -262,4 +269,4 @@ The rest of calls 64-112 are recorded here with the milestone's documents.
     RE, IM, MOD, CONJ, POLAR, CARTN and ITIMES take a complex argument, being "functions of a single complex argument" (LIB67 p.3); a real argument is an error, and MOD has no matrix form.
     A C- or M-form the program names itself, such as CSQR, is still refused as not implemented until the task that implements it.
     RE and IM of a complex scalar are a load of its real or imaginary part, with no call; MOD pushes the addresses of its argument's two parts.
-    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, `complex input and output` (SCRIBE of a complex argument too), and `the complex routine NAME` for the other complex routines.
+    What later tasks of milestone 3 generate is refused at its line with `not implemented yet: ... (milestone 3)`: `complex ARRAYs`, and `the complex routine NAME` for the other complex routines.

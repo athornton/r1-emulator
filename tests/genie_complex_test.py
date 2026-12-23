@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from r1_emulator.asm import assemble
+from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt, Machine
 from r1_emulator.genie import Dialect, GenieError, parse
 from r1_emulator.genie.analyse import (
@@ -42,8 +42,8 @@ from r1_emulator.genie.nodes import (
     Sub,
 )
 from r1_emulator.genie.run import RunResult, run_1967
-from r1_emulator.genie.runtime import STAR, rows
-from r1_emulator.genie.runtime67 import install67
+from r1_emulator.genie.runtime import STAR, format_number, rows
+from r1_emulator.genie.runtime67 import format_print_1967, install67
 from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_value, float_word, int_to_word, mant_to_int
 
@@ -562,7 +562,6 @@ def test_a_part_out_of_range_stops() -> None:
 # ------------------------------- Task 13: complex scalar code generation
 
 LATER_NONSCALAR = "complex vectors and matrices"  # Task 14
-LATER_IO = "complex input and output"  # Task 16
 ARRAYS = "complex ARRAYs"
 
 
@@ -976,20 +975,6 @@ def test_declared_complex_externals_alone_compile() -> None:
             ("COMPLEX VECTOR V", "VECTOR W"),
             5,
             "the complex routine MRE",
-        ),
-        # Task 16: complex input and output.
-        (tp("PRINT G"), ("COMPLEX G",), 4, LATER_IO),
-        (tp("DATA G"), ("COMPLEX G",), 4, LATER_IO),
-        (
-            (
-                "TP(Z).=SEQ",
-                "OUT FORMAT dd.dd",
-                "    EXECUTE SCRIBE(1.0+/2.0, OUT)",
-                "END",
-            ),
-            (),
-            4,
-            LATER_IO,
         ),
         # Tasks 18-19: the rest of the complex vocabulary.
         (tp("Y = SQR(X+/X)"), (), 3, "the complex routine CSQR"),
@@ -1999,3 +1984,316 @@ def test_complex_argument_must_match_its_parameter(
         f"argument {k} of {name}: its parameter {param} is {what}, and a "
         "complex value is two words (1967 p.91)"
     )
+
+
+# ------------------------------------------------- Task 16: complex I/O
+
+DITTO = "←←←←←"  # ditto as the printer spells it (1967 p.39)
+_R = [[1.0, 2.0], [3.0, 4.0]]
+_J = [[0.5, -1.0], [2.0, 0.25]]
+_A16 = [
+    [complex(x, y) for x, y in zip(r, j, strict=True)]
+    for r, j in zip(_R, _J, strict=True)
+]
+
+
+def run16(
+    *lines: str,
+    define: tuple[str, ...] = (),
+    data: str = "",
+    data_frames: tuple[int, ...] = (),
+) -> RunResult[Spirel1968]:
+    """Compile the programs LINES and run TP, which must end normally."""
+    cs = compile_source(program_set(*lines, define=define), G67)
+    result = run_1967(
+        cs.programs, entry="TP", data=data, data_frames=data_frames
+    )
+    assert result.halt is Halt.HTR, result.detail
+    assert result.detail == ""
+    return result
+
+
+def _words(values: list[list[float]]) -> list[list[int]]:
+    return [[float_word(x) for x in r] for r in values]
+
+
+def test_print_complex_scalar() -> None:
+    # Planner's call 100 (1967 p.39-40: "two items"): the real part under
+    # the name, the imaginary part under ditto, in call 31's fields.
+    result = run16(*tp("G = 1.5-/2.0", "PRINT G"), define=("COMPLEX G",))
+    assert result.printer == [
+        "G     +1.500000000000e+00  ←←←←← -2.000000000000e+00"
+    ]
+    # PRINT's two items are documented; the rest of the verbs' are not.
+    assert "complex-data" not in result.reconstructions
+
+
+def test_print_complex_matrix() -> None:
+    # A's real block under its name, then the imaginary block under
+    # ditto, each in call 9's layout; a complex vector likewise, and the
+    # scalars of the list around them keep call 31's fields.
+    result = run16(
+        *tp(
+            "SET SL^14",
+            "DATA R,J",
+            "A = R+/J",
+            "EXECUTE VSPACE(V,2)",
+            "V_1 = 1.0+/2.0",
+            "V_2 = 3.0-/4.0",
+            "X = 7.0",
+            "G = 0.5+/0.25",
+            "PRINT A,X,G,V",
+        ),
+        define=(
+            "COMPLEX MATRIX A",
+            "MATRIX R,J",
+            "COMPLEX VECTOR V",
+            "COMPLEX G",
+        ),
+        data=mdata(_R) + mdata(_J),
+    )
+    v_re = [[float_word(1.0), float_word(3.0)]]
+    v_im = [[float_word(2.0), float_word(-4.0)]]
+    assert result.printer == format_print_1967(
+        [
+            ("A", Shape.MATRIX, _words(_R)),
+            (DITTO, Shape.MATRIX, _words(_J)),
+            ("X.", Shape.SCALAR, [[float_word(7.0)]]),
+            ("G", Shape.SCALAR, [[float_word(0.5)]]),
+            (DITTO, Shape.SCALAR, [[float_word(0.25)]]),
+            ("V", Shape.VECTOR, v_re),
+            (DITTO, Shape.VECTOR, v_im),
+        ]
+    )
+    assert result.printer[3] == DITTO  # the imaginary block's name line
+
+
+def test_data_complex_scalar_and_matrix() -> None:
+    # Planner's call 99: DATA G,A reads G's two numbers, then A's real
+    # matrix record and its imaginary one; with SL14 off each item's
+    # name is printed, ditto for the second.
+    result = run16(
+        *tp("DATA G,A"),
+        define=("COMPLEX G", "COMPLEX MATRIX A"),
+        data="1.5\n-2.0\n" + mdata(_R) + mdata(_J),
+    )
+    close(pair(result, "G"), 1.5 - 2j)
+    same(cm(result, "A"), CM(_A16, vector=False))
+    assert result.printer == [
+        "DATA G",
+        f"DATA {DITTO}",
+        "DATA A",
+        f"DATA {DITTO}",
+    ]
+    assert "complex-data" in result.reconstructions
+
+
+_IO16 = ("COMPLEX G", "COMPLEX MATRIX A", "COMPLEX VECTOR V", "INTEGER K")
+_DATA16 = (
+    "1.5\n-2.0\n"
+    + mdata(_R)
+    + mdata(_J)
+    + vdata([1.0, 2.0])
+    + vdata([-3.0, 0.5])
+    + "7\n"
+)
+
+
+def test_punch_read_complex_round_trip() -> None:
+    # PUNCH G, A and V punch each half as a block, the second named ditto
+    # (call 99); READ reads them back by those names, each half anew.
+    first = run16(
+        *tp("DATA G,A,V,K", "PUNCH G,A,K,V"), define=_IO16, data=_DATA16
+    )
+    second = run16(
+        *tp("READ G,A,K,V"),
+        define=_IO16,
+        data_frames=tuple(first.punch),
+    )
+    close(pair(second, "G"), 1.5 - 2j)
+    same(cm(second, "A"), CM(_A16, vector=False))
+    same(cm(second, "V"), CM([[1 - 3j, 2 + 0.5j]], vector=True))
+    assert _integer(second, "K") == 7
+    assert "complex-data" in second.reconstructions
+    # READ checks each block's name: a list in another order stops.
+    swapped = compile_source(program_set(*tp("READ A,G"), define=_IO16), G67)
+    result = run_1967(
+        swapped.programs, entry="TP", data_frames=tuple(first.punch)
+    )
+    assert result.halt is Halt.HANG
+    assert result.detail == "GENIE: READ A: the tape holds another name"
+
+
+def test_dpunch_complex() -> None:
+    # Planner's call 51 with call 99: DPUNCH punches what DATA reads
+    # back, each half in turn.
+    first = run16(
+        *tp("DATA G,A,V,K", "DPUNCH G,A,K,V"), define=_IO16, data=_DATA16
+    )
+    second = run16(
+        *tp("DATA G,A,K,V"),
+        define=_IO16,
+        data_frames=tuple(first.punch),
+    )
+    close(pair(second, "G"), 1.5 - 2j)
+    same(cm(second, "A"), CM(_A16, vector=False))
+    same(cm(second, "V"), CM([[1 - 3j, 2 + 0.5j]], vector=True))
+    assert _integer(second, "K") == 7
+
+
+def test_complex_io_parameter_words() -> None:
+    # Each complex item is two parameter words, the second named ditto
+    # (75 75757 ... 57): ditto's reference word for an external, the next
+    # word for an internal or a constant, the next parameter word for a
+    # parameter (1967 p.91).
+    cs = compile_source(
+        program_set(
+            "P(H,B).=SEQ",
+            "    PRINT H,B",
+            "END",
+            *tp("LET Z1=0.5+/1.0", "COMPLEX Q", "Q = Z1", "PRINT G,Q,Z1,A"),
+            define=("COMPLEX G,H", "COMPLEX MATRIX A,B"),
+        ),
+        G67,
+    )
+    tp_lines = _ap1(cs, "TP")
+    k = tp_lines.index(" SB1 @2")
+    assert tp_lines[k + 2 : k + 11] == [
+        " 46 25252 @-G,52",
+        " 75 75757 @-G.,57",
+        " 60 25252 @-Q,52",
+        " 75 75757 @-Q+1,57",
+        " 71 01252 @-Z1,52",
+        " 75 75757 @-Z1+1,57",
+        " 40 25252 @-A,52",
+        " 75 75757 @-A.,57",
+        " OCT 0",
+    ]
+    p_lines = _ap1(cs, "P")
+    k = p_lines.index(" SB1 @2")
+    assert p_lines[k + 2 : k + 7] == [
+        " 47 25252 @-*PF,52",
+        " 75 75757 @-*PF+d1,57",
+        " 41 25252 @-PF+d2,52",
+        " 75 75757 @-PF+d3,57",
+        " OCT 0",
+    ]
+
+
+def test_complex_io_of_parameters() -> None:
+    # A complex scalar and a complex matrix parameter in DATA and PRINT:
+    # the parameter words reach the caller's pair and both codewords.
+    result = run16(
+        "P(H,B).=SEQ",
+        "    DATA H,B",
+        "    PRINT H",
+        "END",
+        *tp("EXECUTE P(G,A)", "PRINT G"),
+        define=("COMPLEX G,H", "COMPLEX MATRIX A,B", "FUNCTION P"),
+        data="1.5\n-2.0\n" + mdata(_R) + mdata(_J),
+    )
+    close(pair(result, "G"), 1.5 - 2j)
+    same(cm(result, "A"), CM(_A16, vector=False))
+    fields = "+1.500000000000e+00  ←←←←← -2.000000000000e+00"
+    assert result.printer[-2:] == [f"H     {fields}", f"G     {fields}"]
+
+
+def test_complex_io_in_an_rseq() -> None:
+    # An RSEQ's complex private is copied, both words, to a two-word
+    # ←IOn around the ←INOU call, and back after DATA (reconstruction
+    # rseq-io-copy): each level of the recursion reads and prints its
+    # own pair.
+    result = run16(
+        "F(N).=RSEQ",
+        "    COMPLEX G",
+        "    DATA G",
+        "    Y = F(N-1) if 1 < N, 0.0",
+        "    PRINT G",
+        "    RESULT = RE(G) + 10.0*IM(G) + Y",
+        "END",
+        *tp("SET SL^14", "Y1 = F(3)"),
+        define=("FUNCTION F", "INTEGER N", "SCALAR Y1"),
+        data="1.0\n2.0\n3.0\n4.0\n5.0\n6.0\n",
+    )
+    assert real(result, "Y1") == pytest.approx(1 + 20 + 3 + 40 + 5 + 60)
+    assert result.printer == [
+        f"G     {format_number(float_word(x))}  {DITTO} "
+        f"{format_number(float_word(y))}"
+        for x, y in ((5.0, 6.0), (3.0, 4.0), (1.0, 2.0))
+    ]
+    f_lines = _ap1(
+        compile_source(
+            program_set(
+                "F(N).=RSEQ",
+                "    COMPLEX G",
+                "    DATA G",
+                "    RESULT = RE(G)",
+                "END",
+                define=("FUNCTION F", "INTEGER N"),
+            ),
+            G67,
+        ),
+        "F",
+    )
+    assert "←IO1 OCT 0" in f_lines
+    assert f_lines[f_lines.index("←IO1 OCT 0") + 1] == " OCT 0"
+
+
+def test_complex_data_in_a_loop() -> None:
+    # 300 passes of DATA and PRINT of a complex matrix leave STEX and B6
+    # as one pass does: each DATA makes both halves anew through STEX.
+    results = []
+    for passes in (1, 300):
+        result = run16(
+            *tp(
+                "SET SL^14",
+                f"FOR L = 1,1,{passes}",
+                "DATA A,G",
+                "PRINT G",
+                "REPEAT",
+            ),
+            define=("COMPLEX MATRIX A", "COMPLEX G", "INTEGER L"),
+            data=(mdata(_R) + mdata(_J) + "1.0\n2.0\n") * passes,
+        )
+        same(cm(result, "A"), CM(_A16, vector=False))
+        close(pair(result, "G"), 1 + 2j)
+        assert len(result.printer) == passes
+        results.append(result)
+    once, many = results
+    assert active_words(many.spirel) == active_words(once.spirel)
+    for result in results:
+        assert result.spirel.machine.b[6] == result.spirel.b6_start
+
+
+def test_complex_input_and_output() -> None:
+    # The user's OUTPUT program is entered once per item (LIB67 p.95),
+    # a complex item's two: G, then ditto with the imaginary part's
+    # address, and A's two codewords in their own call (call 30).
+    cs = compile_source(
+        program_set(
+            *tp("G = 1.5-/2.0", "OUTPUT G,A"),
+            define=("COMPLEX G", "COMPLEX MATRIX A"),
+        ),
+        G67,
+    )
+    s = Spirel1968()
+    install67(s)
+    for p in cs.programs:
+        s.load_program(p.name, list(p.words), fixed=p.fixed, prefix=p.prefix)
+    words = assemble(
+        " ORG\n T7 STO *CELL\n CLA CELL\n ADD @1\n STO CELL\n TRA PF\n"
+        "CELL OCT 0\n END\n"
+    ).block()
+    log = s.load_program("OUTPUT", words) + 5
+    m = s.machine
+    m.mem[log] = log + 1
+    assert s.execute("TP", [0]) is Halt.HTR, m.halt_detail
+    assert m.mem[log] == log + 5
+    t7 = [m.mem[log + 1 + k] for k in range(4)]
+    names = [w >> 24 for w in t7]
+    assert names == [name_word(n) >> 24 for n in ("G", DITTO, "A", DITTO)]
+    assert [w >> 18 & 0o7 for w in t7] == [0, 0, 4, 4]
+    g = s.define_pair("G")
+    a = s.define_pair("A")
+    assert [w & 0o77777 for w in t7] == [g, g + 1, a, a + 1]
+    assert float_value(m.mem[g + 1]) == -2.0
