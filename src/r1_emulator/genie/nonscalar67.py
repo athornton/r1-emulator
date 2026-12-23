@@ -35,6 +35,7 @@ from .nonscalar import NonScalarWalk
 __all__ = ["NonScalar1967"]
 
 _STAR = 1 << 23  # the * bit of an indirect word (bit 31)
+_RESULT = "RESUL"  # ap2_name("RESULT"): U* for a real non-scalar (p.87)
 
 
 class NonScalar1967(NonScalarWalk):
@@ -79,6 +80,19 @@ class NonScalar1967(NonScalarWalk):
         of p.95 (planner's call 57).
         """
         self.accumulate(rearrange_in(self.info, value), self.held_type(target))
+
+    @override
+    def store_nonscalar(self, target: Symbol | Sub) -> None:
+        """Store U* in TARGET by p.95's template.  A real vector or matrix
+        RESULT is left in U*, whose codeword is at +10 (1967 p.87: RESULT
+        "is interpreted by the compiler ... as codeword address +10 for a
+        non-complex non-scalar"), not stored: the caller takes it from
+        there (`call_into_accumulator`), as 1964's does (planner's call
+        74) and a complex one is left in CSTAR (call 106).
+        """
+        if isinstance(target, Symbol) and target.name == _RESULT:
+            return
+        super().store_nonscalar(target)
 
     @override
     def equation(self, eq: Equation) -> None:

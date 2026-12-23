@@ -158,6 +158,8 @@ Both dialects:
 - **Vector and matrix formulas.** A value is made in U\* and stored by p.95's template (call 57).
   A named one is copied by MCOPY; `+ - *` of two non-scalars are MADD, MSUB and MMPY, with B1 or B2 null for an operand computed into U\* (PFIT words 217-223); a scalar with a non-scalar is SMMPY or SMDIV with the scalar in U, a computed scalar kept in T4 … and brought back by the TSR's SETU (PFIT words 264-276).
   An integer non-scalar in a floating result is floated by MFLT (p.97).
+- **A program's real vector or matrix result** is left in U\*, with no store: RESULT "is interpreted by the compiler ... as codeword address +10 for a non-complex non-scalar" (p.87), so `RESULT = A` copies A to U\* by MCOPY and a computed value is already there, conditional or not, in a SEQ or an RSEQ, declared in its own set or not; the caller takes it from U\* (`call_into_accumulator`), as 1964's (call 74) and as a complex one from CSTAR (call 106).
+  `EXECUTE F(V)` of a vector or matrix function is still refused as `not implemented yet`: its value in U\* would have no store.
 - **Two formulas** (`(A+B)*(C+D)`): the manual says temporaries are on the B6-list (1967 p.29, p.94-95) but shows no code.
   The left operand is computed into U\* and saved to the word at (B6) by the p.95 store template without its free; the right is computed into U\*; the routine is called with the temporary as B1, so the left operand stays left (it matters for MSUB and MMPY); the temporary is then freed by STEX with B2 = 0.
   For MMPY of two vectors, U is pushed above the temporary while STEX runs.
