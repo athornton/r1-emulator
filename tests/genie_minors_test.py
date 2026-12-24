@@ -72,6 +72,24 @@ def test_data_case_resets_per_tape() -> None:
     assert value_of(s, cs, "TP", "M") == int_to_word(2)
 
 
+def test_data_case_holds_across_added_tape() -> None:
+    # Tape added behind the unread frames (`place_tape`) is more of the
+    # same tape, so the upper case left by the first item's comma holds:
+    # an unshifted 2 is read as its upper-case character, not a digit.
+    cs = compile64(
+        wrap("TP(DUMMY).=SEQ", "    INTEGER M", "    DATA M", "END")
+    )
+    first = run_1964(cs.programs, data="1,")
+    assert first.halt is Halt.HTR, first.detail
+    s = first.spirel
+    m = s.machine
+    m.place_tape([*run_tape("TP"), 2, FLEX_CR])
+    m.start(s.reader)
+    m.run(1_000_000)
+    assert m.halt_detail == "GENIE: DATA: cannot read 'e'"
+    assert value_of(s, cs, "TP", "M") == int_to_word(1)
+
+
 # ----------------------------------------------------- constant folding
 
 _FOLD_CHILD = """

@@ -454,9 +454,10 @@ _ENDS = {FLEX_CR, FLEX_TAB}
 
 # The case DATA's reader is in, kept from item to item: a tape is typed
 # with a shift only where the case changes.  Lower case at first on each
-# tape: the state is kept with the frames of the tape it was read from,
-# and a tape mounted since starts again in lower case.
-_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, tuple[list[int], bool]] = (
+# tape: the state is kept with the count of the tape it was read from,
+# and a tape mounted since starts again in lower case.  Tape added behind
+# the unread frames (`place_tape`) is more of the same tape.
+_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, tuple[int, bool]] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -490,9 +491,9 @@ def read_decimal(
     """
     used(s, "data-reader")
     tape = Tape(m)
-    frames = m.reader.frames
-    kept, upper = _DATA_UPPER.get(s, (frames, False))
-    if kept is not frames:
+    mounts = m.reader.mounts
+    kept, upper = _DATA_UPPER.get(s, (mounts, False))
+    if kept != mounts:
         upper = False  # a tape mounted since
     text = ""
     while True:
@@ -501,7 +502,7 @@ def read_decimal(
             return "DATA: the data tape ended"
         if frame in (FLEX_LOWER_CASE, FLEX_UPPER_CASE):
             upper = frame == FLEX_UPPER_CASE
-            _DATA_UPPER[s] = frames, upper
+            _DATA_UPPER[s] = mounts, upper
             continue
         if frame == FLEX_SPACE:
             continue

@@ -67,10 +67,15 @@ class TapeReader:
 
     frames: list[int] = field(default_factory=list)
     pos: int = 0
+    # Counts the tapes mounted: `append` adds to the tape in the reader,
+    # so a reader of the tape's state can tell a new tape from more of
+    # the same one.
+    mounts: int = 0
 
     def mount(self, frames: list[int]) -> None:
         self.frames = list(frames)
         self.pos = 0
+        self.mounts += 1
 
     def append(self, frames: list[int]) -> None:
         """Add frames behind those not yet read, discarding those read."""

@@ -414,6 +414,33 @@ def test_result_only_on_the_left(dialect: int, body: str) -> None:
         compile_(text)
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("    LET KK = CC", "    YY = KK_(1)"),
+        ("    LET KK = CC", "    KK_(1) = 1.0"),
+    ],
+)
+def test_cc_with_subscripts_is_refused_1964(lines: tuple[str, ...]) -> None:
+    text = _set("    DEFINE", "TP(DUMMY).=SEQ", *lines, "END")
+    with pytest.raises(GenieError, match="KK is CC, which is set by CC"):
+        compile64(text)
+
+
+def test_a_function_parameter_with_subscripts_is_refused_1964() -> None:
+    text = _set(
+        "    DEFINE",
+        "    FUNCTIONS GG,FF",
+        "GG(FF,XX).=SEQ",
+        "    YY = FF(XX)",
+        "    FF_(1) = 1.0",
+        "    RESULT = YY",
+        "END",
+    )
+    with pytest.raises(GenieError, match="FF is a function, not a variable"):
+        compile64(text)
+
+
 def test_the_scalar_subscript_orders_1964() -> None:
     cs = compile64(
         _set(
