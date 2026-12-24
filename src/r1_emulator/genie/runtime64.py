@@ -300,12 +300,9 @@ def _io_one(
     if op not in (_DATA, _PUNCH, _READ):
         return f"I/O operation {op} unknown"
     if operand.kind == "array":  # PUNCH: DATA and READ are `_io_from`'s
-        words = rows(s, operand.address)
-        if words is None:
+        if m.mem[operand.address] == 0:
             return f"PUNCH {operand.name}: a null vector or matrix"
-        matrix = m.mem[operand.address] & STAR
-        shape = Shape.MATRIX if matrix else Shape.VECTOR
-        punch_array(s, m, name_bits, words, shape)
+        punch_array(s, m, name_bits, operand.address)
         return None
     if op == _PUNCH:
         punch_scalar(m, operand, name_bits)

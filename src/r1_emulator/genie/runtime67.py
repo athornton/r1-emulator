@@ -726,9 +726,7 @@ def _array(
         return f"{verb} {operand.name}: a null vector or matrix"
     dims = dimensions(s, operand.address)
     if op == _PUNCH:
-        matrix = m.mem[operand.address] & STAR
-        shape = Shape.MATRIX if matrix else Shape.VECTOR
-        punch_array(s, m, name_bits, words, shape)
+        punch_array(s, m, name_bits, operand.address)
     else:
         lengths = [n for n in dims if n is not None]
         return _dpunch(

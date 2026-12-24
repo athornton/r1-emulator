@@ -499,14 +499,14 @@ def _hexad_frames(value: int, count: int) -> list[int]:
 
 
 def punch_words(
-    m: Machine, control: int, name_bits: int, words: Sequence[int]
+    m: Machine, control: int, name_bits: int, words: Sequence[tuple[int, int]]
 ) -> None:
     """PUNCH a named block in SPIREL's tagged hexad form (y = 4).
 
     A CR and CONTROL as 18 octal digits, a CR and the name as 5 hexads,
-    a CR and each word as 9 hexads and a tag triad (4, no tag), the words
-    adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
-    planner's call 14).
+    a CR and each of WORDS, a (word, tag) pair, as 9 hexads and its tag
+    triad (`tagged_frames`), the words adjacent, then the checksum of
+    them all as 9 hexads (SP68 p.60-62; planner's calls 14 and 116).
 
     RECONSTRUCTION punch-tape-form: the frames PUNCH punches, for a
     scalar, vector or matrix, in 1964 and 1967. Evidence:
@@ -519,13 +519,15 @@ def punch_words(
     scalar, ``nnnnn 0240 0000 00000`` for a standard vector and
     ``nnnnn 0440 cccc 00000`` for a standard matrix, the columns in the
     12-bit R field, each after a CR; a CR and the name as 5 hexads; one
-    CR as the spill before the words; the words with tag triad 4 (no
-    tag); the checksum. READ takes only this form (`read_words`).
+    CR as the spill before the words; the words with their own tags
+    (SP64 p.31: "Tags on words are represented on paper tape", tag
+    triad 4 for none; planner's call 116); the checksum. READ takes only
+    this form (`read_words`).
     """
     used_by(m, "punch-tape-form")
     frames = octal_word_frames(control)
     frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
-    frames += tagged_frames([(word, 0) for word in words])
+    frames += tagged_frames(words)
     for frame in frames:
         m.punch.punch(frame)
 
@@ -546,16 +548,21 @@ def tagged_frames(words: Sequence[tuple[int, int]]) -> list[int]:
 
 
 def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
-    """PUNCH one scalar in SPIREL's tagged hexad form (planner's call 14)."""
-    punch_words(m, _PUNCH_CONTROL, name_bits, [m.mem[operand.address]])
+    """PUNCH one scalar in SPIREL's tagged hexad form, with its tag
+    (planner's calls 14 and 116).
+    """
+    at = operand.address
+    punch_words(m, _PUNCH_CONTROL, name_bits, [(m.mem[at], m.tags[at])])
 
 
 def read_words(
     m: Machine, name: str, name_bits: int, *, program: bool = False
-) -> tuple[int, list[int]] | str:
+) -> tuple[int, list[tuple[int, int]]] | str:
     """READ a named block as `punch_words` writes it (1964 p.33).
 
-    Return the control word and the words, or an error.  The control
+    Return the control word and the words, each a (word, tag) pair, or
+    an error.  A tag triad 1-3 is that tag, 4 no tag (0); any other
+    frame is an error (SP64 p.31; planner's call 116).  The control
     word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
     ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form);
     for a PROGRAM, ``nnnnn 0140 kkkk`` (reconstruction function-punch).
@@ -583,9 +590,9 @@ def read_words(
         word, tag = tape.hexads(9), tape.frame()
         if word is None or tag is None:
             return f"READ {name}: the tape ended"
-        if tag != _NO_TAG:
-            return f"READ {name}: tagged words not implemented"
-        words.append(word)
+        if not 1 <= tag <= _NO_TAG:
+            return f"READ {name}: tag triad {tag:o} is not 1-4 (SP64 p.31)"
+        words.append((word, tag % _NO_TAG))
         total = oc_add(total, _checksum(word, tag), 54)
     checksum = tape.hexads(9)
     if checksum is None:
@@ -637,7 +644,7 @@ def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
         return f"READ {operand.name}: the tape holds a vector or matrix"
     if control != _PUNCH_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
-    m.mem[operand.address] = words[0]
+    m.mem[operand.address], m.tags[operand.address] = words[0]
     return None
 
 
@@ -668,23 +675,18 @@ def array_dimensions(control: int) -> tuple[int, int | None] | None:
     return None
 
 
-def punch_array(
-    s: GenieSpirel,
-    m: Machine,
-    name_bits: int,
-    words: Sequence[Sequence[int]],
-    shape: Shape,
-) -> None:
-    """PUNCH a vector or matrix whose WORDS are by row (a vector one
-    row), in SPIREL's tagged form with `array_control`'s control word
-    (1964 p.32; 1967 p.39-40; reconstruction punch-tape-form).
+def punch_array(s: GenieSpirel, m: Machine, name_bits: int, at: int) -> None:
+    """PUNCH the vector or matrix whose codeword is at AT, not null, by
+    row, each word with its tag, in SPIREL's tagged form with
+    `array_control`'s control word (1964 p.32; 1967 p.39-40;
+    reconstruction punch-tape-form; planner's call 116).
     """
-    del s
-    if shape is Shape.VECTOR:
-        dims: tuple[int, int | None] = (len(words[0]), None)
+    by_row = cells(s, at)
+    if not m.mem[at] & STAR:
+        dims: tuple[int, int | None] = (len(by_row[0]), None)
     else:
-        dims = (len(words), len(words[0]) if words else 0)
-    flat = [w for row in words for w in row]
+        dims = (len(by_row), len(by_row[0]) if by_row else 0)
+    flat = [(m.mem[a], m.tags[a]) for row in by_row for a in row]
     punch_words(m, array_control(dims), name_bits, flat)
 
 
@@ -723,7 +725,10 @@ def read_array(
     values = [words[k : k + cols] for k in range(0, len(words), cols)]
 
     def made(m: Machine) -> None:
-        fill(s, operand.address, values)
+        by_row = cells(s, operand.address)
+        for row, pairs in zip(by_row, values, strict=True):
+            for cell, (word, tag) in zip(row, pairs, strict=True):
+                m.mem[cell], m.tags[cell] = word, tag
         then(m)
 
     create(s, m, operand.address, dims, made)
