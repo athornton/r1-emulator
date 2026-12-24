@@ -166,6 +166,7 @@ class Generator1964(NonScalarWalk):
     fast_parameters = RULES_1964.fast_parameters
     floated_args = _FLOATED_ARGS
     accumulator = RULES_1964.accumulator  # U* (p.82)
+    multiplied_powers = frozenset({Type.FLOAT})  # p.84
 
     @override
     def frame(self) -> None:

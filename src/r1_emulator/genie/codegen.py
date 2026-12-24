@@ -130,6 +130,11 @@ class Generator(IoLists):
     """Library functions whose integer argument is floated first."""
     accumulator: int
     """U*, the non-scalar accumulator's codeword address."""
+    multiplied_powers: frozenset[Type]
+    """The scalar types raised to a constant power 1-7 by multiplying out
+    (`multiplied`): FLOAT in both dialects (1964 p.84; 1967 p.97), and
+    INTEGER too in 1967 (1967 p.102; planner's call 119).
+    """
 
     def __init__(
         self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()
@@ -531,9 +536,13 @@ class Generator(IoLists):
         k = None
         if isinstance(ex, Num) and ex.kind == "int":
             k = int(ex.value)
-        base_float = self.type_of(e.base) is Type.FLOAT
-        if want is Type.FLOAT and base_float and k is not None and 1 <= k <= 7:
-            self.multiplied(e.base, k)
+        if (
+            want in self.multiplied_powers
+            and self.type_of(e.base) is want
+            and k is not None
+            and 1 <= k <= 7
+        ):
+            self.multiplied(e.base, k, want)
             return
         exponent = self.operand(ex, want)
         if exponent is not None:
@@ -552,22 +561,28 @@ class Generator(IoLists):
         key = "int^int" if want is Type.INTEGER else "float^float"
         self.tsr(self.routine(key))
 
-    def multiplied(self, base: Expr, k: int) -> None:
-        """Multiply out a float to a constant power 1-7 (p.84)."""
-        text = self.operand(base, Type.FLOAT)
+    def multiplied(self, base: Expr, k: int, want: Type) -> None:
+        """Multiply out a scalar of type WANT to a constant power 1-7: FMP
+        for a float (p.84), IMP for a 1967 integer (1967 p.102, "B1 is used
+        in raising an integer or a real floating point scalar to an integer
+        power <= 7"), in the float's template.  An integer product too large
+        for a word keeps its low part, as any IMP does (our choice).
+        """
+        mpy = "FMP" if want is Type.FLOAT else "IMP"
+        text = self.operand(base, want)
         reg = text if text and REGISTER_TEXT.fullmatch(text) else ""
         if k == 1:
-            self.gen(base, Type.FLOAT)
+            self.gen(base, want)
         elif k == 2 and reg:
-            self.emit("FMP", reg, setu=reg)  # SP64 p.99 word 41
+            self.emit(mpy, reg, setu=reg)  # SP64 p.99 word 41
         elif k == 2:
-            self.gen(base, Type.FLOAT)
-            self.emit("FMP", text or "U")
+            self.gen(base, want)
+            self.emit(mpy, text or "U")
         else:  # SP64 p.99 words 47-50: repeat FMP T7 k-1 times
             if not reg:
-                self.gen(base, Type.FLOAT)
+                self.gen(base, want)
             self.emit("SB1,ERM", f"@d{k - 1}", "U->T7", setu=reg)
-            self.emit("FMP", "T7", "B1-1")
+            self.emit(mpy, "T7", "B1-1")
 
     # -------------------------------------------------------- non-scalars
 

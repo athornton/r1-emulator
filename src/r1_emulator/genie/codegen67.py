@@ -151,6 +151,7 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
     fast_parameters = RULES_1967.fast_parameters
     floated_args = _FLOATED_ARGS
     accumulator = RULES_1967.accumulator  # U* at 10 (1967 p.87; SP68 p.11)
+    multiplied_powers = frozenset({Type.FLOAT, Type.INTEGER})  # p.97, p.102
 
     def __init__(
         self, info: ProgramInfo, fast_callees: frozenset[str] = frozenset()

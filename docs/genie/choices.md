@@ -127,7 +127,8 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     Each test's reference is a line-by-line replica of the program; see [The examples as printed](differences.md#the-examples-as-printed).
 40. **Powers in 1967** call FXEXP (U base, R integer power) and FLEXP (U base, R float power) by name (LIB67 p.92, p.89).
     An integer base with an integer power gives an integer: 0 when |base| > 1 and the power is negative, 1 for base 1, ±1 for base −1 (1967 p.25).
-    Constant integer powers 1-7 of a float are multiplied out, as in 1964 (1967 p.97).
+    Constant integer powers 1-7 of a float are multiplied out, as in 1964 (1967 p.97), and so are an integer's, with IMP for FMP (1967 p.102, "B1 is used in raising an integer or a real floating point scalar to an integer power ≤ 7"; call 119).
+    Such an integer product too large for a word keeps its low part, as any IMP does (the manuals are silent), where FXEXP stops the run.
 41. **Fast parameters in 1967** are T4-T6, B3-B5 and Z.
     EXAMPLE3(Z)'s one-word prologue `PF RWT END` (1967 p.70 word 1) shows that a register parameter gets the fast frame; Z reads as zero.
 42. **Register names in 1967.**
