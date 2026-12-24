@@ -54,7 +54,7 @@ def test_reconstruction_inventory() -> None:
     assert len(ids) == len(set(ids)), "an id has two rows"
     assert set(found) - set(ids) == set(), "marked in src/, not on the page"
     assert set(ids) - set(found) == set(), "on the page, not marked"
-    # The count is not pinned since Task 20 (milestone 3 has 46).
+    # The count is not pinned: the page and the markers must match.
 
 
 def test_marker_defined_once(tmp_path: Path) -> None:
