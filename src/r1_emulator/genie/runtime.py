@@ -66,6 +66,7 @@ __all__ = [
     "INTEGER_RANGE",
     "NAME_BITS",
     "PROGRAM_FORM",
+    "SCALAR_CONTROL",
     "SL14",
     "STAR",
     "Operand",
@@ -94,6 +95,7 @@ __all__ = [
     "read_array",
     "read_decimal",
     "read_scalar",
+    "read_tagged",
     "read_words",
     "result",
     "result_word",
@@ -109,7 +111,7 @@ INTEGER_RANGE = 1 << 47  # an integer is the 48-bit mantissa
 SL14 = light(14)  # off: DATA monitors each item (1964 p.32; 1967 p.38)
 _HALF = (1 << 27) - 1
 _NO_TAG = 4  # the tag triad of a word with no tag (SP64 p.31)
-_PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
+SCALAR_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 # Read forms (wxyz) of the control words PUNCH writes, mode y = 4
 # (SP68 p.20-21): a scalar's, a standard vector's, a standard matrix's.
 _SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM = 0o0040, 0o0240, 0o0440
@@ -557,7 +559,7 @@ def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
     (planner's calls 14 and 116).
     """
     at = operand.address
-    punch_words(m, _PUNCH_CONTROL, name_bits, [(m.mem[at], m.tags[at])])
+    punch_words(m, SCALAR_CONTROL, name_bits, [(m.mem[at], m.tags[at])])
 
 
 def read_words(
@@ -589,22 +591,37 @@ def read_words(
         return f"READ {name}: the tape holds another name"
     if tape.frame() != FLEX_CR:
         return f"READ {name}: no value"
+    words = read_tagged(tape, count, f"READ {name}")
+    if isinstance(words, str):
+        return words
+    return control, words
+
+
+def read_tagged(
+    tape: Tape, count: int, who: str
+) -> list[tuple[int, int]] | str:
+    """Read COUNT words as `tagged_frames` writes them, and the checksum.
+
+    Return the words, each a (word, tag) pair, or an error starting
+    with WHO.  A tag triad 1-3 is that tag, 4 no tag (0); any other
+    frame is an error (SP64 p.31; planner's call 116).
+    """
     words = []
     total = 0
     for _ in range(count):
         word, tag = tape.hexads(9), tape.frame()
         if word is None or tag is None:
-            return f"READ {name}: the tape ended"
+            return f"{who}: the tape ended"
         if not 1 <= tag <= _NO_TAG:
-            return f"READ {name}: tag triad {tag:o} is not 1-4 (SP64 p.31)"
+            return f"{who}: tag triad {tag:o} is not 1-4 (SP64 p.31)"
         words.append((word, tag % _NO_TAG))
         total = oc_add(total, _checksum(word, tag), 54)
     checksum = tape.hexads(9)
     if checksum is None:
-        return f"READ {name}: the tape ended"
+        return f"{who}: the tape ended"
     if checksum != total:
-        return f"READ {name}: bad checksum"
-    return control, words
+        return f"{who}: bad checksum"
+    return words
 
 
 def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
@@ -631,7 +648,7 @@ def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
         control & SHORT_MASK
         or wxyz not in _READ_FORMS
         or not n
-        or (wxyz == _SCALAR_FORM and control != _PUNCH_CONTROL)
+        or (wxyz == _SCALAR_FORM and control != SCALAR_CONTROL)
         or (wxyz == _MATRIX_FORM and not control >> 15 & 0o7777)
     ):
         return f"READ {name}: control word {control:018o} not read"
@@ -647,7 +664,7 @@ def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
     if array_dimensions(control) is not None:
         used_by(m, "read-shape")
         return f"READ {operand.name}: the tape holds a vector or matrix"
-    if control != _PUNCH_CONTROL:
+    if control != SCALAR_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
     m.mem[operand.address], m.tags[operand.address] = words[0]
     return None

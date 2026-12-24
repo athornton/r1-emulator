@@ -51,7 +51,14 @@ if TYPE_CHECKING:
     from ..cpu import Machine
     from ..spirel import GenieSpirel
 
-__all__ = ["apply", "ccontrol", "compose", "control64", "control67"]
+__all__ = [
+    "apply",
+    "ccontrol",
+    "compose",
+    "control64",
+    "control67",
+    "standard_shape",
+]
 
 _ZERO_INDEX = 0o7777  # R for the 0th word of a block (SP68 p.3)
 # Words a line of each print format y holds (SP64 p.20; SP68 p.13).
@@ -298,7 +305,7 @@ def _punch(s: GenieSpirel, m: Machine, cw: int, *, monitor: bool) -> bool:
             blocks = _blocks(s, 0, 0, f)
         except _UnreachableError:
             return _past_memory(m, cw)
-        shape = _standard(s, f)
+        shape = standard_shape(s, f)
         if n or r or shape is None:
             return _not_done(m, cw)
         rows, cols = shape
@@ -313,7 +320,7 @@ def _punch(s: GenieSpirel, m: Machine, cw: int, *, monitor: bool) -> bool:
     return True
 
 
-def _standard(s: GenieSpirel, f: int) -> tuple[int, int | None] | None:
+def standard_shape(s: GenieSpirel, f: int) -> tuple[int, int | None] | None:
     """Return (rows, columns) of a standard matrix labelled at F, (length,
     None) of a vector, None for anything else.
     """

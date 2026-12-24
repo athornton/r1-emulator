@@ -589,6 +589,12 @@ class GenieSpirel(Spirel):
         """Python stand-ins of the layout, by program, with a description."""
         self.reconstructions_used: set[str] = set()
         """The reconstructions the run has used (planner's call 114)."""
+        self.more_controls: Callable[[Machine, int], bool | None] | None = None
+        """The reader's other control words, if a runtime gives them:
+        called with each control word the reader does not know, it
+        returns None if it does not know it either, True when the reader
+        is to read on, and False when it is to stop here (the run stopped,
+        or STEX was called and returns to the reader)."""
         _BY_MACHINE[id(self.machine)] = self
         m = self.machine
         for table in (SYMBOL_TABLE, VALUE_TABLE):
@@ -676,6 +682,17 @@ class GenieSpirel(Spirel):
     def define(self, name: str) -> int:
         """Return the VT address of ``name``, making an entry of 0 if new."""
         return self._define(name_word(name))
+
+    def define_bits(self, key: int) -> int:
+        """Return the VT address of the name whose bits 1-30 are KEY's (a
+        name read from tape), making an entry of 0 if new.
+
+        Raises
+        ------
+        ValueError
+            If ST is full.
+        """
+        return self._define(key & _NAME_BITS)
 
     def lookup(self, name: str) -> int | None:
         """Return the VT address of ``name``, or `None` if it has none."""
@@ -972,9 +989,11 @@ class GenieSpirel(Spirel):
         After each CR it reads 18 octal digits.  ``ACTIVATE_STEX``
         activates STEX; ``EXECUTE_BY_NAME`` reads a CR and 5 hexads and
         runs the named program with T7 = 0 and PF = `reader`, so that it
-        returns here.  A null word, an empty reader, or the first frame
-        that does not start a control word stops at `stop` with HTR, where
-        CONTINUE resumes at `reader` (planner's calls 13 and 18).
+        returns here.  Another control word goes to `more_controls`, if
+        the runtime gave one, and is otherwise unknown.  A null word, an
+        empty reader, or the first frame that does not start a control
+        word stops at `stop` with HTR, where CONTINUE resumes at `reader`
+        (planner's calls 13 and 18).
 
         RECONSTRUCTION run-tape-stop: where the run-tape reader stops
         when the tape goes on after the entry program returns. Evidence:
@@ -1009,9 +1028,17 @@ class GenieSpirel(Spirel):
             elif control == EXECUTE_BY_NAME:
                 self._execute_named(m)
                 return
-            else:
-                self._fail(f"run tape: unknown control word {control:018o}")
+            elif not self._other_control(m, control):
                 return
+
+    def _other_control(self, m: Machine, control: int) -> bool:
+        """Give CONTROL to `more_controls`; return whether to read on."""
+        more = self.more_controls
+        go_on = None if more is None else more(m, control)
+        if go_on is None:
+            self._fail(f"run tape: unknown control word {control:018o}")
+            return False
+        return go_on
 
     def _execute_named(self, m: Machine) -> None:
         frames = [self._next_frame()]

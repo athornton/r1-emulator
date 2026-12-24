@@ -14,7 +14,7 @@
   SUBR's symbol tables (1964 p.65-66) put LNG1, LNG2, DPROD, `.J` and ←P1 at 213-217 and the constant HALFP at 220, then REMND's reference word at 221 (p.66), among the constants: ←NUMB at 222 and 224, and ←ONEF at 223 (from the back-translation, p.68-70).
 - **Reference words come after END in 1964,** as the 1964 listings show them (1964 p.62: INT's at 16).
   The design's sentence on the `.oct` file puts them before word 1, which is the 1967 and SP68 form, and 1967 programs have them so (call 43).
-- **SMBLZ and CNTXT** halt if called, and SXREF is done by the loader; see [What runs as a stand-in](stand-ins.md#what-runs-as-a-stand-in).
+- **SXREF** is done by the loader, and SMBLZ and CNTXT are Python stand-ins; see [What runs as a stand-in](stand-ins.md#what-runs-as-a-stand-in).
 - **PFIT against its listing and back-translation** (1967 p.59-64; `programs/genie/1967-pfit-backtranslation.ap1`).
   Words 1-3, the END sequence, the eight reference words, the call targets, the store template after every `TSR @*135`, the storage after END (`.N .M .H .J .I ←TW47`) and the AP2 block are the listing's (`tests/genie_shape_test.py`).
   Three things differ:

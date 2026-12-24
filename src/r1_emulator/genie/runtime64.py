@@ -1,4 +1,4 @@
-"""Python stand-ins for the 1964 Genie SPIREL routines behind *172-*230.
+"""Python stand-ins for the 1964 Genie SPIREL routines behind *172-*231.
 
 The 1964 notes list the "Genie SPIREL" programs at fixed codewords (1964
 p.54-56), but their code does not survive.  The ones scalar programs
@@ -81,6 +81,7 @@ from .runtime import (
     return_via_pf,
     rows,
 )
+from .utilities64 import cntxt, read_control, smblz
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -223,13 +224,6 @@ def _even(s: GenieSpirel, m: Machine) -> None:
         fail(m, "EVEN of a number that is not an integer")
         return
     result(m, TRUE_WORD if mant_to_int(word) % 2 == 0 else FALSE_WORD)
-
-
-def _not_implemented(name: str) -> Callable[[GenieSpirel, Machine], None]:
-    def routine(s: GenieSpirel, m: Machine) -> None:
-        fail(m, f"{name} not implemented")
-
-    return routine
 
 
 # --------------------------------------------------------- the I/O program
@@ -653,8 +647,8 @@ def _tran(s: GenieSpirel, m: Machine) -> None:
 def _registry() -> dict[int, StandIn]:
     p14 = "1964 p.14, p.54"
     entries = [
-        StandIn(0o172, "SMBLZ", _not_implemented("SMBLZ"), "1964 p.54"),
-        StandIn(0o174, "CNTXT", _not_implemented("CNTXT"), "1964 p.54"),
+        StandIn(0o172, "SMBLZ", smblz, "1964 p.53-54"),
+        StandIn(0o174, "CNTXT", cntxt, "1964 p.52, p.54"),
         StandIn(0o200, "SIN", _sin, p14),
         StandIn(0o201, "COS", _cos, p14),
         StandIn(0o202, "SQR", _sqr, p14),
@@ -693,7 +687,9 @@ def install(s: GenieSpirel1964) -> None:
     """Register every stand-in in S as a native program, and name it.
 
     It also takes the one-word trampoline of `call_stex`, which must be
-    done before STEX is activated.
+    done before STEX is activated, and gives the reader the read and
+    correct control words of SMBLZ's and CNTXT's tapes
+    (`utilities64.read_control`).
     """
     for address, stand_in in STAND_INS.items():
         s.native(address, functools.partial(stand_in.run, s))
@@ -701,3 +697,4 @@ def install(s: GenieSpirel1964) -> None:
             f"{stand_in.name} ({stand_in.source})"
         )
     s.make_trampoline()
+    s.more_controls = functools.partial(read_control, s)

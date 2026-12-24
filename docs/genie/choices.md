@@ -41,7 +41,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 11. **An integer to a negative power is 0,** for every base (1964 p.21).
 12. **Loading.**
     Programs are placed by a Python loader that does SPIREL's symbolic load and SXREF; they are not read from hexad tape.
-    Only the run tape and the data go through the reader.
+    Only the run tape and the data go through the reader, which also reads the control words of SMBLZ's and CNTXT's tapes (milestone 4's call 121).
     The run-tape program gets T7 = 0 as its dummy parameter.
 13. **Errors in the runtime** stop the run (`Halt.HANG`) with the detail `GENIE: <message>`.
 14. **PUNCH and READ of a scalar** use SPIREL's tagged form (SP64 p.31-32, 1964 p.32): a CR and the control word `00001 0040 0000 00000` as 18 octal digits; a CR and the name as 5 hexads; a CR and the value as 9 hexads and a tag triad (4, no tag); then the checksum as 9 hexads, the ones'-complement sum of the left half, the right half and the tag.
@@ -409,3 +409,13 @@ The three refusals left by Task 20 (call 64) are implemented as the user ruled.
   The two reference words the loader would have linked are two constant words after END, labelled as the name's and ditto's are: the name, or ditto's name (1967 p.80), the `*` bit for a vector or matrix, and n or n+1, so I/O parameter words still carry the names.
   A complex vector or matrix has its two codewords at n and n+1.
   Nothing checks that n+1 is a word of storage, as nothing checks n.
+
+## SMBLZ and CNTXT (milestone 4's call 121)
+
+1964 p.52-53 describe the two utility programs; what the pages leave open about their tapes is reconstructed ([`smblz-tape`, `cntxt-tape`, `cntxt-kind`](reconstructions.md)).
+These are choices on edge cases the pages do not reach:
+
+- **SMBLZ stops the run** (`GENIE: SMBLZ: ...`) on a line it cannot read, a tape that ends inside a line, x other than 0 or 1, a digit of nnn that is not octal, or an x = 1 codeword that is null or labels no program, standard vector or matrix; 1964 p.53 names no errors, and it exits only at the end of the tape.
+- **CNTXT with an empty ST** punches only 117's word, since a correction with N = 0 would be of the whole block (SP64 p.16).
+- **A VT entry of 0** is punched as a scalar of 0: it may be a scalar, a null vector or a program not loaded, and reading it back leaves 0 there in each case.
+- **The reader's read and correct forms** do not monitor with SL14 off or compare with SL15 on (SP64 p.15, p.17); a named item read by the reader replaces what its VT entry labels through STEX, which must be active, as for READ.
