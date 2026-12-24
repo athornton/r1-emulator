@@ -186,7 +186,7 @@ class Commands(Emitter):
         the compiler leaves alone.
         """
         exprs: list[Pred] = [eq.value for eq in eqs]
-        exprs += [eq.target for eq in eqs if isinstance(eq.target, Name)]
+        exprs += [eq.target for eq in eqs]
         if call is not None:
             exprs.append(call)
         return self.registers_in(exprs)
@@ -200,7 +200,7 @@ class Commands(Emitter):
         """
         named: set[str] = set()
         for e in exprs:
-            for n in _names(e):
+            for n in _names(e, bases=True):
                 if ap2_name(n) in self.fast_callees:
                     named.update(TEMPS)
                 sym = self.info.symbols.get(ap2_name(n))
@@ -516,27 +516,33 @@ def _explicit_integer(e: Expr) -> int | None:
             return None
 
 
-def _names(e: Pred) -> list[str]:
+def _names(e: Pred, *, bases: bool = False) -> list[str]:  # noqa: C901 (one case a node)
     """Return the names E mentions, left to right, with repeats: the
-    functions it calls too.
+    functions it calls too.  BASES adds each subscripted name, which a
+    1964 subscripted scalar in T4-T6 reads through its register (1964
+    p.22 rule 9).
     """
+
+    def each(xs: Sequence[Pred]) -> list[str]:
+        return [n for x in xs for n in _names(x, bases=bases)]
+
     match e:
         case Name(name=n):
             return [n]
-        case Sub(indices=ix):
-            return [n for i in ix for n in _names(i)]
+        case Sub(base=b, indices=ix):
+            return [b, *each(ix)] if bases else each(ix)
         case ArrayRef(inner=inner, indices=ix):
-            return _names(inner) + [n for i in ix for n in _names(i)]
+            return _names(inner, bases=bases) + each(ix)
         case Call(name=c, args=args):
-            return [c, *(n for a in args for n in _names(a))]
+            return [c, *each(args)]
         case Neg(e=x) | Abs(e=x) | Not(e=x):
-            return _names(x)
+            return each([x])
         case BinOp(left=lhs, right=rhs) | Rel(left=lhs, right=rhs):
-            return _names(lhs) + _names(rhs)
+            return each([lhs, rhs])
         case Power(base=b, exponent=x) | Complex(re=b, im=x):
-            return _names(b) + _names(x)
+            return each([b, x])
         case And(l=lhs, r=rhs) | Or(l=lhs, r=rhs):
-            return _names(lhs) + _names(rhs)
+            return each([lhs, rhs])
         case Num() | Address() | Flag():
             return []
 

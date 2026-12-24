@@ -227,8 +227,11 @@ class ExpressionAnalyser(ComplexAnalyser):
     def subscripted(self, name: str, sym: Symbol, line: int) -> None:
         """Refuse a 1967 scalar with subscripts: "any non-scalar may be
         subscripted" (1967 p.26 rule 12), where 1964 p.22 rule 9 let any
-        operand be.
+        operand be.  A function's name is no operand: its subscripts
+        would reach the words of its program, as ``F = ...`` is refused.
         """
+        if sym.function and sym.storage is Storage.EXTERNAL:
+            raise self.error(line, f"{name} is a function, not a variable")
         if self.is_1967 and sym.shape is Shape.SCALAR:
             raise self.error(
                 line,

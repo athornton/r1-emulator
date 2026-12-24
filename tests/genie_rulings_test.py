@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from r1_emulator.cpu import IL, SL, Halt
+from r1_emulator.genie import GenieError
 from r1_emulator.genie.run import RunResult, run_1964, run_1967
 from r1_emulator.spirel import GenieSpirel, GenieSpirel1964, Spirel1968
 from r1_emulator.word import float_word
@@ -356,6 +357,39 @@ def test_scalar_elements_as_arguments_and_cases_1964() -> None:
         "E3    +1.000000000000e+00",
         "G1    +8.750000000000e+00",
     ]
+
+
+def test_a_subscripted_scalar_in_t6_is_not_preloaded_over_1964() -> None:
+    # AA, used twice, would be preloaded into T6, the base of T6_2.
+    result = _run64(
+        "    DEFINE",
+        "TP(DUMMY).=SEQ",
+        *_SETUP,
+        "    AA = 1.0",
+        "    BB = 2.0",
+        "    CC1 = 3.0",
+        "    DD = 4.0",
+        "    T6 = P",
+        "    YY = (AA*BB + CC1*DD) / (AA + T6_2)",
+        "    PRINT YY",
+        "END",
+    )
+    assert result.printer == ["YY    +3.111111111109e+00"]
+
+
+def test_a_function_name_with_subscripts_is_refused_1964() -> None:
+    text = _set(
+        "    DEFINE",
+        "    FUNCTION F",
+        "F(A).=SEQ",
+        "    RESULT = A",
+        "END",
+        "TP(DUMMY).=SEQ",
+        "    F_(2) = 1.0",
+        "END",
+    )
+    with pytest.raises(GenieError, match="F is a function, not a variable"):
+        compile64(text)
 
 
 def test_the_scalar_subscript_orders_1964() -> None:
