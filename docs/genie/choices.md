@@ -44,7 +44,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     Only the run tape and the data go through the reader, which also reads the control words of SMBLZ's and CNTXT's tapes (milestone 4's call 121).
     The run-tape program gets T7 = 0 as its dummy parameter.
 13. **Errors in the runtime** stop the run (`Halt.HANG`) with the detail `GENIE: <message>`.
-14. **PUNCH and READ of a scalar** use SPIREL's tagged form (SP64 p.31-32, 1964 p.32): a CR and the control word `00001 0040 0000 00000` as 18 octal digits; a CR and the name as 5 hexads; a CR and the value as 9 hexads and a tag triad (4, no tag); then the checksum as 9 hexads, the ones'-complement sum of the left half, the right half and the tag.
+14. **PUNCH and READ of a scalar** use SPIREL's tagged form (SP64 p.31-32, 1964 p.32): a CR and the control word `00001 0040 0000 00000` as 18 octal digits; a CR and the name as 5 hexads; a CR and the value as 9 hexads and a tag triad (1-3 for the word's tag, 4 for none; milestone 4's call 116); then the checksum as 9 hexads, the ones'-complement sum of the left half, the right half and the tag.
     READ accepts only this form (1964 p.33).
 15. **Register names.**
     The 1964 vocabulary (p.7) includes `I R S U X Z`, `T4`-`T7`, `B1`-`B6`, `PF`, `CC`, `SL` and `IL`, which "may not be used by the coder as private names".
@@ -54,6 +54,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     In AP2 lines register names keep their AP1 meaning and never become variables.
 16. **`LET #NAME=+n`.**
     Five octal digits define an operation code, for AP2 lines; fewer define a fixed codeword address (1964 p.15-16: `#PROG=+247`, `#CDWD=+265`).
+    Exactly five digits count, so an address of 10000 or more is written with six (`+077777`); milestone 4's call 120 range-checks it.
 17. **Spaces on a data tape** are skipped; CR, tab and comma end a number (1964 p.31 names those three).
 18. **After the entry program returns,** the reader at 20 halts with HTR at the first frame that does not start a control word (anything but feed, case shift or CR).
     Data left on the tape is not read.
@@ -410,6 +411,43 @@ The three refusals left by Task 20 (call 64) are implemented as the user ruled.
   A complex vector or matrix has its two codewords at n and n+1.
   Nothing checks that n+1 is a word of storage, as nothing checks n.
 
+## The planner's calls for milestone 4
+
+Calls 115-121 of the milestone-4 plan cleared milestone 3's loose ends; the reconstructions among them have their rows in [Reconstructions](reconstructions.md).
+These are the choices the tasks made where the pages are silent, and the user's rulings.
+
+115. **CONTROL composes the whole control word** (1964 p.14; LIB67 p.61, CCONTROL p.39) and does SPIREL's print and punch forms ([`control-print-layout`, `control-punch-form`](reconstructions.md)).
+    - LIB67 p.61's N = 1 for a scalar is the programmer's to keep, in both dialects (user's ruling, 2026-12-23): F is only an address, so a run cannot tell a scalar from a label (1964 p.36 gives a label N = 2), and `CONTROL(2,+4030,0,K)` prints K and the word after it, as SPIREL would.
+    - 1964 has no LIB67 p.61 check (user's ruling, 2026-12-23: no blending of dialects): 1964 p.14 only composes the word and executes \*126, so a 1964 word goes to the stand-in as it is.
+    - In 1964 x = 0 with N = 0 does nothing: there are no words, as SP64 p.17 gives N = 0 a meaning only for a block.
+    - With SL14 off no block identifier is printed before a block ([`control-print-layout`](reconstructions.md)).
+    - N = 0 with R not 0 on a block prints from the Rth word to the end of the block, as x = 1 takes a block (SP64 p.17; SP68 p.3-4, p.32).
+    - A null codeword has no words, and prints or punches nothing.
+    - A punch of part of an array, or of an array of another shape than a standard vector or matrix, and any form the stand-in does not do, stops the run as not done, as XCWD's stand-in does.
+116. **READ takes tagged words; PUNCH writes them** (SP64 p.31-32; 1967 p.40).
+    - A tag triad of 4 is no tag, and READ stores tag 0, clearing a tag the word held in memory (SP64 p.31: "no tag").
+      SP64 p.32's decimal form, where G = 4 stores "without changing the tag", is not carried over to the hexad form.
+    - A tag triad outside 1-4 is its own error (`tag triad N is not 1-4 (SP64 p.31)`), not a checksum failure.
+    - A tagged word READ stores sets IL's tag light when an ordinary machine order reads it: the machine's behaviour, not GENIE's.
+117. **A 1967 register-named variable prints by its name** (1967 p.39; user's ruling, 2026-12-23: 1967 only), see calls 15 and 42.
+    The same holds for `TT ML TL P2 FT`: the parameter word holds `TT`, PRINT, DATA and PUNCH label it `TT`, and READ matches `TT`, while the reference word and the Symbol Table keep `TT.` (call 15).
+    1964 keeps `TT.` throughout.
+    The task also fixed an older bug: a 1967 external whose AP1 name ends in `.` was given ditto's reference word, and its load failed; ditto's reference words are now known by `Complex1967.ditto_refs` ([Notes](notes.md#code-generation)).
+118. **A failed STEX allocation never writes past memory** (user's ruling, 2026-12-23).
+    - The overrun was in the transcribed April 1966 STEX: REORG8's `PF ADD-> T4` leaves a block's back-reference one short after a move of more than 37777 words, which only a 24K domain allows; `GenieSpirel.call_stex` sets the back-reference itself ([`stex-1968`](reconstructions.md)).
+    - In 1967 no room prints ERPR's message 2, `INSUFFICIENT SPACE IN MEMORY FOR READ`, or 3, `... FOR INSERT`, for XCWD's insert (SP68 p.70), and stops ([`stex-no-room`](reconstructions.md)).
+      Creating a block of zeros counts as a read (y = 2, SP64 p.17), though SP68 p.8 calls it a control word "to take space"; MINSE's block, being made, gives message 2.
+    - In 1964 no room stops naming SPIREL's read halt `41 00010 47 4001 XXXXX` (SP64 p.37; user's ruling, 2026-12-23); 1964 does not reach the insert halt.
+119. **An integer to a constant power 1-7 is multiplied out in 1967** (1967 p.102; user's ruling), see call 40.
+    A product too large for a word keeps its low 47 bits, as `M*M*M` written out does, where FXEXP stopped the run; that is kept, as the language has no overflow check to add (no extensions).
+    1964 calls \*215 for it, as its manual's code generation (1964 p.84) and B1 list name only the float case ([Differences](differences.md)).
+120. **`LET #G=+n` is range-checked** (user's ruling, 2026-12-23): n past 77777, or n+1 past it for a complex G, is a compile error naming the address (1964 p.15; 1967 p.18-19).
+    - There is no lower bound, as no page gives one.
+    - 77770-77777, the special registers' addresses, are accepted; a store there keeps the register's 15 bits, as the machine does.
+    - An address past the era's memory but within 77777 compiles, and the run hangs where the machine stops on it.
+    - Five octal digits are an operation code (call 16), so an address of 10000 or more needs six digits (`+077777`).
+121. **SMBLZ and CNTXT are built from 1964 p.52-53** (user's ruling, 2026-12-23): see [below](#smblz-and-cntxt-milestone-4s-call-121).
+
 ## SMBLZ and CNTXT (milestone 4's call 121)
 
 1964 p.52-53 describe the two utility programs; what the pages leave open about their tapes is reconstructed ([`smblz-tape`, `cntxt-tape`, `cntxt-kind`](reconstructions.md)).
@@ -419,3 +457,22 @@ These are choices on edge cases the pages do not reach:
 - **CNTXT with an empty ST** punches only 117's word, since a correction with N = 0 would be of the whole block (SP64 p.16).
 - **A VT entry of 0** is punched as a scalar of 0: it may be a scalar, a null vector or a program not loaded, and reading it back leaves 0 there in each case.
 - **The reader's read and correct forms** do not monitor with SL14 off or compare with SL15 on (SP64 p.15, p.17); a named item read by the reader replaces what its VT entry labels through STEX, which must be active, as for READ.
+- **The 1964 run-tape reader reads SP64 p.16-19's absolute-read, correct and load-by-name forms,** so SMBLZ's and CNTXT's tapes read back; a run tape holding one of them, which stopped before with `unknown control word`, now loads it.
+
+## Settled in milestone 4 without work
+
+The milestone-4 research found these already follow the manuals; nothing was changed.
+
+- **FXEXP and FLEXP** (LIB67 p.89, p.92; 1967 p.25, p.97): a float base with an integer exponent floats the exponent and calls FLEXP, as 1967 p.97 says ("the integer must be floated before the combination").
+  LIB67's FXEXP takes a float base too, but the manual's code generation does not use it.
+- **INPUT and OUTPUT for a complex item** are entered twice, ditto second: LIB67 p.95 ("A complex variable is treated as two items") and 1967 p.40.
+- **PLOT draws no axes**: LIB67 p.129-130's ruled lines are direction sketches; the text names none (call 90).
+- **A vector passed to a parameter used as a scalar** in a program compiled apart is not checked: 1967 p.15 puts agreement "in number and type" on the programmer, and p.40 and 1964 p.33 say there are "no checks built into the compiler".
+- **`PRINT RESULT`** gets `RESULT may appear only on the left hand side (1967 p.87)` since the RESULT ruling ([Choices made in Task 20](#choices-made-in-task-20)).
+
+## Open
+
+Recorded, not settled:
+
+- **A five-digit `LET #` value is read as an operation code** (call 16), so `LET #V=+77777` for a declared vector V makes V an operation code, not a codeword at 77777, and compiles with no comment; whether to warn is open.
+- **The 1967 tape name of `TT ML TL P2 FT`**: PUNCH writes `TT` (call 117), but a tape SPIREL punched straight from the Symbol Table would say `TT.`, which READ of `TT` refuses as another name.
