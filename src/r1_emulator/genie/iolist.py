@@ -102,8 +102,12 @@ class IoLists(Commands):
         """
         sym = self.symbol(name)
         address = self.io_address(verb, sym)
-        # The name as AP1 spells it: in 1967, I. for the private I (call 42).
-        return parameter_word_text(self.label(sym.name), address)
+        # The name as given in the list (1967 p.39: output is "labelled by
+        # the name given in the argument list"; planner's call 117), in
+        # its AP1 spelling (call 8), but without the "." a 1967 register
+        # name's label has (call 42): X, not X.; so the tape PUNCH writes
+        # carries X, as the reference word's Symbol Table name does.
+        return parameter_word_text(sym.name, address)
 
     def io_address(self, verb: str, sym: Symbol) -> str:
         """Return the address field of SYM's I/O parameter word (planner's

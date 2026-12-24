@@ -178,7 +178,7 @@ Both dialects:
 - **SCRIBE and PRESCRIBE** push each argument (an expression through ←Pn), the FORMAT as `CLA+2 @F,B6+1`, and minus the count as one word, then `TSR *SCRIB` or `*PRESC` (EXAMPLE3's `SCRIBE(HEADER)` is three words, p.70; INVERT's BYE has 5 words before MESS, p.80).
 - **I/O.** `SB1 @op`, `TRA *←INOU`, the parameter words and a null word.
   The I/O routine's reference word is taken before the names', which gives EXAMPLE3's reference words exactly as p.70 has them.
-  I/O parameter words spell register names in AP1 (`R.`), and the runtime matches an external's parameter word to its reference word, which holds the Symbol Table name `R`, by that name plus `.`.
+  An I/O parameter word holds a register name as `R`, not its AP1 label `R.` (1967 p.39: output is "labelled by the name given in the argument list"; planner's call 117), so PRINT and DATA label it `R`, PUNCH writes `R` on tape as the Symbol Table and SPIREL name it, and READ matches `R`; the runtime matches an external's parameter word to its reference word by that name.
 - **Reference-word order of calls.** A call's arguments take their reference words before the routine's, and a complex operation takes CMPLX's pair before CADD's, CSUB's, CMPY's or CDIV's: that gives INVERT's 19 reference words exactly as p.80 has them (ROWW before VSPAC at line 11; CMPLX before CDIV at line 45), and ADAMS's B before VSPAC and FIX after its arguments, as on p.73 (our reading of first use; ADAMS's H and XE are still in the other order, from the expression walk). The AP1 changes this made in ADAMS, the PFIT driver, demo-1967-control and demo-1967-scribe are accepted (user's ruling, 2026-12-23; [call 108](choices.md)).
 
 ## The 1968 SPIREL layout

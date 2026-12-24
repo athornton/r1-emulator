@@ -2070,7 +2070,7 @@ def test_print_complex_matrix() -> None:
         [
             ("A", Shape.MATRIX, _words(_R)),
             (DITTO, Shape.MATRIX, _words(_J)),
-            ("X.", Shape.SCALAR, [[float_word(7.0)]]),
+            ("X", Shape.SCALAR, [[float_word(7.0)]]),
             ("G", Shape.SCALAR, [[float_word(0.5)]]),
             (DITTO, Shape.SCALAR, [[float_word(0.25)]]),
             ("V", Shape.VECTOR, v_re),
@@ -2552,7 +2552,7 @@ def test_complex_maps() -> None:
     assert _reals(result, "U") == [[1.0, 6.0]]
     assert _reals(result, "M") == [[1.0, 2.0], [3.0, 4.0]]
     assert _reals(result, "N") == [[1.5, 1.0], [5.0, 4.25]]
-    assert result.printer == ["DATA R.", "DATA J", "DATA P", "DATA Q"]
+    assert result.printer == ["DATA R", "DATA J", "DATA P", "DATA Q"]
 
 
 def _matrix_data(values: list[list[complex]]) -> str:

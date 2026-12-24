@@ -111,7 +111,7 @@ The text line holds spaces, not tabs (a tab is an error), so its columns are pri
 
 **Names (1967).**
 B6, I, PF, R, S, U and X are legal private names in 1967 (1967 p.8, p.48).
-In AP1 they are spelled with a trailing `.` (`I.`, `PF.`), and PRINT and DATA print them so (planner's call 42).
+In AP1 they are spelled with a trailing `.` (`I.`, `PF.`) (planner's call 42); PRINT, DATA and PUNCH label them by their names, `I`, `PF` (1967 p.39; call 117).
 In AP2 lines they are registers.
 T7 as a GENIE name is an error citing 1967 p.47.
 Z is the zero register (`P=Z`, ADAMS line 111) and may not be assigned.

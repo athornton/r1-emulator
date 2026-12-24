@@ -105,7 +105,7 @@ def test_vector_arithmetic() -> None:
             ("C", v, vector([x + y for x, y in zip(a, b, strict=True)])),
             ("D", v, vector([x - y for x, y in zip(a, b, strict=True)])),
             (
-                "S.",
+                "S",
                 Shape.SCALAR,
                 [[float_word(sum(x * y for x, y in zip(a, b, strict=True)))]],
             ),
@@ -153,7 +153,7 @@ def test_matrix_products() -> None:
         [
             ("P", Shape.MATRIX, matrix(_product(fm, fn))),
             ("W", Shape.VECTOR, vector([r[0] for r in _product(fm, column)])),
-            ("X.", Shape.VECTOR, matrix(_product([fv], fn))),
+            ("X", Shape.VECTOR, matrix(_product([fv], fn))),
             (
                 "T",
                 Shape.MATRIX,
@@ -446,11 +446,11 @@ def test_vector_formula_of_two_formulas() -> None:
     want = format_print_1967(
         [
             ("W", Shape.VECTOR, vector([Fraction(0)] * 3)),
-            ("X.", Shape.VECTOR, vector(_add(plus, minus, -1))),
+            ("X", Shape.VECTOR, vector(_add(plus, minus, -1))),
             ("H", Shape.SCALAR, [[float_word(float(dot))]]),
         ]
     )
-    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
+    assert_printout(result.printer, ["DATA V", "DATA U", *want])
 
 
 def test_matrix_product_of_two_formulas() -> None:
@@ -545,7 +545,7 @@ def test_inv_det_soln() -> None:
         [
             ("N", Shape.MATRIX, matrix(inverse)),
             ("D", Shape.SCALAR, [[float_word(43.0)]]),
-            ("X.", Shape.VECTOR, vector(solution)),
+            ("X", Shape.VECTOR, vector(solution)),
             (
                 "Q",
                 Shape.MATRIX,
@@ -674,7 +674,7 @@ def test_singular_matrix() -> None:
         [
             ("B", Shape.MATRIX, None),
             ("C", Shape.MATRIX, None),
-            ("X.", Shape.VECTOR, None),
+            ("X", Shape.VECTOR, None),
             ("D", Shape.SCALAR, [[float_word(0.0)]]),
         ]
     )
@@ -923,7 +923,7 @@ def test_conditional_vector_equation() -> None:
         *format_print_1967([("W", Shape.VECTOR, vector(u))]),
         *format_print_1967([("W", Shape.VECTOR, vector(u))]),
     ]
-    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
+    assert_printout(result.printer, ["DATA V", "DATA U", *want])
 
 
 def test_conditional_matrix_equation_frees_old() -> None:
@@ -963,7 +963,7 @@ def test_conditional_array_element() -> None:
     )
     ok(result)
     want = format_print_1967([("B", Shape.SCALAR, [[float_word(2.0)]])])
-    assert_printout(result.printer, ["DATA V", "DATA U.", *want])
+    assert_printout(result.printer, ["DATA V", "DATA U", *want])
 
 
 def test_conditional_computed_cases_do_not_leak() -> None:
@@ -1050,7 +1050,7 @@ def test_array_element_dot_product_in_formula() -> None:
         data=vdata([1.0, 1.0]),
     )
     ok(result)
-    assert result.printer[-1] == "S.    +3.000000000000e+00"
+    assert result.printer[-1] == "S     +3.000000000000e+00"
 
 
 def test_array_element_matrix_under_infer_matrix() -> None:
@@ -1101,7 +1101,7 @@ def test_scalar_product_of_two_array_elements() -> None:
         data=vdata([1.0, 2.0, 3.0]) + vdata([4.0, 5.0, 6.0]),
     )
     ok(result)
-    assert result.printer[-1] == "S.    +3.200000000000e+01"
+    assert result.printer[-1] == "S     +3.200000000000e+01"
 
 
 def test_conditional_array_element_in_a_loop() -> None:

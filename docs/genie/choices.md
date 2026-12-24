@@ -131,6 +131,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     EXAMPLE3(Z)'s one-word prologue `PF RWT END` (1967 p.70 word 1) shows that a register parameter gets the fast frame; Z reads as zero.
 42. **Register names in 1967.**
     B6, I, PF, R, S, U and X are legal private names (1967 p.8, p.48); in AP1 they are spelled with a trailing `.` (`I.`, `PF.`), as call 15 does for ML TL P2 TT FT, and so is a reference word's label.
+    An I/O parameter word holds the name itself, `X`, so PRINT, DATA and PUNCH label it so (1967 p.39; milestone 4's call 117).
     In AP2 lines they are registers.
     T7 as a GENIE name is an error citing 1967 p.47.
     Z is the zero register (`P=Z`, ADAMS line 111) and may not be assigned.

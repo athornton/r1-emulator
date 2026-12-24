@@ -264,7 +264,8 @@ def format_lines(
     ROWS are the words: one row of one word for a scalar, one row for a
     vector, a row per matrix row.  None is a null codeword, which prints
     the name line only.  NAME is as the parameter word holds it, in its
-    AP1 spelling: ``h`` prints as ``.H`` (call 8).
+    AP1 spelling: ``h`` prints as ``.H`` (call 8); a 1967 register name
+    as itself, ``X``, not its label ``X.`` (call 117).
 
     RECONSTRUCTION print-layout-1964: the lines PRINT makes in 1964
     GENIE. Evidence: 1964 p.32 has PRINT put named scalars and
@@ -335,8 +336,8 @@ def decode_parameter(m: Machine, at: int) -> Operand:
       having the parameter word's name in its bits 1-30 (scalar unless
       its ``*`` bit is set), or else an internal scalar's label.
 
-    In 1967 the parameter word spells a register name as AP1 does, ``R.``,
-    while the reference word holds the ST name ``R`` (planner's call 42).
+    A 1967 register name is ``R`` in both, not its AP1 label ``R.``
+    (planner's calls 42 and 117).
     """
     word = m.mem[at]
     bm = word >> 15 & 0o377
@@ -351,7 +352,7 @@ def decode_parameter(m: Machine, at: int) -> Operand:
     if bm & _PF_BIT:
         return Operand(name, "array", m.mem[address] & SHORT_MASK)
     target = m.mem[address]
-    if target & NAME_BITS == word & NAME_BITS or name == _name(target) + ".":
+    if target & NAME_BITS == word & NAME_BITS:
         kind: Literal["scalar", "array"] = (
             "array" if target & STAR else "scalar"
         )

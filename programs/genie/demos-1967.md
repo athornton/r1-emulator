@@ -10,9 +10,9 @@ Z gets the fast frame and reads as zero: planner's calls 41 and 58).
 
 Each demo's `demo-1967-NAME.expected.txt` holds the printer lines of a
 correct run. PRINT puts scalars four to a line (1967 p.39; planner's
-call 31), each name in its AP1 spelling: `y` prints `.Y`, and a private
-name that is a register name prints `I.`, `X.`, `R.`, `S.`, `U.` (call
-42). TRUE prints `-0` (call 9). The expected lines are computed in
+call 31), each name in its AP1 spelling: `y` prints `.Y`; a private name that
+is a register name, `I.` in AP1 (call 42), prints as its name, `I`
+(1967 p.39; call 117). TRUE prints `-0` (call 9). The expected lines are computed in
 Python by `tests/genie_demo67_test.py`, independently of the emulator
 (call 22), which checks that each file holds them and then runs every
 demo. Floats are compared within a tolerance suited to the R1's
@@ -88,7 +88,7 @@ results, after `PAGE 1`, makes it a demo with an expected printout.
   private name, `I.` in AP1: planner's call 42) and `PAGE 1` (p.42).
 - It prints a blank line (PAGE 1, after nothing printed), then .Y 31.0,
   .A 25.0, .B +6, .C +10, K 2.0, SUM +9, T +10, N 4.0, BIG TRUE, F5
-  +120, AP 7.0, S3 +1 and I. +7.
+  +120, AP 7.0, S3 +1 and I +7.
 
 ## `demo-1967-io.genie`: IODEM, with `demo-1967-io.data`
 
@@ -142,7 +142,7 @@ Vectors, matrices and an ARRAY.
 - `MI = M^(-1)`: a matrix to the power -1 is its inverse (p.25-26 rule 10).
   `P = M*MI` is the unit matrix.
 - `D = DET(M)` and `S = SOLN(M,V)` (LIB67 p.80, p.148). S is a register
-  name, and prints `S.`.
+  name (`S.` in AP1), and prints `S` (call 117).
 - `ARRAY Q`, `EXECUTE VSPACE(Q,2)`, `Q_1 = V` and `Q_2 = TRAN(M)*V`: an
   array of two vectors (p.26 rule 12; planner's call 47). `E = (Q_2)_1`
   is the first element of the second.
