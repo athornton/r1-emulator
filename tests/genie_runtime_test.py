@@ -334,12 +334,14 @@ def test_stand_ins_are_listed() -> None:
     assert {f"*{n:o}" for n in STAND_INS} <= set(names)
 
 
-def test_smblz_and_cntxt_halt() -> None:
-    for number, name in ((0o172, "SMBLZ"), (0o174, "CNTXT")):
+def test_smblz_and_cntxt_return() -> None:
+    # They were stand-ins that halted until milestone 4 built them
+    # (planner's call 121); tests/genie_utilities64_test.py tests them.
+    for number in (0o172, 0o174):
         s = GenieSpirel1964()
         install(s)
-        assert s.call(number) is Halt.HANG
-        assert s.machine.halt_detail == f"GENIE: {name} not implemented"
+        assert s.call(number) is Halt.HTR
+        assert s.machine.halt_detail == ""
 
 
 def test_io_reaches_parameters_and_constants() -> None:

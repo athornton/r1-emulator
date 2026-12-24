@@ -14,7 +14,7 @@
   SUBR's symbol tables (1964 p.65-66) put LNG1, LNG2, DPROD, `.J` and ←P1 at 213-217 and the constant HALFP at 220, then REMND's reference word at 221 (p.66), among the constants: ←NUMB at 222 and 224, and ←ONEF at 223 (from the back-translation, p.68-70).
 - **Reference words come after END in 1964,** as the 1964 listings show them (1964 p.62: INT's at 16).
   The design's sentence on the `.oct` file puts them before word 1, which is the 1967 and SP68 form, and 1967 programs have them so (call 43).
-- **SMBLZ and CNTXT** halt if called, and SXREF is done by the loader; see [What runs as a stand-in](stand-ins.md#what-runs-as-a-stand-in).
+- **SXREF** is done by the loader, and SMBLZ and CNTXT are Python stand-ins; see [What runs as a stand-in](stand-ins.md#what-runs-as-a-stand-in).
 - **PFIT against its listing and back-translation** (1967 p.59-64; `programs/genie/1967-pfit-backtranslation.ap1`).
   Words 1-3, the END sequence, the eight reference words, the call targets, the store template after every `TSR @*135`, the storage after END (`.N .M .H .J .I ←TW47`) and the AP2 block are the listing's (`tests/genie_shape_test.py`).
   Three things differ:
@@ -85,6 +85,7 @@ These are the differences that matter (1964 notes against the 1967 manual):
 - 1964 has `IL^k` as well as `SL^k`; its `SL^k` shifts with LRS, 1967's with LUR.
 - In 1964 `-A^B` is (-A)<sup>B</sup> (1964 p.22); in 1967 the minus applies after the power, and so does `not`.
 - An integer to a negative power is 0 in 1964; in 1967 a base of 1 or −1 gives 1 or ±1.
+- An integer to a constant power 1-7 calls \*215 in 1964 (its p.84 and B1 list name only the float case); 1967 multiplies it out (1967 p.102).
 - A domain error in a library function stops a 1964 run; in 1967 the routine prints an error line and the run goes on (LIB67 p.4-5).
 - 1964 stores one element of a non-scalar per command; 1967 allows several.
 - A single scalar parameter is kept in `←T7ST` in 1964 and under its own name in 1967.

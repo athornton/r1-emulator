@@ -81,6 +81,7 @@ from .complexlib import (
     polar,
     real_part,
 )
+from .control import ccontrol, control67
 from .dialect import not_yet
 from .forms import (
     atake,
@@ -126,8 +127,6 @@ from .runtime import (
     SL14,
     STAR,
     Operand,
-    ccontrol,
-    control,
     data_array,
     decode_parameter,
     dimensions,
@@ -727,9 +726,7 @@ def _array(
         return f"{verb} {operand.name}: a null vector or matrix"
     dims = dimensions(s, operand.address)
     if op == _PUNCH:
-        matrix = m.mem[operand.address] & STAR
-        shape = Shape.MATRIX if matrix else Shape.VECTOR
-        punch_array(s, m, name_bits, words, shape)
+        punch_array(s, m, name_bits, operand.address)
     else:
         lengths = [n for n in dims if n is not None]
         return _dpunch(
@@ -1176,9 +1173,9 @@ def _registry() -> dict[str, NamedStandIn]:
         ),
         NamedStandIn(
             "CONTR",
-            control,
+            control67,
             "LIB67 p.61; 1964 p.80",
-            "B6-list N, WXYZ, R, NAME; hexad print 4010 only",
+            "B6-list N, WXYZ, R, NAME; print and punch forms",
         ),
         NamedStandIn(
             "VSPAC",

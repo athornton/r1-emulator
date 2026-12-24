@@ -101,10 +101,10 @@ def test_print_four_scalars_per_line() -> None:
     ]
 
 
-def test_register_names_print_in_ap1_spelling() -> None:
+def test_register_names_print_by_their_names() -> None:
     # PRINT and DATA show a name in its AP1 spelling (planner's calls 9 and
-    # 31), and a private name that is a register name is spelled I., X.,
-    # PF. ... there (call 42).
+    # 31), but a private name that is a register name, I. X. PF. in AP1
+    # (call 42), as its name, I X PF (1967 p.39; call 117).
     _, result = run(
         "    INTEGERS I,K",
         "    DATA X",
@@ -116,11 +116,11 @@ def test_register_names_print_in_ap1_spelling() -> None:
     assert_printout(
         result.printer,
         [
-            "DATA X.",
+            "DATA X",
             *scalars(
-                ("I.", int_to_word(4)),
-                ("X.", float_word(2.5)),
-                ("PF.", float_word(1.5)),
+                ("I", int_to_word(4)),
+                ("X", float_word(2.5)),
+                ("PF", float_word(1.5)),
                 ("K", int_to_word(0)),
             ),
         ],
@@ -277,7 +277,7 @@ def test_data_1967_limits() -> None:
     assert result.printer == ["DATA K", "K     +16383"]
     _, result = run("    DATA X", "    PRINT X", data="-69.*-1\n")
     ok(result)
-    assert_printout(result.printer, ["DATA X.", "X.    -6.900000000000e+00"])
+    assert_printout(result.printer, ["DATA X", "X     -6.900000000000e+00"])
     _, result = run("    DATA X", data="1.0e2\n")
     assert result.halt is Halt.HANG
     assert result.detail == (
@@ -291,9 +291,9 @@ def test_data_tape_end_stops_the_run() -> None:
     assert result.halt is Halt.HANG
     assert result.detail == "GENIE: DATA: the data tape ended"
     assert result.printer == [
-        "DATA X.",
-        "X.    +1.500000000000e+00",
-        "DATA X.",
+        "DATA X",
+        "X     +1.500000000000e+00",
+        "DATA X",
     ]
 
 
@@ -339,8 +339,8 @@ def test_dpunch_then_data() -> None:
     ok(second)
     assert second.printer == [
         "DATA KEEP",
-        "DATA R.",
-        *scalars(("KEEP", int_to_word(17)), ("R.", float_word(-2.5))),
+        "DATA R",
+        *scalars(("KEEP", int_to_word(17)), ("R", float_word(-2.5))),
     ]
 
 

@@ -139,8 +139,8 @@ def punch_program(s: Spirel1968, m: Machine, operand: Operand) -> None:
         return
     first, length = s.block(vt)
     refs = _references(codeword)
-    words = [m.mem[first + k] for k in range(length)]
-    words[:refs] = [unlink(s, w) for w in words[:refs]]
+    words = [(m.mem[first + k], m.tags[first + k]) for k in range(length)]
+    words[:refs] = [(unlink(s, w), tag) for w, tag in words[:refs]]
     punch_words(
         m, program_control(length, refs), _name_bits(s, vt, operand), words
     )
@@ -176,9 +176,9 @@ def read_program(
 
     def made(m: Machine, first: int) -> None:
         if first == 0:
-            fail(m, f"READ {operand.name}: no room for the program (STEX)")
+            s.no_room("READ")
             return
-        m.load_words(first, words)
+        m.load_words(first, [w for w, _ in words], [t for _, t in words])
         m.mem[vt] = program_codeword(len(words), first + refs, refs)
         try:
             s.link_block(first, refs)

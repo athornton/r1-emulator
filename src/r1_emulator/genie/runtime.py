@@ -29,7 +29,7 @@ import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from ..asm import printer_char
+from ..asm import AP2_SPECIAL_AP1, printer_char
 from ..cpu import Halt, Machine, light
 from ..devices import (
     FLEX_CR,
@@ -66,6 +66,7 @@ __all__ = [
     "INTEGER_RANGE",
     "NAME_BITS",
     "PROGRAM_FORM",
+    "SCALAR_CONTROL",
     "SL14",
     "STAR",
     "Operand",
@@ -75,9 +76,7 @@ __all__ = [
     "array_control",
     "array_dimensions",
     "call_stex",
-    "ccontrol",
     "cells",
-    "control",
     "create",
     "data_array",
     "decode_parameter",
@@ -96,11 +95,13 @@ __all__ = [
     "read_array",
     "read_decimal",
     "read_scalar",
+    "read_tagged",
     "read_words",
     "result",
     "result_word",
     "return_via_pf",
     "rows",
+    "tagged_frames",
 ]
 
 NAME_BITS = ((1 << 30) - 1) << 24  # bits 1-30: the name in hexads
@@ -110,7 +111,7 @@ INTEGER_RANGE = 1 << 47  # an integer is the 48-bit mantissa
 SL14 = light(14)  # off: DATA monitors each item (1964 p.32; 1967 p.38)
 _HALF = (1 << 27) - 1
 _NO_TAG = 4  # the tag triad of a word with no tag (SP64 p.31)
-_PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
+SCALAR_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 # Read forms (wxyz) of the control words PUNCH writes, mode y = 4
 # (SP68 p.20-21): a scalar's, a standard vector's, a standard matrix's.
 _SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM = 0o0040, 0o0240, 0o0440
@@ -265,7 +266,8 @@ def format_lines(
     ROWS are the words: one row of one word for a scalar, one row for a
     vector, a row per matrix row.  None is a null codeword, which prints
     the name line only.  NAME is as the parameter word holds it, in its
-    AP1 spelling: ``h`` prints as ``.H`` (call 8).
+    AP1 spelling: ``h`` prints as ``.H`` (call 8); a 1967 register name
+    as itself, ``X``, not its label ``X.`` (call 117).
 
     RECONSTRUCTION print-layout-1964: the lines PRINT makes in 1964
     GENIE. Evidence: 1964 p.32 has PRINT put named scalars and
@@ -315,62 +317,6 @@ def print_lines(s: GenieSpirel, operand: Operand) -> list[str]:
     return format_lines(operand.name, shape, rows(s, operand.address))
 
 
-# ------------------------------------------------------------- CONTROL
-
-
-def control(s: GenieSpirel, m: Machine) -> None:
-    """CONTROL(n,+WXYZ,r,f): build a control word (1964 p.80; LIB67 p.61).
-
-    Each parameter on the B6-list is an address: n, WXYZ and r are read
-    through theirs, and f is the address itself.  Only the hexad print
-    form 4010 is done, as *126 would (SP64 p.20-21).
-    """
-    b6 = m.b[6]
-    n_at, wxyz_at, r_at, f = (m.mem[b6 - k] & SHORT_MASK for k in (4, 3, 2, 1))
-    if not _control(s, m, (n_at, wxyz_at, r_at), [f]):
-        return
-    m.b[6] = b6 - 4
-    return_via_pf(m)
-
-
-def ccontrol(s: GenieSpirel, m: Machine) -> None:
-    """CCONTROL(N,WXYZ,R,CNAME): CONTROL applied "to the real then the
-    imaginary part of a named complex quantity" (LIB67 p.39).  CNAME is
-    two words on the B6-list (LIB67 p.17), the real part's address and
-    the imaginary part's, each taken as CONTROL takes f.
-    """
-    b6 = m.b[6]
-    n_at, wxyz_at, r_at, re, im = (
-        m.mem[b6 - k] & SHORT_MASK for k in (5, 4, 3, 2, 1)
-    )
-    if not _control(s, m, (n_at, wxyz_at, r_at), [re, im]):
-        return
-    m.b[6] = b6 - 5
-    return_via_pf(m)
-
-
-def _control(
-    s: GenieSpirel,
-    m: Machine,
-    fields: tuple[int, int, int],
-    targets: Sequence[int],
-) -> bool:
-    """Apply CONTROL's word, its fields n, WXYZ and r read through the
-    addresses FIELDS, to each address of TARGETS in turn; return False
-    after stopping the run for a form not done.
-    """
-    n_at, wxyz_at, r_at = fields
-    n = mant_to_int(m.mem[n_at]) & SHORT_MASK
-    wxyz = m.mem[wxyz_at] & 0o7777
-    r = mant_to_int(m.mem[r_at]) & SHORT_MASK
-    if wxyz != 0o4010 or r:
-        fail(m, "CONTROL form not implemented")
-        return False
-    for f in targets:
-        s.print_hexads(n, f)
-    return True
-
-
 # --------------------------------------------------------- parameter words
 
 
@@ -392,8 +338,10 @@ def decode_parameter(m: Machine, at: int) -> Operand:
       having the parameter word's name in its bits 1-30 (scalar unless
       its ``*`` bit is set), or else an internal scalar's label.
 
-    In 1967 the parameter word spells a register name as AP1 does, ``R.``,
-    while the reference word holds the ST name ``R`` (planner's call 42).
+    A 1967 register name is ``R`` in both, not its AP1 label ``R.``
+    (planner's calls 42 and 117).  A 1967 parameter word holds ``TT``
+    for TT, whose reference word holds the Symbol Table name ``TT.``
+    (call 15), and is matched to it by that name plus ``.``.
     """
     word = m.mem[at]
     bm = word >> 15 & 0o377
@@ -408,7 +356,9 @@ def decode_parameter(m: Machine, at: int) -> Operand:
     if bm & _PF_BIT:
         return Operand(name, "array", m.mem[address] & SHORT_MASK)
     target = m.mem[address]
-    if target & NAME_BITS == word & NAME_BITS or name == _name(target) + ".":
+    if target & NAME_BITS == word & NAME_BITS or (
+        name in AP2_SPECIAL_AP1 and _name(target) == name + "."
+    ):
         kind: Literal["scalar", "array"] = (
             "array" if target & STAR else "scalar"
         )
@@ -556,14 +506,14 @@ def _hexad_frames(value: int, count: int) -> list[int]:
 
 
 def punch_words(
-    m: Machine, control: int, name_bits: int, words: Sequence[int]
+    m: Machine, control: int, name_bits: int, words: Sequence[tuple[int, int]]
 ) -> None:
     """PUNCH a named block in SPIREL's tagged hexad form (y = 4).
 
     A CR and CONTROL as 18 octal digits, a CR and the name as 5 hexads,
-    a CR and each word as 9 hexads and a tag triad (4, no tag), the words
-    adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
-    planner's call 14).
+    a CR and each of WORDS, a (word, tag) pair, as 9 hexads and its tag
+    triad (`tagged_frames`), the words adjacent, then the checksum of
+    them all as 9 hexads (SP68 p.60-62; planner's calls 14 and 116).
 
     RECONSTRUCTION punch-tape-form: the frames PUNCH punches, for a
     scalar, vector or matrix, in 1964 and 1967. Evidence:
@@ -576,32 +526,50 @@ def punch_words(
     scalar, ``nnnnn 0240 0000 00000`` for a standard vector and
     ``nnnnn 0440 cccc 00000`` for a standard matrix, the columns in the
     12-bit R field, each after a CR; a CR and the name as 5 hexads; one
-    CR as the spill before the words; the words with tag triad 4 (no
-    tag); the checksum. READ takes only this form (`read_words`).
+    CR as the spill before the words; the words with their own tags
+    (SP64 p.31: "Tags on words are represented on paper tape", tag
+    triad 4 for none; planner's call 116); the checksum. READ takes only
+    this form (`read_words`).
     """
     used_by(m, "punch-tape-form")
     frames = octal_word_frames(control)
     frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
-    total = 0
-    for word in words:
-        frames += [*_hexad_frames(word, 9), _NO_TAG]
-        total = oc_add(total, _checksum(word, _NO_TAG), 54)
-    frames += _hexad_frames(total, 9)
+    frames += tagged_frames(words)
     for frame in frames:
         m.punch.punch(frame)
 
 
+def tagged_frames(words: Sequence[tuple[int, int]]) -> list[int]:
+    """Return the frames of WORDS, each a (word, tag) pair, in SPIREL's
+    hexad with tags and checksum form: each word as 9 hexads and its tag
+    triad (1-3, or 4 for no tag), the words adjacent, then the checksum
+    of them all as 9 hexads (SP64 p.31-32).
+    """
+    frames: list[int] = []
+    total = 0
+    for word, tag in words:
+        triad = tag or _NO_TAG
+        frames += [*_hexad_frames(word, 9), triad]
+        total = oc_add(total, _checksum(word, triad), 54)
+    return [*frames, *_hexad_frames(total, 9)]
+
+
 def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
-    """PUNCH one scalar in SPIREL's tagged hexad form (planner's call 14)."""
-    punch_words(m, _PUNCH_CONTROL, name_bits, [m.mem[operand.address]])
+    """PUNCH one scalar in SPIREL's tagged hexad form, with its tag
+    (planner's calls 14 and 116).
+    """
+    at = operand.address
+    punch_words(m, SCALAR_CONTROL, name_bits, [(m.mem[at], m.tags[at])])
 
 
 def read_words(
     m: Machine, name: str, name_bits: int, *, program: bool = False
-) -> tuple[int, list[int]] | str:
+) -> tuple[int, list[tuple[int, int]]] | str:
     """READ a named block as `punch_words` writes it (1964 p.33).
 
-    Return the control word and the words, or an error.  The control
+    Return the control word and the words, each a (word, tag) pair, or
+    an error.  A tag triad 1-3 is that tag, 4 no tag (0); any other
+    frame is an error (SP64 p.31; planner's call 116).  The control
     word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
     ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form);
     for a PROGRAM, ``nnnnn 0140 kkkk`` (reconstruction function-punch).
@@ -623,22 +591,37 @@ def read_words(
         return f"READ {name}: the tape holds another name"
     if tape.frame() != FLEX_CR:
         return f"READ {name}: no value"
+    words = read_tagged(tape, count, f"READ {name}")
+    if isinstance(words, str):
+        return words
+    return control, words
+
+
+def read_tagged(
+    tape: Tape, count: int, who: str
+) -> list[tuple[int, int]] | str:
+    """Read COUNT words as `tagged_frames` writes them, and the checksum.
+
+    Return the words, each a (word, tag) pair, or an error starting
+    with WHO.  A tag triad 1-3 is that tag, 4 no tag (0); any other
+    frame is an error (SP64 p.31; planner's call 116).
+    """
     words = []
     total = 0
     for _ in range(count):
         word, tag = tape.hexads(9), tape.frame()
         if word is None or tag is None:
-            return f"READ {name}: the tape ended"
-        if tag != _NO_TAG:
-            return f"READ {name}: tagged words not implemented"
-        words.append(word)
+            return f"{who}: the tape ended"
+        if not 1 <= tag <= _NO_TAG:
+            return f"{who}: tag triad {tag:o} is not 1-4 (SP64 p.31)"
+        words.append((word, tag % _NO_TAG))
         total = oc_add(total, _checksum(word, tag), 54)
     checksum = tape.hexads(9)
     if checksum is None:
-        return f"READ {name}: the tape ended"
+        return f"{who}: the tape ended"
     if checksum != total:
-        return f"READ {name}: bad checksum"
-    return control, words
+        return f"{who}: bad checksum"
+    return words
 
 
 def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
@@ -665,7 +648,7 @@ def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
         control & SHORT_MASK
         or wxyz not in _READ_FORMS
         or not n
-        or (wxyz == _SCALAR_FORM and control != _PUNCH_CONTROL)
+        or (wxyz == _SCALAR_FORM and control != SCALAR_CONTROL)
         or (wxyz == _MATRIX_FORM and not control >> 15 & 0o7777)
     ):
         return f"READ {name}: control word {control:018o} not read"
@@ -681,9 +664,9 @@ def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
     if array_dimensions(control) is not None:
         used_by(m, "read-shape")
         return f"READ {operand.name}: the tape holds a vector or matrix"
-    if control != _PUNCH_CONTROL:
+    if control != SCALAR_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
-    m.mem[operand.address] = words[0]
+    m.mem[operand.address], m.tags[operand.address] = words[0]
     return None
 
 
@@ -714,23 +697,18 @@ def array_dimensions(control: int) -> tuple[int, int | None] | None:
     return None
 
 
-def punch_array(
-    s: GenieSpirel,
-    m: Machine,
-    name_bits: int,
-    words: Sequence[Sequence[int]],
-    shape: Shape,
-) -> None:
-    """PUNCH a vector or matrix whose WORDS are by row (a vector one
-    row), in SPIREL's tagged form with `array_control`'s control word
-    (1964 p.32; 1967 p.39-40; reconstruction punch-tape-form).
+def punch_array(s: GenieSpirel, m: Machine, name_bits: int, at: int) -> None:
+    """PUNCH the vector or matrix whose codeword is at AT, not null, by
+    row, each word with its tag, in SPIREL's tagged form with
+    `array_control`'s control word (1964 p.32; 1967 p.39-40;
+    reconstruction punch-tape-form; planner's call 116).
     """
-    del s
-    if shape is Shape.VECTOR:
-        dims: tuple[int, int | None] = (len(words[0]), None)
+    by_row = cells(s, at)
+    if not m.mem[at] & STAR:
+        dims: tuple[int, int | None] = (len(by_row[0]), None)
     else:
-        dims = (len(words), len(words[0]) if words else 0)
-    flat = [w for row in words for w in row]
+        dims = (len(by_row), len(by_row[0]) if by_row else 0)
+    flat = [(m.mem[a], m.tags[a]) for row in by_row for a in row]
     punch_words(m, array_control(dims), name_bits, flat)
 
 
@@ -769,7 +747,10 @@ def read_array(
     values = [words[k : k + cols] for k in range(0, len(words), cols)]
 
     def made(m: Machine) -> None:
-        fill(s, operand.address, values)
+        by_row = cells(s, operand.address)
+        for row, pairs in zip(by_row, values, strict=True):
+            for cell, (word, tag) in zip(row, pairs, strict=True):
+                m.mem[cell], m.tags[cell] = word, tag
         then(m)
 
     create(s, m, operand.address, dims, made)
@@ -824,7 +805,7 @@ def create(
             then(m)
             return
         if first == 0:
-            fail(m, "no room for a vector or matrix (STEX)")
+            s.no_room("READ")
             return
         m.load_words(first, [0] * n_rows)
         m.mem[at] = codeword(
@@ -847,7 +828,7 @@ def create(
 
     def row_made(m: Machine, first: int, i: int) -> None:
         if first == 0 or cols is None:
-            fail(m, "no room for a matrix row (STEX)")
+            s.no_room("READ")
             return
         m.load_words(first, [0] * cols)
         m.mem[s.block(at)[0] + i - 1] = codeword(

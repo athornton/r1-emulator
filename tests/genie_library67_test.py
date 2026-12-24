@@ -103,7 +103,7 @@ def test_mean() -> None:
         data=vdata([1.0, 2.0, 3.0, 4.0]),
     )
     ok(result)
-    assert_printout(result.printer, ["DATA V", *scalars(("X.", 2.5))])
+    assert_printout(result.printer, ["DATA V", *scalars(("X", 2.5))])
 
 
 def test_mean_of_null_vector() -> None:
@@ -117,7 +117,7 @@ def test_mean_of_null_vector() -> None:
     )
     ok(result)
     assert_printout(
-        result.printer, ["ERROR IN MEAN OPERAND", *scalars(("X.", 0.0))]
+        result.printer, ["ERROR IN MEAN OPERAND", *scalars(("X", 0.0))]
     )
 
 
@@ -134,7 +134,7 @@ def test_mean_of_integer_and_computed_vectors() -> None:
     )
     ok(result)
     assert_printout(
-        result.printer, ["DATA K", *scalars(("X.", 7 / 3), ("Y", 14 / 3))]
+        result.printer, ["DATA K", *scalars(("X", 7 / 3), ("Y", 14 / 3))]
     )
 
 
@@ -152,7 +152,7 @@ def test_stndv() -> None:
         data=vdata([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]),
     )
     ok(result)
-    assert_printout(result.printer, ["DATA V", *scalars(("X.", 2.0))])
+    assert_printout(result.printer, ["DATA V", *scalars(("X", 2.0))])
     assert "stndv-divisor" in result.reconstructions
 
 
@@ -183,7 +183,7 @@ def test_max_min_signed() -> None:
         data=vdata([3.0, -7.0, 5.0, 1.0]),
     )
     ok(result)
-    assert_printout(result.printer, ["DATA V", *scalars(("I.", 3), ("J", 2))])
+    assert_printout(result.printer, ["DATA V", *scalars(("I", 3), ("J", 2))])
 
 
 def test_max_min_ties_and_null() -> None:
@@ -207,7 +207,7 @@ def test_max_min_ties_and_null() -> None:
             "DATA V",
             "ERROR IN MAX OPERAND",
             "ERROR IN MIN OPERAND",
-            *scalars(("I.", 2), ("J", 3), ("K", 0), ("L", 0)),
+            *scalars(("I", 2), ("J", 3), ("K", 0), ("L", 0)),
         ],
     )
 
@@ -225,9 +225,7 @@ def test_chisq() -> None:
         data=vdata([10.0, 10.0, 10.0]) + vdata([12.0, 8.0, 10.0]),
     )
     ok(result)
-    assert_printout(
-        result.printer, ["DATA A", "DATA B", *scalars(("X.", 0.8))]
-    )
+    assert_printout(result.printer, ["DATA A", "DATA B", *scalars(("X", 0.8))])
 
 
 def test_chisq_errors() -> None:
@@ -248,7 +246,7 @@ def test_chisq_errors() -> None:
             "DATA B",
             "ERROR IN CHISQ DIMENSIONS",
             "ERROR IN CHISQ OPERAND",
-            *scalars(("X.", 0.0), ("Y", 0.0)),
+            *scalars(("X", 0.0), ("Y", 0.0)),
         ],
     )
 
@@ -275,7 +273,7 @@ def test_qconf() -> None:
         result.printer,
         [
             *(f"DATA {n}" for n in "ABCD"),
-            *scalars(("X.", 6.703200460356e-01), ("Y", y)),
+            *scalars(("X", 6.703200460356e-01), ("Y", y)),
         ],
     )
     assert "qconf-normalised" in result.reconstructions
@@ -301,7 +299,7 @@ def test_qconf_short_and_unequal() -> None:
             "DATA C",
             "ERROR IN QCONF DIMENSIONS",
             "ERROR IN QCONF DIMENSIONS",
-            *scalars(("X.", 0.0), ("Y", 1.0)),
+            *scalars(("X", 0.0), ("Y", 1.0)),
         ],
     )
 
@@ -321,7 +319,7 @@ def test_modul() -> None:
     )
     assert result.halt is Halt.HANG
     assert result.detail == "GENIE: MODUL: division by zero"
-    assert_printout(result.printer, scalars(("I.", 2), ("J", -2)))
+    assert_printout(result.printer, scalars(("I", 2), ("J", -2)))
     assert "modul-sign" in result.reconstructions
 
 
@@ -428,7 +426,7 @@ def test_z_argument_reaches_callee() -> None:
     )
     result = run_1967(cs.programs, entry="TP")
     ok(result)
-    assert_printout(result.printer, scalars(("X.", 3.5)))
+    assert_printout(result.printer, scalars(("X", 3.5)))
 
 
 # ------------------------------------------------------ sibling forms
@@ -450,7 +448,7 @@ def test_statistics_in_a_loop_do_not_leak() -> None:
         )
         ok(result)
         # MEAN = 3; CHISQ = (1-2)^2/2 + (2-4)^2/4 = 1.5.
-        assert_printout(result.printer[-1:], scalars(("X.", 4.5)))
+        assert_printout(result.printer[-1:], scalars(("X", 4.5)))
         results.append(result)
     once, many = results
     assert active_words(many.spirel) == active_words(once.spirel)
@@ -477,7 +475,7 @@ def test_statistics_of_parameters_in_an_rseq() -> None:
     result = run_1967(cs.programs, entry="TP", data=vdata([1.0, 3.0]))
     ok(result)
     # 2 + 1 + 1 + 2 = 6.
-    assert_printout(result.printer, ["DATA W", *scalars(("X.", 6.0))])
+    assert_printout(result.printer, ["DATA W", *scalars(("X", 6.0))])
 
 
 # ============================================ Task 9: matrices and PLOT
@@ -1038,7 +1036,7 @@ def test_plot_null_operand() -> None:
     ok(result)
     assert_printout(
         result.printer,
-        ["DATA A", *["ERROR IN PLOT OPERAND"] * 3, *scalars(("X.", 1.5))],
+        ["DATA A", *["ERROR IN PLOT OPERAND"] * 3, *scalars(("X", 1.5))],
     )
 
 
@@ -1125,7 +1123,7 @@ def test_task9_routines_of_parameters_in_an_rseq() -> None:
             "DATA U2",
             "DATA P",
             *page({1: [1], 60: [108]}),
-            *scalars(("X.", 12.0)),
+            *scalars(("X", 12.0)),
             *vector_lines("U2", [2.0, 1.0]),
         ],
     )
@@ -2534,7 +2532,9 @@ def test_task19_routines_in_a_loop_do_not_leak() -> None:
             "    Q_1 = Q_2 + Q_2",
             "    E = (Q_1)_3",
             "    B_(1,2) = E",
-            "    EXECUTE CONTROL(0,+4010,0,E)",
+            # LIB67 p.61: a scalar's N field must be 1 (planner's call
+            # 115; coordinator's ruling, 2026-12-23: was N = 0).
+            "    EXECUTE CONTROL(1,+4010,0,E)",
             "    REPEAT",
             define=(
                 *_G,
@@ -2549,11 +2549,24 @@ def test_task19_routines_in_a_loop_do_not_leak() -> None:
         ok(result)
         results.append(result)
     once, many = results
-    for result in results:
+    for passes, result in zip((1, 300), results, strict=True):
         assert result.spirel.machine.b[6] == result.spirel.b6_start
         # STEX's REORGANIZATION lines (call 21) aside; X is spelt X.
+        # CONTROL prints E's real part, then its imaginary part, in
+        # hexads (LIB67 p.39); E changes from pass to pass, so the last
+        # pass's lines are checked.
         lines = [x for x in result.printer if x != "REORGANIZATION"]
-        assert lines == ["DATA X.", "DATA Y"]
+        e_at = result.spirel.define_pair("E")
+        e_lines = [
+            "".join(
+                printer_char(result.spirel.machine.mem[at] >> k & 0o77)
+                for k in range(48, -1, -6)
+            ).rstrip()
+            for at in (e_at, e_at + 1)
+        ]
+        assert lines[:2] == ["DATA X", "DATA Y"]
+        assert len(lines) == 2 + 2 * passes
+        assert lines[-2:] == e_lines
         assert values_of(result, "T")[0] == pytest.approx([0.0] * 5, abs=1e-9)
         e = result.spirel.define_pair("E")
         g = dft([1, 2, 0, -1], -1)

@@ -11,14 +11,14 @@ The routines below are Python, not R1 code.
 
 | Number | Name | Source | Registers |
 |---|---|---|---|
-| 20 | the reader | 1964 p.57 | reads control words from the reader; runs the named program with T7 = 0 and PF = 20; halts with HTR at the first frame that does not start a control word |
-| \*126 | XCWD | SP64 p.20-21 | control word in T7; only vector creation and the hexad print form; returns through PF |
+| 20 | the reader | 1964 p.57; SP64 p.16-19 | reads control words from the reader; runs the named program with T7 = 0 and PF = 20; reads the forms SMBLZ's and CNTXT's tapes hold: `nnnnn 0040 0000 fffff`, the corrections `nnnnn 1140 0000 fffff` and `nnnnn 1120 0000 fffff`, and, with F null and the name after it, a scalar, standard vector or matrix, or program, loaded by name; halts with HTR at the first frame that does not start a control word |
+| \*126 | XCWD | SP64 p.20-21, p.37 | control word in T7; only vector creation and the hexad print form; returns through PF; no room for a block stops the run naming SPIREL's read halt `41 00010 47 4001 XXXXX` (SP64 p.37) |
 | \*135 | TAKE | SP64 p.40 | (B2) words; first address to B1, 0 if no room; replaced by STEX when the run tape activates it |
 | \*136 | SAVE | SP64 p.VII-6 | pushes the registers selected by (R) bits 46-54, then (R), on the B6-list; returns through P2 |
 | \*137 | UNSAVE | SP64 p.VII-6 | restores what SAVE pushed; returns through P2 |
 | loader | symbolic load and SXREF \*173 | 1964 p.49-51 | Python, before the run: loads each program by name and links its reference words |
-| \*172 | SMBLZ | 1964 p.54 | halts with `GENIE: SMBLZ not implemented` if called |
-| \*174 | CNTXT | 1964 p.54 | halts with `GENIE: CNTXT not implemented` if called |
+| \*172 | SMBLZ | 1964 p.53-54 | reads lines `cr sssss tab x tab nnn` until the tape ends and punches each item with its name as PUNCH does: the scalar at nnn (x = 0), or the program, standard vector or matrix whose codeword is at nnn (x = 1); with SL13 on, 10 feed frames between items; a line it cannot read stops the run; returns through PF |
+| \*174 | CNTXT | 1964 p.52, p.54 | punches the context: 117's value, ST's first n words as a correction of \*113, a clearing of \*122's first n (n = (117)); with SL13 off, then every quantity named in ST as SMBLZ punches it; returns through PF |
 | \*200 | SIN | 1964 p.14, p.54 | argument in T7; result in U and T7; returns through PF |
 | \*201 | COS | 1964 p.14, p.54 | as SIN |
 | \*202 | SQR | 1964 p.14, p.54 | as SIN; a negative argument stops the run |
@@ -43,12 +43,12 @@ The routines below are Python, not R1 code.
 | \*225 | TRAN | 1964 p.14, p.54, p.78, p.80 | as INV; the transpose, of A's type; a null matrix or a vector stops the run |
 | \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
 | \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
-| \*230 | CONTROL | 1964 p.14, p.36, p.80 | four addresses on the B6-list, dropped; only the hexad print form 4010; returns through PF |
+| \*230 | CONTROL | 1964 p.14, p.36, p.80; SP64 p.20-21 | four addresses on the B6-list, dropped; composes `nnnnn wxyz rrrr fffff` and does the print forms `40y0` and `44y0` (y = 0, 1, 3) and the punch forms `5040` and `5440`; x = 0 with N = 0 does nothing, and any other word stops the run as not done (call 115; no LIB67 check in 1964); returns through PF |
 | \*231 | float a non-scalar | 1964 p.56, p.82 | floats the integer elements of the non-scalar at (B1) (null: U\*) in place; returns through PF |
 | trampoline | | | one word where STEX returns to a stand-in that called it |
 
-SMBLZ \*172 and CNTXT \*174 are listed as stand-ins that halt if called.
-That differs from the 1964 layout in the design, which has SMBLZ, SXREF and CNTXT at \*172-\*174: no compiled program calls them, and the work of SXREF \*173 is done by the loader.
+SMBLZ \*172 and CNTXT \*174 are utility programs (1964 p.54), entered from an AP2 line (`TSR *+172`); no compiled program calls them (planner's call 121).
+SXREF \*173 is not a stand-in: its work is done by the loader.
 
 ## The 1968 SPIREL
 
@@ -62,7 +62,7 @@ Every routine called by TSR returns through PF.
 |---|---|---|
 | 20 | CHECK, SP68 p.14; call 26 | halts with `GENIE: CHECK not implemented` if called |
 | 21 | the reader, SP68 p.24, p.59; call 25 | reads control words; runs the named program with T7 = 0 and PF = 21; stops at 22 (HTR) |
-| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 0120 and 0220 zeros (tag z = 0), 1150 append with STEX active, the hexad print form; any other halts |
+| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 0120 and 0220 zeros (tag z = 0), 1150 append with STEX active, the hexad print form; any other halts; no room prints ERPR's message 2 or 3 and stops (SP68 p.70; reconstruction stex-no-room) |
 | \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
 | \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
 | \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |
@@ -76,7 +76,7 @@ Every routine called by TSR returns through PF.
 | EVEN, ODD | LIB67 p.83, p.126 | integer in T7 → U, T7: TRUE (−0) or FALSE (−1) |
 | FXEXP | LIB67 p.92; 1967 p.25 | base in U, integer power in R → U, T7 (call 40) |
 | FLEXP | LIB67 p.89 | base in U, floating power in R → U, T7, by LOG and EXP |
-| CONTR | LIB67 p.61; 1964 p.80 | N, WXYZ, R, NAME on the B6-list, dropped; only the hexad print form 4010 |
+| CONTR | LIB67 p.61; SP68 p.13-16, p.32 | N, WXYZ, R, NAME on the B6-list, dropped; composes the control word and does the print forms `40yz` and `44yz` (y = 0, 1, 3; z = 0, 2, 3) and the punch forms `504z` and `544z` (z = 0, 1); x other than 0 or 4, or x = 0 with N = 0, prints `ERROR IN CONTROL PARAMETERS` and goes on (call 115) |
 | VSPAC | LIB67 p.156; call 47 | A, N on the B6-list, dropped; A made of N zeros |
 | MSPAC | LIB67 p.123; call 47 | A, R, C on the B6-list, dropped; A made of R×C zeros |
 | MCOPY | LIB67 p.108; 1967 p.95 | copy at (B1) (null: U\*), original at (B2) |

@@ -102,8 +102,15 @@ class IoLists(Commands):
         """
         sym = self.symbol(name)
         address = self.io_address(verb, sym)
-        # The name as AP1 spells it: in 1967, I. for the private I (call 42).
-        return parameter_word_text(self.label(sym.name), address)
+        return parameter_word_text(self.io_name(sym.name), address)
+
+    def io_name(self, name: str) -> str:
+        """Return the name a parameter word holds for NAME (AP1
+        spelling): NAME, which in 1964 is ``TT.`` for TT (call 15);
+        1967's `Generator1967.io_name` leaves the ``.`` out.  A 1967
+        register name's label ``X.`` (call 42) is never NAME.
+        """
+        return name
 
     def io_address(self, verb: str, sym: Symbol) -> str:
         """Return the address field of SYM's I/O parameter word (planner's

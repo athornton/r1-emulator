@@ -175,7 +175,7 @@ def ttake(s: GenieSpirel, m: Machine) -> None:
         if n == 0:
             return  # STEX returns through PF
         if first == 0:
-            fail(m, "no room for a vector or matrix (STEX)")
+            s.no_room("READ")
             return
         m.load_words(first, [0] * n)
         m.mem[at] = codeword(
@@ -201,7 +201,7 @@ def ttake(s: GenieSpirel, m: Machine) -> None:
 
     def row_made(m: Machine, first: int, i: int) -> None:
         if first == 0:
-            fail(m, "no room for a matrix row (STEX)")
+            s.no_room("READ")
             return
         m.load_words(first, [0] * (n - i + 1))
         m.mem[s.block(at)[0] + i - 1] = codeword(
@@ -351,7 +351,7 @@ def _make(
     def made(m: Machine, first: int, k: int) -> None:
         path, block = order[k]
         if first == 0:
-            fail(m, "no room for a vector or matrix (STEX)")
+            s.no_room("READ")
             return
         f = first - block.index
         if not 0 <= f <= SHORT_MASK:

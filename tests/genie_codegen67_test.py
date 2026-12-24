@@ -841,7 +841,7 @@ def test_call_of_fast_parameter_program() -> None:
         "END",
         define=("FUNCTION F",),
     )
-    # X, the plan's name, is a register name and prints as X. (call 42).
+    # X, the plan's name, is a register name, X. in AP1 (call 42).
     assert _run67(text) == ["Y     +3.000000000000e+00"]
 
 

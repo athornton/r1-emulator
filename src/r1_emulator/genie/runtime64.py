@@ -1,4 +1,4 @@
-"""Python stand-ins for the 1964 Genie SPIREL routines behind *172-*230.
+"""Python stand-ins for the 1964 Genie SPIREL routines behind *172-*231.
 
 The 1964 notes list the "Genie SPIREL" programs at fixed codewords (1964
 p.54-56), but their code does not survive.  The ones scalar programs
@@ -6,8 +6,8 @@ need are written here in Python from what the notes and the compile
 listings say of them, and registered in `STAND_INS`; `install` puts them
 in a `GenieSpirel1964` and names each in ``stand_ins_named``.  What the
 1964 and 1967 runtimes share (printing, parameter words, DATA's reader,
-PUNCH and READ, CONTROL, the standard vectors and matrices) is in
-`runtime`.  None of this is the original code.
+PUNCH and READ, the standard vectors and matrices) is in `runtime`, and
+CONTROL in `control`.  None of this is the original code.
 
 Conventions (1964 p.14, p.54-56, p.80; REMND and SUBR listings p.62-65):
 
@@ -41,6 +41,7 @@ from ..cpu import SL, Halt, Machine
 from ..spirel import GENIE_ACCUMULATOR
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .control import control64
 from .library import Shape
 from .matrices import (
     _product,
@@ -59,7 +60,6 @@ from .runtime import (
     StandIn,
     accumulator_or,
     call_stex,
-    control,
     create,
     data_array,
     decode_parameter,
@@ -81,6 +81,7 @@ from .runtime import (
     return_via_pf,
     rows,
 )
+from .utilities64 import cntxt, read_control, smblz
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -225,13 +226,6 @@ def _even(s: GenieSpirel, m: Machine) -> None:
     result(m, TRUE_WORD if mant_to_int(word) % 2 == 0 else FALSE_WORD)
 
 
-def _not_implemented(name: str) -> Callable[[GenieSpirel, Machine], None]:
-    def routine(s: GenieSpirel, m: Machine) -> None:
-        fail(m, f"{name} not implemented")
-
-    return routine
-
-
 # --------------------------------------------------------- the I/O program
 
 
@@ -300,12 +294,9 @@ def _io_one(
     if op not in (_DATA, _PUNCH, _READ):
         return f"I/O operation {op} unknown"
     if operand.kind == "array":  # PUNCH: DATA and READ are `_io_from`'s
-        words = rows(s, operand.address)
-        if words is None:
+        if m.mem[operand.address] == 0:
             return f"PUNCH {operand.name}: a null vector or matrix"
-        matrix = m.mem[operand.address] & STAR
-        shape = Shape.MATRIX if matrix else Shape.VECTOR
-        punch_array(s, m, name_bits, words, shape)
+        punch_array(s, m, name_bits, operand.address)
         return None
     if op == _PUNCH:
         punch_scalar(m, operand, name_bits)
@@ -656,8 +647,8 @@ def _tran(s: GenieSpirel, m: Machine) -> None:
 def _registry() -> dict[int, StandIn]:
     p14 = "1964 p.14, p.54"
     entries = [
-        StandIn(0o172, "SMBLZ", _not_implemented("SMBLZ"), "1964 p.54"),
-        StandIn(0o174, "CNTXT", _not_implemented("CNTXT"), "1964 p.54"),
+        StandIn(0o172, "SMBLZ", smblz, "1964 p.53-54"),
+        StandIn(0o174, "CNTXT", cntxt, "1964 p.52, p.54"),
         StandIn(0o200, "SIN", _sin, p14),
         StandIn(0o201, "COS", _cos, p14),
         StandIn(0o202, "SQR", _sqr, p14),
@@ -682,7 +673,7 @@ def _registry() -> dict[int, StandIn]:
         StandIn(0o225, "TRAN", _tran, "1964 p.14, p.54, p.78, p.80"),
         StandIn(0o226, "scalar times non-scalar", _scale, "1964 p.55, p.82"),
         StandIn(0o227, "EVEN", _even, "1964 p.14, p.55"),
-        StandIn(0o230, "CONTROL", control, "1964 p.14, p.36, p.80"),
+        StandIn(0o230, "CONTROL", control64, "1964 p.14, p.36, p.80"),
         StandIn(0o231, "float a non-scalar", _float, "1964 p.56, p.82"),
     ]
     return {e.number: e for e in entries}
@@ -696,7 +687,9 @@ def install(s: GenieSpirel1964) -> None:
     """Register every stand-in in S as a native program, and name it.
 
     It also takes the one-word trampoline of `call_stex`, which must be
-    done before STEX is activated.
+    done before STEX is activated, and gives the reader the read and
+    correct control words of SMBLZ's and CNTXT's tapes
+    (`utilities64.read_control`).
     """
     for address, stand_in in STAND_INS.items():
         s.native(address, functools.partial(stand_in.run, s))
@@ -704,3 +697,4 @@ def install(s: GenieSpirel1964) -> None:
             f"{stand_in.name} ({stand_in.source})"
         )
     s.make_trampoline()
+    s.more_controls = functools.partial(read_control, s)

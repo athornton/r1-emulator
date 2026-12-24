@@ -80,6 +80,7 @@ from .word import (
 )
 
 __all__ = [
+    "AP2_SPECIAL_AP1",
     "AssemblyError",
     "Program",
     "Symbol",
@@ -1019,7 +1020,9 @@ def name_word(name: str, *, star: bool = False) -> int:
 
 # ------------------------------------------------------------ AP2
 
-_AP2_SPECIAL_AP1 = {"ML", "TL", "P2", "TT", "FT"}
+AP2_SPECIAL_AP1 = frozenset({"ML", "TL", "P2", "TT", "FT"})
+"""Names `ap2_name` spells with a trailing ``.`` (``TT.``), so that AP1
+cannot read them as special registers."""
 _AP2_REGISTERS = {*_A, *_B, *_SPECIAL.keys(), "I"}
 _AP2_NUMBER = r"\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+"
 _AP2_TOKEN = rf"(?P<tok>{_AP2_NUMBER}|[.\u2190%A-Za-z][A-Za-z0-9.\u2190]*)"
@@ -1042,7 +1045,7 @@ def ap2_name(name: str) -> str:
     if first is not None:
         name = f"{name[:first]}.{name[first:]}"
     name = name.upper()[:5]
-    return name + "." if name in _AP2_SPECIAL_AP1 else name
+    return name + "." if name in AP2_SPECIAL_AP1 else name
 
 
 def is_operation(token: str, opcodes: Collection[str] = ()) -> bool:

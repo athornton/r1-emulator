@@ -92,7 +92,7 @@ def test_declared_results_run() -> None:
     assert result.printer == [
         "W",
         _2V,
-        "X.",
+        "X",
         _3V,
         "Y",
         _V,
@@ -186,7 +186,7 @@ def test_results_in_a_loop(passes: int) -> None:
         )[1]
 
     result = run(passes)
-    assert result.printer == ["W", _3V, "RV", _2V, "X.", _2V, "A1", _3V,
+    assert result.printer == ["W", _3V, "RV", _2V, "X", _2V, "A1", _3V,
                               "A2", _2V]  # fmt: skip
     assert active_words(result.spirel) == active_words(run(1).spirel)
     assert result.spirel.machine.b[6] == result.spirel.b6_start

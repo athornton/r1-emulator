@@ -106,12 +106,12 @@ def types() -> list[str]:
     true = [[TRUE_WORD]]  # T = 1 < 2 and U = T*t are TRUE, printed -0
     return format_print_1967(
         [
-            scalar("I.", i(k + 1)),  # u is TRUE: I = 0 is skipped
-            scalar("X.", f(2.5)),
-            scalar("R.", f(2.5)),
+            scalar("I", i(k + 1)),  # u is TRUE: I = 0 is skipped
+            scalar("X", f(2.5)),
+            scalar("R", f(2.5)),
             scalar("T", true),
-            scalar("U.", true),
-            scalar("S.", i(1)),  # SL2 on, SL3 off
+            scalar("U", true),
+            scalar("S", i(1)),  # SL2 on, SL3 off
         ]
     )
 
@@ -140,7 +140,7 @@ def control() -> list[str]:
                 scalar("F5", i(math.factorial(5))),
                 scalar("AP", f(2 * 3.0 + 1.0)),
                 scalar("S3", i(1)),
-                scalar("I.", i(7)),
+                scalar("I", i(7)),
             ]
         ),
     ]
@@ -209,7 +209,7 @@ def matrix() -> list[str]:
             [
                 ("P", Shape.MATRIX, words(p)),
                 scalar("D", f(linalg.determinant(M))),
-                ("S.", Shape.VECTOR, words([linalg.solve(M, V)])),
+                ("S", Shape.VECTOR, words([linalg.solve(M, V)])),
                 scalar("E", f(e)),
             ]
         ),
