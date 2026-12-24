@@ -12,7 +12,7 @@ The routines below are Python, not R1 code.
 | Number | Name | Source | Registers |
 |---|---|---|---|
 | 20 | the reader | 1964 p.57 | reads control words from the reader; runs the named program with T7 = 0 and PF = 20; halts with HTR at the first frame that does not start a control word |
-| \*126 | XCWD | SP64 p.20-21 | control word in T7; only vector creation and the hexad print form; returns through PF |
+| \*126 | XCWD | SP64 p.20-21, p.37 | control word in T7; only vector creation and the hexad print form; returns through PF; no room for a block stops the run naming SPIREL's read halt `41 00010 47 4001 XXXXX` (SP64 p.37) |
 | \*135 | TAKE | SP64 p.40 | (B2) words; first address to B1, 0 if no room; replaced by STEX when the run tape activates it |
 | \*136 | SAVE | SP64 p.VII-6 | pushes the registers selected by (R) bits 46-54, then (R), on the B6-list; returns through P2 |
 | \*137 | UNSAVE | SP64 p.VII-6 | restores what SAVE pushed; returns through P2 |

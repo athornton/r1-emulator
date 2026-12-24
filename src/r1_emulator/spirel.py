@@ -936,16 +936,22 @@ class GenieSpirel(Spirel):
         self.machine.halt = Halt.HANG
         self.machine.halt_detail = f"GENIE: {message}"
 
-    def no_room(self, operation: str, message: str) -> None:
+    def no_room(self, operation: str) -> None:
         """Stop the run when STEX has no room for OPERATION's block.
 
-        The 1964 stand-ins stop with MESSAGE (reconstruction
-        error-halts); `Spirel1968.no_room` gives SPIREL's message.
         OPERATION is ``READ`` (a block made of zeros, or read) or
-        ``INSERT`` (a block lengthened).
+        ``INSERT`` (a block lengthened).  1964 names SPIREL's programmed
+        error halt for it (SP64 p.37: ``41 00010 47 4001 XXXXX`` for a
+        read, ``... 11 ...`` for an insert), whose XXXXX the page does
+        not give, and stops as error-halts does; `Spirel1968.no_room`
+        gives SPIREL's message.
         """
-        del operation
-        self._fail(message)
+        code = {"READ": "47", "INSERT": "11"}[operation]
+        self._fail(
+            f"SPIREL halt 41 00010 {code} 4001 XXXXX: sufficient space is"
+            " not available in memory for execution of the"
+            f' "{operation.lower()}" control word (SP64 p.37)'
+        )
 
     def _next_frame(self, *, hexad: bool = False) -> int | None:
         """Return the next frame that is not a feed or a case shift.
@@ -1208,7 +1214,7 @@ class Spirel1968(GenieSpirel):
         super().activate_stex()
 
     @override
-    def no_room(self, operation: str, message: str) -> None:
+    def no_room(self, operation: str) -> None:
         """Print SPIREL's message for a block STEX has no room for, and
         stop the run.
 
@@ -1231,7 +1237,6 @@ class Spirel1968(GenieSpirel):
         the run stops, `Halt.HANG` with the detail ``GENIE: <message>
         (SP68 p.70)``.
         """
-        del message
         text = f"INSUFFICIENT SPACE IN MEMORY FOR {operation}"
         self.reconstructions_used.add("stex-no-room")
         m = self.machine
@@ -1540,9 +1545,7 @@ class Spirel1968(GenieSpirel):
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
-                self.no_room(
-                    "READ", f"XCWD: no room for a block of {n} words (STEX)"
-                )
+                self.no_room("READ")
                 return
             m.load_words(first, [0] * n)
             # SP68 p.8: f = F - i with B-mods, F - i + 1 without; i = 1.
@@ -1569,9 +1572,7 @@ class Spirel1968(GenieSpirel):
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
-                self.no_room(
-                    "INSERT", f"XCWD: no room to add {n} words (STEX)"
-                )
+                self.no_room("INSERT")
                 return
             old = m.mem[f]
             old_first, length = self.block(f)  # STEX may have moved it

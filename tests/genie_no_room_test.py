@@ -2,7 +2,8 @@
 
 A failed allocation never writes past memory; in 1967 it prints SPIREL's
 ERPR message 2, ``INSUFFICIENT SPACE IN MEMORY FOR READ`` (SP68 p.70),
-and stops (reconstruction stex-no-room).  1964 keeps its own stop.
+and stops (reconstruction stex-no-room).  1964 names SPIREL's read halt
+(SP64 p.37).
 """
 
 from __future__ import annotations
@@ -17,6 +18,11 @@ from r1_emulator.word import SHORT_MASK
 from .support.genie import compile64, compile67
 
 READ = "INSUFFICIENT SPACE IN MEMORY FOR READ"
+HALT_1964 = (
+    "GENIE: SPIREL halt 41 00010 47 4001 XXXXX: sufficient space is not"
+    ' available in memory for execution of the "read" control word'
+    " (SP64 p.37)"
+)
 TOP_1964 = 0o17777  # 8K (era.py)
 TOP_1968 = 0o57777  # 24K
 
@@ -206,27 +212,25 @@ def test_insert_runs_out() -> None:
 
 
 @pytest.mark.parametrize(
-    ("space", "define", "detail", "last_k"),
+    ("space", "define", "last_k"),
     [
         (
             "MSPACE(M,10K,10K)",
             "MATRIX M",
-            "GENIE: no room for a matrix row (STEX)",
             8,
         ),
         (
             "VSPACE(M,1000K)",
             "VECTOR M",
-            "GENIE: no room for a vector or matrix (STEX)",
             7,
         ),
     ],
 )
 def test_growing_in_a_loop_runs_out_1964(
-    space: str, define: str, detail: str, last_k: int
+    space: str, define: str, last_k: int
 ) -> None:
-    # 1964 keeps its stop: SP64 p.37 has error halts, not ERPR's messages
-    # (no blending).
+    # 1964 names SPIREL's read halt: SP64 p.37 has error halts, not
+    # ERPR's messages (no blending); XXXXX is not on the page.
     result = run64(
         "    INTEGER K",
         "    FOR K = 1,1,40",
@@ -236,7 +240,7 @@ def test_growing_in_a_loop_runs_out_1964(
         define=(define,),
     )
     assert result.halt is Halt.HANG
-    assert result.detail == detail
+    assert result.detail == HALT_1964
     assert READ not in result.printer
     ks = [line for line in result.printer if line.startswith("K ")]
     assert ks[-1] == f"K     +{last_k}"
