@@ -382,8 +382,8 @@ The three that waited for a ruling are listed under call 64, and settled below.
   A complex one has its imaginary part at n+1 (below).
 - **`EXECUTE F(V)` of a vector or matrix function** leaves its value in U\* (call 74).
 - **A fast B3-B5 parameter in a program that subscripts by three or more indices** is used, not refused: the subscript code disturbs it, as the manuals warn (1964 p.34; 1967 p.47).
-- **RESULT may appear only on the left hand side** (1964 p.78; 1967 p.87): reading a vector or matrix RESULT, or listing RESULT in an I/O list, is that error.
-  A scalar RESULT read in a formula still compiles, as before (T7 holds it).
+- **RESULT may appear only on the left hand side** (1964 p.78; 1967 p.87): reading RESULT, subscripting it on either side, or listing it in an I/O list is that error.
+  A scalar RESULT read in a formula compiled before (user's ruling, 2026-12-23, ends it): it read T7, which a call in the same formula replaces first, so `RESULT = RESULT + H(A)` added H's result to itself, a silent wrong answer.
 - **A 1967 scalar with subscripts** is `AA is a scalar; subscripts select an element of a vector, matrix or array (1967 p.26)`, from rule 12.
   1964 p.22 rule 9 allows it ("any operand may be subscripted"), and the 1964 form is implemented (below).
 - **CC is not a value**: `LET K = CC` and other reads of CC are `K is CC, which is set by CC = #label and is not a value (1964 p.27)` (1967 p.32).

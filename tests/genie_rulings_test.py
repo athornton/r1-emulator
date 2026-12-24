@@ -214,12 +214,12 @@ def test_an_internal_scalar_with_subscripts_1964() -> None:
 
 def test_each_kind_of_scalar_with_subscripts_1964() -> None:
     # A parameter (several, and the single stored one), a fast T4 or B3
-    # parameter, an external, a T register and RESULT.
+    # parameter, an external and a T register.
     result = _run64(
         "    DEFINE",
         "    INTEGERS J,B",
         "    SCALAR Q",
-        "    FUNCTIONS G,H,K,L,M,N",
+        "    FUNCTIONS G,H,K,L,M",
         "G(A,B).=SEQ",
         "    RESULT = A_(B)",
         "END",
@@ -235,10 +235,6 @@ def test_each_kind_of_scalar_with_subscripts_1964() -> None:
         "M(DUMMY).=SEQ",
         "    RR = Q_2",
         "    Q_3 = RR + 1.0",
-        "END",
-        "N(A).=SEQ",
-        "    RESULT = A",
-        "    RESULT_4 = RESULT_3 + 1.0",
         "END",
         "TP(DUMMY).=SEQ",
         *_SETUP,
@@ -256,9 +252,7 @@ def test_each_kind_of_scalar_with_subscripts_1964() -> None:
         "    T5 = 0.0",
         "    T5 = +217000",
         "    T51 = T5_1",
-        "    N1 = N(P)",
-        "    N4 = P_4",
-        "    PRINT G1,H1,K1,L1,Q4,T51,N4",
+        "    PRINT G1,H1,K1,L1,Q4,T51",
         "END",
     )
     assert result.printer == [
@@ -268,7 +262,6 @@ def test_each_kind_of_scalar_with_subscripts_1964() -> None:
         "L1    +2.500000000000e+00",
         "Q4    +4.500000000000e+00",
         "T51   +2.500000000000e+00",
-        "N4    +5.500000000000e+00",
     ]
 
 
@@ -390,6 +383,35 @@ def test_a_function_name_with_subscripts_is_refused_1964() -> None:
     )
     with pytest.raises(GenieError, match="F is a function, not a variable"):
         compile64(text)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    RESULT = RESULT + H(A)",
+        "    RESULT_4 = H(A)",
+        "    RESULT_4 = 1.0",
+        "    XX = RESULT_3",
+    ],
+)
+@BOTH
+def test_result_only_on_the_left(dialect: int, body: str) -> None:
+    # 1964 p.78; 1967 p.87 (user's ruling, 2026-12-23): RESULT is not
+    # read or subscripted; a call in the formula would replace T7 first.
+    text = _set(
+        "    DEFINE",
+        "    FUNCTIONS H,N",
+        "H(A).=SEQ",
+        "    RESULT = 2.0*A",
+        "END",
+        "N(A).=SEQ",
+        "    RESULT = A",
+        body,
+        "END",
+    )
+    compile_ = compile64 if dialect == 1964 else compile67
+    with pytest.raises(GenieError, match="RESULT may appear only on the left"):
+        compile_(text)
 
 
 def test_the_scalar_subscript_orders_1964() -> None:

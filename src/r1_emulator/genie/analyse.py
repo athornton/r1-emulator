@@ -463,10 +463,12 @@ class _ProgramAnalyser(LetAnalyser):
         if key in self.symbols:
             self.infer_pending(key, self.inferred())
             found = self.symbols[key]
-            if key == _RESULT and found.shape is not Shape.SCALAR:
-                # A non-scalar RESULT is U*'s codeword (or CSTAR), which
-                # "may appear only on the left hand side of an equation"
-                # (1964 p.78; 1967 p.87): not read, subscripted or listed.
+            if key == _RESULT:
+                # RESULT is T7, CMPLX, U*'s codeword or CSTAR, which "may
+                # appear only on the left hand side of an equation" (1964
+                # p.78; 1967 p.87): not read, subscripted or listed (user's
+                # ruling, 2026-12-23).  A call in the formula would replace
+                # T7 before it was read.
                 raise self.error(
                     line,
                     "RESULT may appear only on the left hand side "
