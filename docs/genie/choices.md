@@ -55,6 +55,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 16. **`LET #NAME=+n`.**
     Five octal digits define an operation code, for AP2 lines; fewer define a fixed codeword address (1964 p.15-16: `#PROG=+247`, `#CDWD=+265`).
     Exactly five digits count, so an address of 10000 or more is written with six (`+077777`); milestone 4's call 120 range-checks it.
+    Five digits for a declared name get a compiler comment ([Settled after milestone 4](#settled-after-milestone-4)).
 17. **Spaces on a data tape** are skipped; CR, tab and comma end a number (1964 p.31 names those three).
 18. **After the entry program returns,** the reader at 20 halts with HTR at the first frame that does not start a control word (anything but feed, case shift or CR).
     Data left on the tape is not read.
@@ -474,9 +475,12 @@ The milestone-4 research found these already follow the manuals; nothing was cha
 - **A vector passed to a parameter used as a scalar** in a program compiled apart is not checked: 1967 p.15 puts agreement "in number and type" on the programmer, and p.40 and 1964 p.33 say there are "no checks built into the compiler".
 - **`PRINT RESULT`** gets `RESULT may appear only on the left hand side (1967 p.87)` since the RESULT ruling ([Choices made in Task 20](#choices-made-in-task-20)).
 
-## Open
+## Settled after milestone 4
 
-Recorded, not settled:
+The two items milestone 4 left open (user's rulings, 2026-12-24):
 
-- **A five-digit `LET #` value is read as an operation code** (call 16), so `LET #V=+77777` for a declared vector V makes V an operation code, not a codeword at 77777, and compiles with no comment; whether to warn is open.
-- **The 1967 tape name of `TT ML TL P2 FT`**: PUNCH writes `TT` (call 117), but a tape SPIREL punched straight from the Symbol Table would say `TT.`, which READ of `TT` refuses as another name.
+- **A five-digit `LET #` value for a declared name gets a comment.**
+  Five digits define an operation code (call 16), so `LET #V=+77777` for a declared vector V leaves V the vector it is declared, with no fixed codeword, and the compiler says so on standard error and goes on: `LET #V=+77777 defines an operation code, five digits (1964 p.15-16), not an address for the declared V; an address is written +077777`.
+  An undeclared name takes five digits as the operation code it is, with no comment.
+- **The 1967 tape name of `TT ML TL P2 FT` stays as call 117 has it.**
+  PUNCH writes `TT`; a tape SPIREL punched straight from the Symbol Table would say `TT.`, which READ of `TT` refuses as another name, but nothing in the emulator writes such a tape, so nothing is changed.
