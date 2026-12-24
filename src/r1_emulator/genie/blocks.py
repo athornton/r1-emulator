@@ -176,7 +176,9 @@ def read_program(
 
     def made(m: Machine, first: int) -> None:
         if first == 0:
-            fail(m, f"READ {operand.name}: no room for the program (STEX)")
+            s.no_room(
+                "READ", f"READ {operand.name}: no room for the program (STEX)"
+            )
             return
         m.load_words(first, [w for w, _ in words], [t for _, t in words])
         m.mem[vt] = program_codeword(len(words), first + refs, refs)

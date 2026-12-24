@@ -62,7 +62,7 @@ Every routine called by TSR returns through PF.
 |---|---|---|
 | 20 | CHECK, SP68 p.14; call 26 | halts with `GENIE: CHECK not implemented` if called |
 | 21 | the reader, SP68 p.24, p.59; call 25 | reads control words; runs the named program with T7 = 0 and PF = 21; stops at 22 (HTR) |
-| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 0120 and 0220 zeros (tag z = 0), 1150 append with STEX active, the hexad print form; any other halts |
+| \*126 | XCWD, SP68 p.20-21, p.25, p.33 | control word in T7: STEX activation, 0120 and 0220 zeros (tag z = 0), 1150 append with STEX active, the hexad print form; any other halts; no room prints ERPR's message 2 or 3 and stops (SP68 p.70; reconstruction stex-no-room) |
 | \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
 | \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
 | \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |

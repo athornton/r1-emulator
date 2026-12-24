@@ -796,6 +796,18 @@ class GenieSpirel(Spirel):
         ``then(m, b1)`` is called with STEX's B1: the first word of the
         new block, or 0 if there was no room.  THEN sets the codeword, and
         finishes the stand-in or calls `call_stex` again.
+
+        A codeword address inside the STEX domain (a matrix's row, an
+        element of an ARRAY) moves when STEX reorganizes.  The April 1966
+        STEX moves B1 with its block by ``PF ADD-> T4`` (REORG8), a
+        full-word add of a 15-bit displacement, which is one short when
+        the block moves down by more than 37777 words, as it can only in
+        a 24K domain (reconstruction stex-1968).  The next reorganization
+        then follows the wrong back-reference and runs past LASTEX.  So
+        the back-reference of the block taken is set here to where the
+        codeword address went, as SP68 p.76 bids whoever moves a
+        codeword ("the back-reference for the block must be
+        appropriately altered").
         """
         m = self.machine
         if self.trampoline is None:
@@ -808,6 +820,15 @@ class GenieSpirel(Spirel):
                 f" ({self._stex_source})"
             )
             return
+        if length and self._in_domain(codeword_address):
+            where = self._locator(codeword_address)
+            given = then
+
+            def then(m: Machine, first: int) -> None:
+                if first:  # a new block has no duplicate back-reference
+                    m.mem[first - 1] = where()
+                given(m, first)
+
         self._pending.append(
             _Return(m.b[7], m.b[1], m.b[2], m.a[1], m.r, m.a[7], then)
         )
@@ -815,6 +836,42 @@ class GenieSpirel(Spirel):
         m.b[2] = length & SHORT_MASK
         m.b[7] = self.trampoline
         m.b[0] = stex
+
+    def _in_domain(self, address: int) -> bool:
+        """Whether ADDRESS is in the STEX domain, FIRSTEX to LASTEX."""
+        mem = self.machine.mem
+        return mem[0o101] & SHORT_MASK <= address < mem[0o102] & SHORT_MASK
+
+    def _locator(self, address: int) -> Callable[[], int]:
+        """Return a function giving where ADDRESS, a word of an active
+        block in the STEX domain, is after STEX has moved blocks.
+
+        The block is found by walking the domain's headers from FIRSTEX
+        (``programs/spirel-154-stex.md``: an inactive header holds its
+        length in bits 1-15, an active one its codeword's address); the
+        word is then found again through that codeword, which may itself
+        be in the domain.
+        """
+        mem = self.machine.mem
+        header, last = mem[0o101] & SHORT_MASK, mem[0o102] & SHORT_MASK
+        while header < last:
+            word = mem[header]
+            if word >> 39:  # inactive: its length, header included
+                size = word >> 39 & SHORT_MASK
+            else:  # active: its codeword's length, and the header
+                size = (mem[word & SHORT_MASK] >> 39 & SHORT_MASK) + 1
+                if header < address < header + size:
+                    owner = self._locator_of(word & SHORT_MASK)
+                    offset = address - self.block(owner())[0]
+                    return lambda: self.block(owner())[0] + offset
+            header += size
+        return lambda: address  # not in an active block: left to STEX
+
+    def _locator_of(self, address: int) -> Callable[[], int]:
+        """`_locator` of ADDRESS if it is in the STEX domain; else ADDRESS."""
+        if self._in_domain(address):
+            return self._locator(address)
+        return lambda: address
 
     def _return_from_stex(self, m: Machine) -> None:
         """Where STEX returns to a stand-in: see `call_stex`."""
@@ -878,6 +935,17 @@ class GenieSpirel(Spirel):
         self.reconstructions_used.add("error-halts")
         self.machine.halt = Halt.HANG
         self.machine.halt_detail = f"GENIE: {message}"
+
+    def no_room(self, operation: str, message: str) -> None:
+        """Stop the run when STEX has no room for OPERATION's block.
+
+        The 1964 stand-ins stop with MESSAGE (reconstruction
+        error-halts); `Spirel1968.no_room` gives SPIREL's message.
+        OPERATION is ``READ`` (a block made of zeros, or read) or
+        ``INSERT`` (a block lengthened).
+        """
+        del operation
+        self._fail(message)
 
     def _next_frame(self, *, hexad: bool = False) -> int | None:
         """Return the next frame that is not a feed or a case shift.
@@ -1131,10 +1199,45 @@ class Spirel1968(GenieSpirel):
         loaded at *154 and made *135, which messages REORGANIZATION under
         SL2; the run tape activates it with ``ACTIVATE_STEX`` before the
         execute, and XCWD with that control word does the same (SP68
-        p.25).
+        p.25); a stand-in that takes a block for a codeword in the STEX
+        domain sets the block's back-reference itself (`call_stex`), as
+        the April 1966 STEX's is one word short after a move of more
+        than 37777 words, which only a 24K domain allows.
         """
         self.reconstructions_used.add("stex-1968")
         super().activate_stex()
+
+    @override
+    def no_room(self, operation: str, message: str) -> None:
+        """Print SPIREL's message for a block STEX has no room for, and
+        stop the run.
+
+        RECONSTRUCTION stex-no-room: what the 1968 system does when STEX
+        has no room for a block a stand-in makes. Evidence: SP68 p.89:
+        STEX returns (B1) = 0 "if allocation requested and insufficient
+        space available", and prints nothing; SP68 p.70: "There are no
+        error halts in the SPIREL system"; ERPR (*172) prints the
+        message, with the program and order number where it can, and
+        returns through 24 to the console loop; its messages include "2.
+        INSUFFICIENT SPACE IN MEMORY FOR READ" and "3. ... FOR INSERT";
+        a block of zeros is made by a read control word with y = 2
+        (SP68 p.20, SP64 p.17), though SP68 p.8 calls it one "to take
+        space"; LIB67's MSPACE (p.123) and TTAKE (p.154) list no errors,
+        and MSPACE and MTAKE (p.125) make their arrays through XCWD
+        unless SL14 is on. Ours: a block made of zeros or read (VSPACE,
+        MSPACE, TTAKE, MTAKE, MINSE, a result, XCWD ``01yz``, READ of a
+        program) gives message 2, and XCWD's insert ``1150`` message 3,
+        printed alone on the printer, with no program or order number;
+        the run stops, `Halt.HANG` with the detail ``GENIE: <message>
+        (SP68 p.70)``.
+        """
+        del message
+        text = f"INSUFFICIENT SPACE IN MEMORY FOR {operation}"
+        self.reconstructions_used.add("stex-no-room")
+        m = self.machine
+        m.printer.lines.append(text)
+        m.halt = Halt.HANG
+        m.halt_detail = f"GENIE: {text} (SP68 p.70)"
 
     @override
     def _table_codeword(self, length: int, first: int) -> int:
@@ -1437,7 +1540,9 @@ class Spirel1968(GenieSpirel):
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
-                self._fail(f"XCWD: no room for a block of {n} words (STEX)")
+                self.no_room(
+                    "READ", f"XCWD: no room for a block of {n} words (STEX)"
+                )
                 return
             m.load_words(first, [0] * n)
             # SP68 p.8: f = F - i with B-mods, F - i + 1 without; i = 1.
@@ -1464,7 +1569,9 @@ class Spirel1968(GenieSpirel):
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
-                self._fail(f"XCWD: no room to add {n} words (STEX)")
+                self.no_room(
+                    "INSERT", f"XCWD: no room to add {n} words (STEX)"
+                )
                 return
             old = m.mem[f]
             old_first, length = self.block(f)  # STEX may have moved it

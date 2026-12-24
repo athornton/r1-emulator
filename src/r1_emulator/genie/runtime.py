@@ -788,7 +788,7 @@ def create(
             then(m)
             return
         if first == 0:
-            fail(m, "no room for a vector or matrix (STEX)")
+            s.no_room("READ", "no room for a vector or matrix (STEX)")
             return
         m.load_words(first, [0] * n_rows)
         m.mem[at] = codeword(
@@ -811,7 +811,7 @@ def create(
 
     def row_made(m: Machine, first: int, i: int) -> None:
         if first == 0 or cols is None:
-            fail(m, "no room for a matrix row (STEX)")
+            s.no_room("READ", "no room for a matrix row (STEX)")
             return
         m.load_words(first, [0] * cols)
         m.mem[s.block(at)[0] + i - 1] = codeword(
