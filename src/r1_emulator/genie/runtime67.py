@@ -37,14 +37,70 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..cpu import SL, Machine
+from ..cpu import SL, Halt, Machine
 from ..devices import flex_frames
+from ..spirel import DITTO_BITS
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .blocks import punch_program, read_program
+from .complexes import (
+    cadd,
+    ccexp,
+    ccol,
+    cdiv,
+    cfexp,
+    cleng,
+    cmadd,
+    cmcon,
+    cmcpy,
+    cmmpy,
+    cmpy,
+    cmspa,
+    cmsub,
+    crow,
+    csmdv,
+    csmmp,
+    csub,
+    cvspa,
+    cxexp,
+    mcmpl,
+    mod,
+)
+from .complexlib import (
+    INVERSE_BRANCHES,
+    RULES,
+    cartesian,
+    cdet,
+    cinv,
+    csoln,
+    ctran,
+    elementary,
+    map_matrix,
+    map_scalar,
+    part_matrix,
+    polar,
+    real_part,
+)
+from .dialect import not_yet
+from .forms import (
+    atake,
+    catake,
+    cmtake,
+    mindex,
+    minsert,
+    mpatch,
+    mtake,
+    standard,
+    ttake,
+)
 from .library import Shape
 from .matrices import (
     col,
+    convl,
+    crcor,
     det,
+    diag,
+    error_line,
     inv,
     length,
     madd,
@@ -54,40 +110,43 @@ from .matrices import (
     mpowe,
     mspace,
     msub,
-    read_array,
+    ortho,
     smdiv,
     smmpy,
     soln,
     tran,
+    vrev,
     vspace,
 )
+from .plot import plot
+from .reconstruction import used
 from .runtime import (
     INTEGER_RANGE,
     NAME_BITS,
     SL14,
     STAR,
     Operand,
-    array_control,
-    array_dimensions,
+    ccontrol,
     control,
-    create,
     data_array,
     decode_parameter,
     dimensions,
     fail,
-    fill,
     format_lines,
     format_number,
     number,
+    punch_array,
     punch_scalar,
-    punch_words,
+    read_array,
     read_decimal,
     read_scalar,
-    read_words,
     result,
     result_word,
+    rows,
 )
 from .scribe import prescribe, scribe
+from .statistics import chisq, max_, mean, min_, modul, qconf, randm, stndv
+from .transforms import fft_routine, fftc, ftran, itran, rtran_routine
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -111,7 +170,29 @@ _FIX_LIMIT = 16383.5  # LIB67 p.88
 # matrix, our extension (call 30).
 _DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
 _INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
+_DEFERRED = {  # planner's call 65
+    _ACCEPT: ("ACCEPT", "the console typewriter model"),
+    _DISPLAY: ("DISPLAY", "the storage scope model"),
+}
+# RECONSTRUCTION inou-matrix-op: how ←INOU is told that DATA, INPUT or
+# OUTPUT names a matrix. Evidence: LIB67 p.164 gives the operations in
+# (B1) as 0-7 and 10 octal, DPUNCH to ACCEPT, and says only that each
+# parameter word holds "name in BCD and addressing information"; the
+# parameter word (planner's call 8) has no room for a shape, a null
+# codeword does not tell a matrix, and DATA of a matrix reads two
+# dimensions (1967 p.39) where a vector's reads one. Ours: a declared
+# matrix's DATA, INPUT and OUTPUT are calls of their own, with (B1) = 14,
+# 15 and 16 octal (planner's call 30).
 _DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
+# PUNCH and READ of a function's program block, our extension in call
+# 30's manner (planner's call 78; reconstruction function-punch).
+_PUNCH_PROGRAM, _READ_PROGRAM = 0o17, 0o20
+_RECONSTRUCTED = {  # what an operation's run uses (planner's call 114)
+    _PRINT: "print-layout-1967",
+    _DATA_MATRICES: "inou-matrix-op",
+    _INPUT_MATRICES: "inou-matrix-op",
+    _OUTPUT_MATRICES: "inou-matrix-op",
+}
 _USERS = {  # INPUT and OUTPUT: op -> T7's shape (LIB67 p.95; call 48)
     _INPUT: 2,
     _OUTPUT: 2,
@@ -130,8 +211,16 @@ _VERBS = {
     _DATA_MATRICES: "DATA",
     _INPUT_MATRICES: "INPUT",
     _OUTPUT_MATRICES: "OUTPUT",
+    _PUNCH_PROGRAM: "PUNCH",
+    _READ_PROGRAM: "READ",
 }
+_DITTO = DITTO_BITS & NAME_BITS
+"""A complex item's second parameter word's name (`complex67.io_words`;
+reconstruction complex-data)."""
 _LIBRARY_CONSTANTS = ("LINCT", "PAGCT")  # LIB67 p.16 (planner's call 29)
+# The complex accumulators, each a name and its ditto (LIB67 p.16; 1967
+# p.80, p.87; planner's call 95): CMPLX a scalar pair, CSTAR two codewords.
+_LIBRARY_PAIRS = ("CMPLX", "CSTAR")
 
 
 @dataclass(frozen=True)
@@ -141,17 +230,17 @@ class NamedStandIn:
     name: str  # ST name, AP1 spelling, e.g. "SQR", "←INOU"
     routine: Callable[[Spirel1968, Machine], None]
     source: str  # e.g. "LIB67 p.149"
-    registers: str  # one line for docs/genie.md
+    registers: str  # one line for docs/genie/stand-ins.md
+    reconstruction: str | None = None
+    """The id of the reconstruction the routine is as a whole, if it is
+    one (planner's call 114); running it records the id.
+    """
 
-
-# ------------------------------------------------------- library errors
-
-
-def _error(m: Machine, name: str, argument: int) -> None:
-    """Print planner's call 32's error line for NAME and its ARGUMENT."""
-    m.printer.lines.append(
-        f"ERROR IN {name} ARGUMENT {format_number(argument)}"
-    )
+    def run(self, s: Spirel1968, m: Machine) -> None:
+        """Run the routine on S, recording its reconstruction if any."""
+        if self.reconstruction is not None:
+            used(s, self.reconstruction)
+        self.routine(s, m)
 
 
 # ------------------------------------------------ elementary functions
@@ -278,7 +367,7 @@ def _elementary(
         x = float(number(argument))
         value, error = rule(x)
         if error:
-            _error(m, name, argument)
+            error_line(m, name, f"ARGUMENT {format_number(argument)}")
         word = result_word(m, name, value)
         if word is None:
             return
@@ -299,11 +388,22 @@ def _fix(s: Spirel1968, m: Machine) -> None:
     """FIX: the integer closest to T7, halves rounded up in absolute value
     (LIB67 p.88; planner's call 62); |x| >= 16383.5 gives 0 and the
     error line.
+
+    RECONSTRUCTION fix-1967-range: how 1967's FIX rounds, and what its
+    range error gives. Evidence: LIB67 p.88: "result is integer closest
+    to A, rounded up in absolute value"; "If |A| >= 16383.5, FIX gives
+    result = 0 and prints error message"; A is a floating point scalar.
+    Ours: "rounded up in absolute value" is read as the rule for halves,
+    which go away from zero, as 1964's FIX does here; an argument of
+    16383.5 or more in size gives the integer 0 and the error line of
+    reconstruction library-error-line; an integer argument is taken at
+    its value.
     """
+    used(s, "fix-1967-range")
     argument = m.a[7]
     x = float(number(argument))
     if abs(x) >= _FIX_LIMIT:
-        _error(m, "FIX", argument)
+        error_line(m, "FIX", f"ARGUMENT {format_number(argument)}")
         result(m, int_to_word(0))
         return
     n = math.floor(abs(x) + 0.5)
@@ -353,7 +453,7 @@ def _fxexp(s: Spirel1968, m: Machine) -> None:
     base_word, power = m.a[1], mant_to_int(m.a[2])
     base = number(base_word)
     if base == 0 and power <= 0:
-        _error(m, "FXEXP", base_word)
+        error_line(m, "FXEXP", f"ARGUMENT {format_number(base_word)}")
         result(m, 0)
         return
     if isinstance(base, float):
@@ -384,7 +484,7 @@ def _flexp(s: Spirel1968, m: Machine) -> None:
     base_word = m.a[1]
     base, power = float(number(base_word)), float(number(m.a[2]))
     if base <= 0:
-        _error(m, "FLEXP", base_word)
+        error_line(m, "FLEXP", f"ARGUMENT {format_number(base_word)}")
         result(m, 0)
         return
     try:
@@ -409,6 +509,21 @@ def format_print_1967(
     ``f"{name:<6}{format_number(w):<19}"``, the fields joined by two
     spaces and the line right-stripped.  A vector or matrix breaks the
     run of scalars and prints as in 1964 GENIE (planner's call 9).
+
+    RECONSTRUCTION print-layout-1967: the lines PRINT makes in 1967
+    GENIE. Evidence: 1967 p.39: PRINT labels each item by its name;
+    "Scalars are printed four per line. Vectors are printed five
+    elements per line, the leading element index in octal at the left
+    of each line. Matrices are printed by row, five elements per line,
+    the leading column index in octal at the left of each line"; no
+    printout survives. Ours: each scalar is a field of its name in six
+    columns and its number in 19, as the 1964 layout prints them
+    (reconstruction print-layout-1964), four fields to a line joined by
+    two spaces, the line right-stripped; a vector or matrix ends the
+    line of scalars and prints as in 1964, a matrix's lines led by
+    ``i,j`` in octal, read as holding p.39's leading column index; names
+    in their AP1 spelling.  ←INOU records the id when it runs a PRINT,
+    so that this stays a pure function.
     """
     lines: list[str] = []
     fields: list[str] = []
@@ -420,15 +535,15 @@ def format_print_1967(
         )
         fields.clear()
 
-    for name, shape, rows in items:
+    for name, shape, words in items:
         if shape is Shape.SCALAR:
-            if rows is None:
+            if words is None:
                 msg = "a scalar has a value"
                 raise ValueError(msg)
-            fields.append(f"{name:<6}{format_number(rows[0][0]):<19}")
+            fields.append(f"{name:<6}{format_number(words[0][0]):<19}")
             continue
         flush()
-        lines.extend(format_lines(name, shape, rows))
+        lines.extend(format_lines(name, shape, words))
     flush()
     return lines
 
@@ -455,9 +570,10 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     """←INOU: the I/O program (LIB67 p.164; planner's call 30).
 
     (B1) is 0 DPUNCH, 1 READ, 2 PRINT, 3 PUNCH, 4 DATA, 5 INPUT, 6
-    OUTPUT, 7 DISPLAY, 10 ACCEPT, or 14, 15 and 16 DATA, INPUT and OUTPUT
-    of matrices (our extension, call 30); the parameter words follow the
-    TRA (P2), and it returns after the null word.
+    OUTPUT, 7 DISPLAY, 10 ACCEPT, 14, 15 and 16 DATA, INPUT and OUTPUT of
+    matrices (our extension, call 30), or 17 and 20 PUNCH and READ of a
+    function's program block (`blocks`; call 78); the parameter words
+    follow the TRA (P2), and it returns after the null word.
 
     DATA, READ, PUNCH and DPUNCH of a vector or matrix (1967 p.38-41):
     DATA reads ``n`` and the elements, or ``m, n`` and the rows, and READ
@@ -465,16 +581,26 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     ``04yz`` with y = 4, SP68 p.20-21), each making it anew through STEX;
     DPUNCH punches what DATA reads (planner's call 51).  PUNCH or DPUNCH
     of a null vector or matrix stops the run (the manual is silent).
+
+    A complex item is two parameter words, the second named ditto
+    (``←←←←←``; `complex67.Complex1967.io_words`), and each is an item as
+    any other: PRINT's two fields or blocks (planner's call 100), and
+    for the other verbs reconstruction complex-data (call 99).
     """
     op = m.b[1]
-    if op == _DISPLAY:
-        fail(m, "DISPLAY is not implemented (no storage scope)")
-        return
-    if op == _ACCEPT:
-        fail(m, "ACCEPT is not implemented (no typewriter input)")
+    if op in _RECONSTRUCTED:
+        used(s, _RECONSTRUCTED[op])
+    if op in _DEFERRED:
+        # Deferred until the emulator models the device (planner's calls
+        # 52, 64 and 65).
+        verb, needs = _DEFERRED[op]
+        fail(m, not_yet(0, verb, needs=needs).message)
         return
     if op not in _VERBS:
         fail(m, f"←INOU: operation {op:o} unknown (LIB67 p.164)")
+        return
+    if op in (_PUNCH_PROGRAM, _READ_PROGRAM):
+        _programs(s, m, op, m.special[4])
         return
     _inou_from(s, m, op, m.special[4])  # P2: the word after the TRA
 
@@ -490,6 +616,8 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
         operand = decode_parameter(m, at)
         at += 1
         name_bits = word & NAME_BITS
+        if name_bits == _DITTO and op != _PRINT:
+            used(s, "complex-data")  # reconstruction complex-data (call 99)
         if op in _USERS:
             if operand.kind == "scalar" and op not in (_INPUT, _OUTPUT):
                 what = f"{_VERBS[op]} {operand.name}"
@@ -500,11 +628,10 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
             _call_user_program(s, m, op, at, t7)
             return
         if operand.kind == "array":
-            if op == _PRINT:
-                printed.append(_print_item(s, operand))
-                continue
             then = functools.partial(_resume_inou, s, op=op, at=at)
-            error = _array(s, m, op, operand, name_bits, then=then)
+            error = _array(
+                s, m, op, operand, name_bits, then=then, printed=printed
+            )
             if error is None:
                 continue
             if error:
@@ -522,6 +649,24 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
     m.b[0] = at + 1
 
 
+def _programs(s: Spirel1968, m: Machine, op: int, at: int) -> None:
+    """PUNCH or READ the program blocks of the functions whose parameter
+    words are at AT on (`blocks`; planner's call 78), then return.  READ
+    goes on with the next word when STEX has made the block.
+    """
+    while m.mem[at] != 0:
+        operand = decode_parameter(m, at)
+        at += 1
+        if op == _READ_PROGRAM:
+            then = functools.partial(_programs, s, m, op, at)
+            read_program(s, m, operand, then)
+            return
+        punch_program(s, m, operand)
+        if m.halt is Halt.HANG:
+            return
+    m.b[0] = at + 1
+
+
 def _resume_inou(s: Spirel1968, m: Machine, *, op: int, at: int) -> None:
     _inou_from(s, m, op, at)
 
@@ -533,7 +678,7 @@ def _print_item(
 
     Its codeword's ``*`` bit tells a matrix; a null one prints its name.
     """
-    words = read_array(s, operand.address)
+    words = rows(s, operand.address)
     matrix = s.machine.mem[operand.address] & STAR
     return operand.name, Shape.MATRIX if matrix else Shape.VECTOR, words
 
@@ -546,13 +691,22 @@ def _array(
     name_bits: int,
     *,
     then: Callable[[Machine], None],
+    printed: list[tuple[str, Shape, Sequence[Sequence[int]] | None]],
 ) -> str | None:
-    """Do DPUNCH, PUNCH, DATA or READ of one vector or matrix.
+    """Do DPUNCH, PUNCH, PRINT, DATA or READ of one vector or matrix;
+    PRINT's item goes on PRINTED.
 
     Return None when done, an error message, or "" when STEX was called
-    and THEN goes on.
+    and THEN goes on, or the run has stopped.
     """
     verb = _VERBS[op]
+    if op in (_PRINT, _PUNCH, _DPUNCH) and not standard(
+        s, m, verb, operand.address
+    ):
+        return ""  # stopped: planner's call 93
+    if op == _PRINT:
+        printed.append(_print_item(s, operand))
+        return None
     if op in (_DATA, _DATA_MATRICES):
         if not m.light_on(SL, SL14):
             m.printer.lines.append(f"DATA {operand.name}")
@@ -566,47 +720,22 @@ def _array(
         )
         return ""
     if op == _READ:
-        return _read_array(s, m, operand, name_bits, then)
-    words = read_array(s, operand.address)
+        read_array(s, m, operand, name_bits, then)
+        return ""
+    words = rows(s, operand.address)
     if words is None:
         return f"{verb} {operand.name}: a null vector or matrix"
     dims = dimensions(s, operand.address)
     if op == _PUNCH:
-        flat = [w for row in words for w in row]
-        punch_words(m, array_control(dims), name_bits, flat)
+        matrix = m.mem[operand.address] & STAR
+        shape = Shape.MATRIX if matrix else Shape.VECTOR
+        punch_array(s, m, name_bits, words, shape)
     else:
         lengths = [n for n in dims if n is not None]
-        for w in [*map(int_to_word, lengths), *(w for r in words for w in r)]:
-            _dpunch(m, w)
+        return _dpunch(
+            s, m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
+        )
     return None
-
-
-def _read_array(
-    s: Spirel1968,
-    m: Machine,
-    operand: Operand,
-    name_bits: int,
-    then: Callable[[Machine], None],
-) -> str:
-    """READ a vector or matrix as PUNCH writes it, made anew through
-    STEX (1967 p.39-40; SP68 p.20-21); then THEN.
-    """
-    got = read_words(m, operand.name, name_bits)
-    if isinstance(got, str):
-        return got
-    control, words = got
-    dims = array_dimensions(control)
-    if dims is None:
-        return f"READ {operand.name}: the tape holds a scalar"
-    cols = dims[1] or len(words)
-    values = [words[k : k + cols] for k in range(0, len(words), cols)]
-
-    def made(m: Machine) -> None:
-        fill(s, operand.address, values)
-        then(m)
-
-    create(s, m, operand.address, dims, made)
-    return ""
 
 
 def _read_data(s: Spirel1968, m: Machine) -> int | str:
@@ -624,8 +753,8 @@ def _scalar(
     PRINT is done by the caller, for the whole list (call 31).
     """
     if op == _DPUNCH:
-        _dpunch(m, m.mem[operand.address])
-    elif op == _READ:
+        return _dpunch(s, m, [m.mem[operand.address]])
+    if op == _READ:
         return read_scalar(m, operand, name_bits)
     elif op == _PUNCH:
         punch_scalar(m, operand, name_bits)
@@ -641,17 +770,43 @@ def _scalar(
     return None
 
 
-def _dpunch(m: Machine, word: int) -> None:
-    """Punch one number as DATA reads it, then a CR (planner's call 51):
-    an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*`` for
-    ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
+def _dpunch(s: Spirel1968, m: Machine, words: Sequence[int]) -> str | None:
+    """Punch numbers as DATA reads them, each then a CR (planner's call
+    51): an integer ``f"{n:+d}"``, a float ``f"{x:+.13e}"`` with ``*``
+    for ``e`` (1967 p.38, p.41), typed as Flexowriter frames.
+
+    An integer DATA cannot read, 2^14 or more in size (1967 p.38), stops
+    the run before anything is punched: return the error.
+
+    RECONSTRUCTION dpunch-format: the characters DPUNCH punches.
+    Evidence: 1967 p.41: DPUNCH "provides standard decimally formatted
+    punched tape to be later read by a DATA command only"; p.39 gives
+    the numbers a vector or matrix is punched as, and p.38 the forms
+    DATA reads (a number ends at a CR, tab or comma, ``*`` starts an
+    exponent, integers of 2^14 or more are "meaningless"); no page gives
+    the digits. Ours: each number then a CR; an integer as
+    ``f"{n:+d}"``, a float as ``f"{x:+.13e}"`` with ``*`` for ``e``; a
+    vector its length then its elements, a matrix its rows and columns
+    then the rows; an integer of 2^14 or more in size stops the run
+    before anything is punched.
     """
-    if word >> 48 == 0:
-        text = f"{mant_to_int(word):+d}"
-    else:
-        text = f"{float_value(word):+.13e}".replace("e", "*")
-    for frame in flex_frames(text + "\n"):
-        m.punch.punch(frame)
+    used(s, "dpunch-format")
+    texts = []
+    for word in words:
+        if word >> 48 == 0:
+            n = mant_to_int(word)
+            if abs(n) >= _INTEGER_LIMIT:
+                return (
+                    f"DPUNCH: the integer {n} is out of DATA's range "
+                    "(1967 p.38)"
+                )
+            texts.append(f"{n:+d}")
+        else:
+            texts.append(f"{float_value(word):+.13e}".replace("e", "*"))
+    for text in texts:
+        for frame in flex_frames(text + "\n"):
+            m.punch.punch(frame)
+    return None
 
 
 def _call_user_program(
@@ -665,7 +820,22 @@ def _call_user_program(
     scalar, 2 for a vector, 4 for a matrix) and the address, a
     non-scalar's codeword address, in bits 40-54.  A null vector or
     matrix is passed as it is: an INPUT program may make it.
+
+    RECONSTRUCTION input-output-word: how ←INOU runs the user's INPUT
+    and OUTPUT programs. Evidence: LIB67 p.95 (the manual's p.54.1): the
+    user's program INPUT "is entered once for each named variable in
+    the list", with T7 holding the name in BCD in bits 1-30, octal 0, 2
+    or 4 for a scalar, vector or matrix in bits 34-36, and the address
+    or codeword address in bits 40-54 (its "39-41 not used" overlaps
+    them); LIB67 p.164 names INPUT and OUTPUT as ←INOU's support; no
+    page says how ←INOU finds the program or what happens when there is
+    none. Ours: ←INOU enters the program named INPUT or OUTPUT through
+    its Value Table entry, once per item, with T7 as p.95 gives it and
+    PF set to a resume word of ours; a missing program stops the run
+    with ``GENIE: INPUT: no program named INPUT``; a null vector or
+    matrix is passed as it is.
     """
+    used(s, "input-output-word")
     verb = _VERBS[op]
     vt = s.lookup(verb)
     if vt is None or m.mem[vt] == 0:
@@ -692,9 +862,261 @@ def _resume(s: Spirel1968, m: Machine) -> None:
 # ------------------------------------------------------------ registry
 
 
+# The complex vector and matrix routines: B1 and B2 hold the address of
+# the real part's codeword, a null one meaning CSTAR (LIB67 p.51); a
+# complex argument on the B6-list is two words (LIB67 p.17).
+_CSTAR = "-> CSTAR"
+_COMPLEX_NONSCALAR = (
+    NamedStandIn(
+        "CMCPY",
+        cmcpy,
+        "LIB67 p.53; 1967 p.95",
+        "B1 copy (null: CSTAR), B2 original",
+    ),
+    NamedStandIn(
+        "CMSPA",
+        cmspa,
+        "LIB67 p.56, p.17",
+        "B6-list A, A ditto, R, C (dropped); A of R x C zeros",
+    ),
+    NamedStandIn(
+        "CVSPA",
+        cvspa,
+        "LIB67 p.78, p.17",
+        "B6-list A, A ditto, N (dropped); A of N zeros",
+    ),
+    NamedStandIn(
+        "CLENG",
+        cleng,
+        "LIB67 p.49, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CROW",
+        crow,
+        "LIB67 p.67, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CCOL",
+        ccol,
+        "LIB67 p.38, p.17",
+        "B6-list A, A ditto (dropped) -> U, T7 (integer)",
+    ),
+    NamedStandIn(
+        "CMADD", cmadd, "LIB67 p.51", "B1 + B2 (null: CSTAR) " + _CSTAR
+    ),
+    NamedStandIn(
+        "CMSUB", cmsub, "LIB67 p.57", "B1 - B2 (null: CSTAR) " + _CSTAR
+    ),
+    NamedStandIn(
+        "CMMPY",
+        cmmpy,
+        "LIB67 p.54",
+        "B1 x B2 (null: CSTAR) "
+        + _CSTAR
+        + "; two vectors: sum of B1 x conj(B2) -> U, R, CMPLX",
+    ),
+    NamedStandIn(
+        "CSMMP",
+        csmmp,
+        "LIB67 p.71",
+        "B1 (null: CSTAR) x the pair at U " + _CSTAR,
+    ),
+    NamedStandIn(
+        "CSMDV",
+        csmdv,
+        "LIB67 p.70",
+        "B1 (null: CSTAR) / the pair at U " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MCMPL",
+        mcmpl,
+        "LIB67 p.106",
+        "B1 (null: U*) " + _CSTAR + ", zero imaginary parts",
+    ),
+    NamedStandIn(
+        "CMCON",
+        cmcon,
+        "LIB67 p.52",
+        "B1 real part, B2 imaginary part (null: U*) " + _CSTAR,
+    ),
+)
+
+
+_ONE = "B6-list A, A ditto (dropped)"
+_PAGE = {
+    # LIB67's page of each complex function (planner's call 112).
+    "CSQR": 73,
+    "CEXP": 45,
+    "CLOG": 50,
+    "CSIN": 68,
+    "CCOS": 40,
+    "CTAN": 75,
+    "CCOT": 41,
+    "CSNH": 69,
+    "CCSH": 42,
+    "CTNH": 76,
+    "CASN": 32,
+    "CATN": 35,
+    "CASNH": 33,
+    "CACSH": 29,
+    "CATNH": 36,
+}
+_COMPLEX_FUNCTIONS = (
+    NamedStandIn(
+        "RE", real_part("RE", 0), "LIB67 p.136, p.17", _ONE + " -> U, T7"
+    ),
+    NamedStandIn(
+        "IM", real_part("IM", 1), "LIB67 p.94, p.17", _ONE + " -> U, T7"
+    ),
+    NamedStandIn(
+        "CONJ",
+        map_scalar("CONJ", lambda z: z.conjugate()),
+        "LIB67 p.60",
+        _ONE + " -> U, R, CMPLX",
+    ),
+    NamedStandIn(
+        "ITIME",
+        map_scalar("ITIME", lambda z: 1j * z),
+        "LIB67 p.97",
+        _ONE + " -> U, R, CMPLX: -y+/x",
+    ),
+    NamedStandIn(
+        "POLAR",
+        map_scalar("POLAR", polar),
+        "LIB67 p.131",
+        _ONE + " -> U, R, CMPLX: r+/θ, 0 <= θ < 2π",
+    ),
+    NamedStandIn(
+        "CARTN",
+        map_scalar("CARTN", cartesian),
+        "LIB67 p.31",
+        "B6-list r, θ (dropped) -> U, R, CMPLX: x+/y",
+    ),
+    *(
+        NamedStandIn(
+            name,
+            elementary(name),
+            f"LIB67 p.{_PAGE[name]}; planner's call 112",
+            _ONE + " -> U, R, CMPLX; out of range: the page's result and "
+            "error line",
+            reconstruction=(
+                "complex-inverse-branches"
+                if name in INVERSE_BRANCHES
+                else None
+            ),
+        )
+        for name in RULES
+    ),
+    NamedStandIn("MRE", part_matrix("MRE", 0), "LIB67 p.122", _ONE + " -> U*"),
+    NamedStandIn("MIM", part_matrix("MIM", 1), "LIB67 p.111", _ONE + " -> U*"),
+    NamedStandIn(
+        "MCONJ",
+        map_matrix("MCONJ", lambda z: z.conjugate()),
+        "LIB67 p.107",
+        _ONE + " " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MITIM",
+        map_matrix("MITIM", lambda z: 1j * z),
+        "LIB67 p.115",
+        _ONE + " " + _CSTAR,
+    ),
+    NamedStandIn(
+        "MPOLA",
+        map_matrix("MPOLA", polar),
+        "LIB67 p.120",
+        _ONE + " " + _CSTAR + ", polar",
+    ),
+    NamedStandIn(
+        "MCART",
+        map_matrix("MCART", cartesian),
+        "LIB67 p.105",
+        _ONE + " (polar) " + _CSTAR,
+    ),
+    NamedStandIn(
+        "CINV",
+        cinv,
+        "LIB67 p.48",
+        _ONE + " " + _CSTAR + "; singular: null CSTAR",
+    ),
+    NamedStandIn("CTRAN", ctran, "LIB67 p.77", _ONE + " " + _CSTAR),
+    NamedStandIn("CDET", cdet, "LIB67 p.43", _ONE + " -> U, R, CMPLX"),
+    NamedStandIn(
+        "CSOLN",
+        csoln,
+        "LIB67 p.72",
+        "B6-list A, A ditto, B, B ditto (dropped) " + _CSTAR,
+    ),
+)
+
+
+_TRANSFORMS = (
+    # The transforms (`transforms`; planner's call 91) and the complex
+    # storage routines (`forms`, `runtime`).
+    NamedStandIn(
+        "FFT",
+        fft_routine,
+        "LIB67 p.85; planner's call 91",
+        "B6-list A, A ditto, B, C (dropped); A transformed in place",
+    ),
+    NamedStandIn(
+        "FFTC",
+        fftc,
+        "LIB67 p.86-87; planner's call 91",
+        "B6-list A (and ditto), B (and ditto), C, D, E (dropped); B made",
+        reconstruction="fftc-arguments",
+    ),
+    NamedStandIn(
+        "RTRAN",
+        rtran_routine,
+        "LIB67 p.138; planner's call 91",
+        "B6-list A, A ditto, B, C (dropped); A in place",
+        reconstruction="rtran-formula",
+    ),
+    NamedStandIn(
+        "FTRAN",
+        ftran,
+        "LIB67 p.91; planner's call 91",
+        "B6-list A, B, C, D, E, F (dropped) " + _CSTAR,
+        reconstruction="ftran-rules",
+    ),
+    NamedStandIn(
+        "ITRAN",
+        itran,
+        "LIB67 p.98; planner's call 91",
+        "B6-list A, A ditto, B, C, D, E, F (dropped) -> U*",
+        reconstruction="ftran-rules",
+    ),
+    NamedStandIn(
+        "CMTAK",
+        cmtake,
+        "LIB67 p.58, p.125",
+        "B6-list A, A ditto, D1 ... DN, N (dropped); both halves made",
+    ),
+    NamedStandIn(
+        "CATAK",
+        catake,
+        "LIB67 p.34, p.26",
+        "B6-list A, A ditto, D1 ... Dm, Z, D1 ... Dn, N (dropped); both "
+        "halves made",
+    ),
+    NamedStandIn(
+        "CCONT",
+        ccontrol,
+        "LIB67 p.39, p.61",
+        "B6-list N, WXYZ, R, CNAME, CNAME ditto; CONTROL on each part",
+    ),
+)
+
+
 def _registry() -> dict[str, NamedStandIn]:
     t7 = "T7 -> U, T7"
     table = "LIB67 p.4-5"
+    # The complex scalar routines: B1 and B2, or U and R, hold the
+    # address of an operand's real part (planner's call 98).
+    pair = "U, R, CMPLX"
     entries = [
         NamedStandIn(
             "SIN",
@@ -835,6 +1257,158 @@ def _registry() -> dict[str, NamedStandIn]:
             "B6-list A1..AK, F, N, TITLE, LIMIT, -(K+4) (dropped); "
             "LINCT, PAGCT",
         ),
+        NamedStandIn("MEAN", mean, "LIB67 p.109", "T7 -> U, T7 (float)"),
+        NamedStandIn(
+            "STNDV",
+            stndv,
+            "LIB67 p.150; planner's call 81",
+            "T7 -> U, T7 (float)",
+            reconstruction="stndv-divisor",
+        ),
+        NamedStandIn(
+            "MAX", max_, "LIB67 p.104; planner's call 80", t7 + " (integer)"
+        ),
+        NamedStandIn(
+            "MIN", min_, "LIB67 p.112; planner's call 80", t7 + " (integer)"
+        ),
+        NamedStandIn(
+            "CHISQ",
+            chisq,
+            "LIB67 p.47",
+            "B6-list A, B (dropped) -> U, T7 (float)",
+        ),
+        NamedStandIn(
+            "QCONF",
+            qconf,
+            "LIB67 p.134; planner's call 82",
+            "B6-list A, B (dropped) -> U, T7 (float)",
+            reconstruction="qconf-normalised",
+        ),
+        NamedStandIn(
+            "MODUL",
+            modul,
+            "LIB67 p.118; planner's call 84",
+            "B6-list A, B (dropped) -> U, T7 (integer)",
+            reconstruction="modul-sign",
+        ),
+        NamedStandIn(
+            "RANDM",
+            randm,
+            "LIB67 p.135; planner's call 83",
+            "T7 -> U, T7 (float); not 1967's numbers",
+            reconstruction="randm-generator",
+        ),
+        NamedStandIn(
+            "CONVL",
+            convl,
+            "LIB67 p.62; planner's call 86",
+            "B6-list A, B (dropped) -> U*",
+            reconstruction="convl-direction",
+        ),
+        NamedStandIn(
+            "CRCOR",
+            crcor,
+            "LIB67 p.66; planner's call 85",
+            "B6-list A, B, C (dropped) -> U*",
+            reconstruction="crcor-lags",
+        ),
+        NamedStandIn(
+            "ORTHO",
+            ortho,
+            "LIB67 p.127; planner's call 88",
+            "T7 -> U*",
+            reconstruction="orthog-threshold",
+        ),
+        NamedStandIn("VREV", vrev, "LIB67 p.155", "T7; A reversed in place"),
+        NamedStandIn(
+            "DIAG",
+            diag,
+            "LIB67 p.81; planner's call 87",
+            "B6-list A, B (Z: none), C (dropped); A in place, B made",
+            reconstruction="diag-order",
+        ),
+        NamedStandIn(
+            "TTAKE",
+            ttake,
+            "LIB67 p.154; planner's call 93",
+            "B6-list A, N (dropped); A made upper triangular",
+        ),
+        NamedStandIn(
+            "MINDE",
+            mindex,
+            "LIB67 p.113",
+            "B6-list i, b, V or ir, br, ic, bc, M (dropped); codewords "
+            "changed in place",
+        ),
+        NamedStandIn(
+            "MINSE",
+            minsert,
+            "LIB67 p.114",
+            "B6-list n, r (Z: after the last), V or n, r, k, M (dropped); "
+            "V or M made anew",
+        ),
+        NamedStandIn(
+            "MPATC",
+            mpatch,
+            "LIB67 p.119",
+            "B6-list [what], [from], [to] (dropped); words copied into TV "
+            "or TM",
+        ),
+        NamedStandIn(
+            "MTAKE",
+            mtake,
+            "LIB67 p.125; planner's call 94",
+            "B6-list A, D1 ... DN, N (dropped); A made",
+        ),
+        NamedStandIn(
+            "ATAKE",
+            atake,
+            "LIB67 p.26; planner's call 94",
+            "B6-list A, D1 ... Dm, Z, D1 ... Dn, N (dropped); A made",
+        ),
+        NamedStandIn(
+            "PLOT",
+            plot,
+            "LIB67 p.129-130; planner's call 90",
+            "B6-list A, B (Z: indices) (dropped); printer lines",
+            reconstruction="plot-layout",
+        ),
+        NamedStandIn("CADD", cadd, "LIB67 p.30", "B1 + B2 -> " + pair),
+        NamedStandIn("CSUB", csub, "LIB67 p.74", "B1 - B2 -> " + pair),
+        NamedStandIn("CMPY", cmpy, "LIB67 p.55", "B1 x B2 -> " + pair),
+        NamedStandIn(
+            "CDIV",
+            cdiv,
+            "LIB67 p.44; planner's call 103",
+            "B1 / B2 -> " + pair + "; a zero divisor stops",
+        ),
+        NamedStandIn(
+            "CXEXP",
+            cxexp,
+            "LIB67 p.79",
+            "U base's address, R integer power -> " + pair,
+        ),
+        NamedStandIn(
+            "CFEXP",
+            cfexp,
+            "LIB67 p.46",
+            "U base's address, R floating power -> " + pair,
+        ),
+        NamedStandIn(
+            "CCEXP",
+            ccexp,
+            "LIB67 p.37",
+            "U base's address, R power's address -> " + pair,
+        ),
+        NamedStandIn(
+            "MOD",
+            mod,
+            "LIB67 p.117, p.17-19",
+            "B6-list real and imaginary parts (dropped) -> U, T7 (float)",
+        ),
+        *_COMPLEX_NONSCALAR,
+        *_COMPLEX_FUNCTIONS,
+        *_TRANSFORMS,
         NamedStandIn(
             "←INOU",
             _inou,
@@ -855,14 +1429,18 @@ def install67(s: Spirel1968) -> None:
     Each is a one-word native block whose codeword is the VT entry, as a
     library program's is (LIB67 p.3, p.20; planner's call 29).  The
     library constants LINCT and PAGCT are VT scalars, 0 at start (LIB67
-    p.16, p.79).  It also takes the word INPUT and OUTPUT programs
+    p.16, p.79).  The complex accumulators CMPLX and CSTAR are pairs,
+    each name with its ditto after it, 0 at start (LIB67 p.16; planner's
+    call 95).  It also takes the word INPUT and OUTPUT programs
     return to, which must be done before STEX is activated.
     """
     for name, stand_in in STAND_INS_67.items():
-        s.native(s.define(name), functools.partial(stand_in.routine, s))
+        s.native(s.define(name), functools.partial(stand_in.run, s))
         s.stand_ins_named[name] = f"{stand_in.registers} ({stand_in.source})"
     for name in _LIBRARY_CONSTANTS:
         s.define(name)
+    for name in _LIBRARY_PAIRS:
+        s.define_pair(name)
     resume = s.take(1)
     s.machine.native[resume] = functools.partial(_resume, s)
     _INOU[s] = _Inou(resume)

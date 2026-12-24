@@ -195,7 +195,7 @@ M = linalg.fractions([[2.0, 1.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 4.0]])
 V = [Fraction(x) for x in (1.0, 2.0, 3.0)]
 
 
-def words(m: linalg.Matrix) -> list[list[int]]:
+def words(m: linalg.Matrix | Sequence[Sequence[float]]) -> list[list[int]]:
     return [[float_word(float(x)) for x in row] for row in m]
 
 
@@ -216,6 +216,128 @@ def matrix() -> list[str]:
     ]
 
 
+DITTO = "←←←←←"  # ditto as the printer spells it (1967 p.39)
+
+
+def pair(name: str, z: complex) -> list[Item]:
+    """Return a complex scalar's two PRINT items (call 100)."""
+    return [
+        scalar(name, f(z.real)),
+        scalar(DITTO, [[float_word(z.imag)]]),
+    ]
+
+
+def complex_vector(name: str, zs: Sequence[complex]) -> list[Item]:
+    """Return a complex vector's two blocks, real then ditto (call 100)."""
+    return [
+        (name, Shape.VECTOR, [[float_word(z.real) for z in zs]]),
+        (DITTO, Shape.VECTOR, [[float_word(z.imag) for z in zs]]),
+    ]
+
+
+def complex_() -> list[str]:
+    a, b = 3 + 4j, 1 - 2j
+    g = a + b
+    r, theta = abs(a), math.atan2(a.imag, a.real) % (2 * math.pi)
+    values = [
+        ("A", a),
+        ("B", b),
+        ("G", g),
+        ("H", a - b),
+        ("P", a * b),
+        ("Q", a / b),
+        ("N", -a),
+        ("C2", b**3),  # CXEXP (LIB67 p.79)
+        ("CH", a**0.5),  # CFEXP (p.46)
+        ("CZ", a**1j),  # CCEXP (p.37)
+        ("C1", a.conjugate()),  # CONJ (p.60)
+        ("P1", complex(r, theta)),  # POLAR: r+/theta, 0 <= theta < 2 pi
+        ("E1", r * complex(math.cos(theta), math.sin(theta))),  # CARTN
+        ("I1", 1j * a),  # ITIMES (p.97)
+    ]
+    items = [item for name, z in values for item in pair(name, z)]
+    items += [
+        scalar("X1", f(a.real)),  # RE
+        scalar("Y1", f(b.imag)),  # IM
+        scalar("R1", f(abs(a))),  # MOD
+        *pair("S1", b * b + 1),  # SQ(B), a complex function
+        *pair("W1", (g - 1j) ** 2 + 1 + 2),  # a computed argument
+    ]
+    v, w = [1.0, 2.0, 3.0], [0.5, -1.0, 0.0]
+    vc = [complex(x, y) for x, y in zip(v, w, strict=True)]
+    vd = [z.conjugate() * 2j for z in vc]
+    return [
+        *format_print_1967(items),
+        "DATA V",
+        "DATA W",
+        *format_print_1967(
+            [*complex_vector("VC", vc), *complex_vector("VD", vd)]
+        ),
+    ]
+
+
+def plot_page(xs: Sequence[float], ys: Sequence[float]) -> list[str]:
+    """PLOT(A,B)'s one page by call 90's rules: 108 positions, min at the
+    left; 60 lines, max at the top; a half toward the left and the top.
+    """
+
+    def place(t: float, low: float, high: float, n: int) -> int:
+        return math.ceil(1 + (n - 1) * (t - low) / (high - low) - 0.5)
+
+    page = [[" "] * 108 for _ in range(60)]
+    for x, y in zip(xs, ys, strict=True):
+        line = place(-y, -max(ys), -min(ys), 60)
+        page[line - 1][place(x, min(xs), max(xs), 108) - 1] = "*"
+    return ["".join(chars).rstrip() for chars in page]
+
+
+def library() -> list[str]:
+    a = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+    ex, ob = [10.0] * 5, [12.0, 8.0, 10.0, 13.0, 7.0]
+    filt = [1.0, 0.5]
+    n = len(a)
+    mean = sum(a) / n
+    variance = sum((x - mean) ** 2 for x in a) / n  # STNDV divides by n
+    chisq = sum((o - e) ** 2 / e for e, o in zip(ex, ob, strict=True))
+    # Q(chi^2 | nu) for nu = 4 even: e^(-x/2) (1 + x/2) (A&S 26.4.4).
+    qconf = math.exp(-chisq / 2) * (1 + chisq / 2)
+    # CONVL: the filter reversed (call 86), length nA - nF + 1.
+    convl = [
+        sum(filt[k] * a[j + len(filt) - 1 - k] for k in range(len(filt)))
+        for j in range(n - len(filt) + 1)
+    ]
+    q = [1.0, 2.0, 3.0, 4.0]
+    # FFT(H,4.0,TRUE): (1/4) sum q_k e^(-i2pi jk/4), e^(-i pi/2) = -i
+    # exactly (LIB67 p.85; call 91).
+    fft = [
+        sum(x * (-1j) ** (j * k % 4) for k, x in enumerate(q)) / 4.0
+        for j in range(4)
+    ]
+    return [
+        *(f"DATA {name}" for name in ("A", "EX", "OB", "F", "M", "Q")),
+        *format_print_1967(
+            [
+                scalar("MN", f(mean)),
+                scalar("SD", f(math.sqrt(variance))),
+                scalar("KX", i(a.index(max(a)) + 1)),
+                scalar("KN", i(a.index(min(a)) + 1)),
+                scalar("CS", f(chisq)),
+                scalar("QC", f(qconf)),
+            ]
+        ),
+        *format_print_1967(
+            [
+                ("C", Shape.VECTOR, words([convl])),
+                ("P", Shape.MATRIX, words([[0.6, 0.8], [0.8, -0.6]])),
+                ("D", Shape.VECTOR, words([a[::-1]])),
+                ("E", Shape.VECTOR, words([[1.0, 0.0, 0.0, 0.5]])),
+                *complex_vector("H", fft),
+            ]
+        ),
+        *plot_page([float(k) for k in range(1, n + 1)], a),
+    ]
+
+
 DEMOS: dict[str, Callable[[], list[str]]] = {
     "arith": arith,
     "types": types,
@@ -223,6 +345,8 @@ DEMOS: dict[str, Callable[[], list[str]]] = {
     "io": io,
     "scribe": scribe,
     "matrix": matrix,
+    "complex": complex_,
+    "library": library,
 }
 
 

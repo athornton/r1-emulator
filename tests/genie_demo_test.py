@@ -18,7 +18,7 @@ from r1_emulator.genie.run import RunResult, run_1964
 from .support.genie import assert_printout
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
-DEMOS = ("arith", "functions", "control", "booleans", "io")
+DEMOS = ("arith", "functions", "control", "booleans", "io", "matrices")
 
 
 def run_demo(name: str, data_frames: tuple[int, ...] = ()) -> RunResult:

@@ -1,0 +1,25 @@
+    DEFINE
+    MATRICES A,B,C,D,G,E,EI,T,ATA,F,ARG
+    INTEGER MATRIX K
+    VECTORS V,W,P,H
+    INTEGER VECTOR J
+    MATRIX FUNCTION TWICE
+TWICE(ARG).=SEQ
+    RESULT = ARG + ARG
+END
+MATS(DUMMY).=SEQ
+    DATA A,B,V,W,J,E,K
+    C = A + B
+    D = A * B
+    G = (A+B)*(A-B)
+    P = V - W
+    H = J + V
+    DOT = V * W
+    EI = INV(E)
+    T = TRAN(K)
+    ATA = TRAN(A) * A
+    F = TWICE(A)
+    PRINT C,D,G,P,H,DOT,EI,T,ATA,F
+END
+    DEFINE
+LEAVE

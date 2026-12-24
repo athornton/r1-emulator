@@ -17,7 +17,7 @@ from .library import (
     FAST_PARAMETERS_1967,
     LIBRARY_1964,
     LIBRARY_1967,
-    RECOGNISED_1967,
+    SPECIAL_1967,
     VOCABULARY_1964,
     VOCABULARY_1967,
     LibraryFunction,
@@ -47,9 +47,9 @@ class Rules:
         call 41).
     library
         The library functions implemented, keyed by AP1 spelling.
-    recognised
-        Library names known to the dialect but not implemented yet
-        (planner's call 59).
+    special
+        Library names a program may not use: LIB67's routines for
+        special execution, and CALL (planner's call 79).
     type_words
         Declaration words that give a type (1964 p.10-11; 1967 p.13).
     shape_words
@@ -66,6 +66,12 @@ class Rules:
     minus_before_power
         True if unary minus binds before ``^``, so ``-A^B`` is ``(-A)^B``
         (1964 p.22); in 1967 it is ``-(A^B)`` (1967 p.27 rule 14).
+    not_before_relation
+        True if ``not`` is a unary inflection, binding before
+        subscription and ``^`` as unary minus does (1964 p.19); in 1967
+        it complements after exponentiation, so ``not SL^3`` is
+        ``not (SL^3)`` (1967 p.27 rule 16).  Split from
+        `minus_before_power`, though the two agree in both dialects.
     several_elements
         True if one command may store several elements of one non-scalar
         (1967 p.28); 1964 allows one (1964 p.23).
@@ -76,13 +82,14 @@ class Rules:
     registers: frozenset[str]
     fast_parameters: frozenset[str]
     library: Mapping[str, LibraryFunction]
-    recognised: frozenset[str]
+    special: frozenset[str]
     type_words: Mapping[str, Type]
     shape_words: Mapping[str, Shape]
     accumulator: int
     let_needs_declaration: bool
     relations_are_values: bool
     minus_before_power: bool
+    not_before_relation: bool
     several_elements: bool
 
 
@@ -109,13 +116,14 @@ RULES_1964 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1964,
     library=LIBRARY_1964,
-    recognised=frozenset(),
+    special=frozenset(),
     type_words=_TYPES_1964,
     shape_words=_SHAPES_1964,
     accumulator=GENIE_ACCUMULATOR,
     let_needs_declaration=True,
     relations_are_values=False,
     minus_before_power=True,
+    not_before_relation=True,
     several_elements=False,
 )
 """1964 GENIE (*Notes on the Genie compiler*, January 1964)."""
@@ -130,12 +138,13 @@ RULES_1967 = Rules(
     ),
     fast_parameters=FAST_PARAMETERS_1967,
     library=LIBRARY_1967,
-    recognised=frozenset(RECOGNISED_1967),
-    # "either singular or plural" (1967 p.13); COMPLEX is milestone 3.
+    special=SPECIAL_1967 | {"CALL"},
+    # "either singular or plural" (1967 p.13); p.13 prints COMPLEX alone.
     type_words={
         **_TYPES_1964,
         "REAL": Type.FLOAT,
         "REALS": Type.FLOAT,
+        "COMPLEX": Type.COMPLEX,
     },
     shape_words={
         **_SHAPES_1964,
@@ -146,6 +155,7 @@ RULES_1967 = Rules(
     let_needs_declaration=False,
     relations_are_values=True,
     minus_before_power=False,
+    not_before_relation=False,
     several_elements=True,
 )
 """1967 GENIE (the GENIE section of the 1966-68 binder)."""

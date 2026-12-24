@@ -314,10 +314,15 @@ def test_stand_ins_are_listed() -> None:
         0o216,
         0o217,
         0o220,
+        0o221,
+        0o222,
         0o223,
+        0o224,
+        0o225,
         0o226,
         0o227,
         0o230,
+        0o231,
     }
     assert all(st.source for st in STAND_INS.values())
     assert all(n == st.number for n, st in STAND_INS.items())

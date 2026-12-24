@@ -24,7 +24,7 @@ For the machine's story, read Adam Thornton's `A Brief History of the Rice Compu
    :hidden:
 
    User guide <user-guide/index>
-   GENIE <genie>
+   GENIE <genie/index>
    Machine notes <isa>
    Transcribing <transcribing>
    API <api>

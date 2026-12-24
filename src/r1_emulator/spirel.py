@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib.resources
 import math
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -57,6 +58,8 @@ __all__ = [
     "ACTIVATE_STEX",
     "B6_LIST",
     "CHECK",
+    "DITTO",
+    "DITTO_BITS",
     "EXECUTE_BY_NAME",
     "FIRST_BLOCK",
     "GENIE_ACCUMULATOR",
@@ -81,6 +84,7 @@ __all__ = [
     "Spirel",
     "Spirel1968",
     "codeword",
+    "genie_spirel",
     "name_word",
     "program_codeword",
     "run_tape",
@@ -233,8 +237,12 @@ class Spirel:
         """
         first = self.take(len(words))
         self.machine.load_words(first, words)
-        self.machine.mem[number] = codeword(len(words), first)
+        self.machine.mem[number] = self._block_codeword(len(words), first)
         return first
+
+    def _block_codeword(self, length: int, first: int) -> int:
+        """Return the codeword of a program block at FIRST."""
+        return codeword(length, first)
 
     def load(self, number: int, path: str | Path) -> int:
         """Load a transcribed library program (relative addresses from 1).
@@ -318,10 +326,7 @@ class Spirel:
         raises.
         """
         cw = m.a[7]
-        n = cw >> 39 & SHORT_MASK
-        wxyz = cw >> 27 & 0o7777
-        rest = cw >> 15 & 0o7777
-        f = cw & SHORT_MASK
+        n, wxyz, rest, f = _control_fields(cw)
         if wxyz == 0o4010 and not rest:
             self.print_hexads(n, f)
             _return_via_pf(m)
@@ -398,6 +403,33 @@ def _return_via_p2(m: Machine) -> None:
     m.b[0] = m.special[4]  # P2: CC before the TRA *136 / *137
 
 
+def _control_fields(cw: int) -> tuple[int, int, int, int]:
+    """Return a control word's fields ``nnnnn wxyz rrrr fffff``: n, wxyz,
+    r and f (SPIREL IV.4; SP68 p.20-21).
+    """
+    return (
+        cw >> 39 & SHORT_MASK,
+        cw >> 27 & 0o7777,
+        cw >> 15 & 0o7777,
+        cw & SHORT_MASK,
+    )
+
+
+def _saved(m: Machine, k: int) -> int:
+    """Return the word SAVE stores for the k-th register of `_SAVE_ORDER`."""
+    series, reg = _SAVE_ORDER[k]
+    return m.a[reg] if series == "a" else short_to_word(m.b[reg])
+
+
+def _restore(m: Machine, k: int, value: int) -> None:
+    """Put back the k-th register of `_SAVE_ORDER` from the word VALUE."""
+    series, reg = _SAVE_ORDER[k]
+    if series == "a":
+        m.a[reg] = value
+    else:
+        m.b[reg] = word_to_short(value)
+
+
 def _push(m: Machine, value: int) -> None:
     m.write(m.b[6], value)
     m.b[6] = (m.b[6] + 1) & SHORT_MASK
@@ -422,12 +454,9 @@ def _take(m: Machine) -> None:
 def _save(m: Machine) -> None:
     """*136 SAVE: push the registers selected by (R) bits 46-54, then (R)."""
     select = m.r & 0o777
-    for k, (series, reg) in enumerate(_SAVE_ORDER):
+    for k in range(len(_SAVE_ORDER)):
         if select >> k & 1:
-            if series == "a":
-                _push(m, m.a[reg])
-            else:
-                _push(m, short_to_word(m.b[reg]))
+            _push(m, _saved(m, k))
     _push(m, m.r)
     _return_via_p2(m)
 
@@ -437,12 +466,7 @@ def _unsave(m: Machine) -> None:
     select = _pop(m) & 0o777
     for k in reversed(range(len(_SAVE_ORDER))):
         if select >> k & 1:
-            series, reg = _SAVE_ORDER[k]
-            value = _pop(m)
-            if series == "a":
-                m.a[reg] = value
-            else:
-                m.b[reg] = word_to_short(value)
+            _restore(m, k, _pop(m))
     _return_via_p2(m)
 
 
@@ -563,6 +587,9 @@ class GenieSpirel(Spirel):
         self._pending: list[_Return] = []
         self.stand_ins_named: dict[str, str] = {}
         """Python stand-ins of the layout, by program, with a description."""
+        self.reconstructions_used: set[str] = set()
+        """The reconstructions the run has used (planner's call 114)."""
+        _BY_MACHINE[id(self.machine)] = self
         m = self.machine
         for table in (SYMBOL_TABLE, VALUE_TABLE):
             m.mem[table] = self._table_codeword(st_size, self.take(st_size))
@@ -845,6 +872,10 @@ class GenieSpirel(Spirel):
     # ------------------------------------------------- the reader
 
     def _fail(self, message: str) -> None:
+        """Stop the run with ``"GENIE: <message>"``, as `runtime.fail`
+        does (reconstruction error-halts).
+        """
+        self.reconstructions_used.add("error-halts")
         self.machine.halt = Halt.HANG
         self.machine.halt_detail = f"GENIE: {message}"
 
@@ -870,11 +901,23 @@ class GenieSpirel(Spirel):
         returns here.  A null word, an empty reader, or the first frame
         that does not start a control word stops at `stop` with HTR, where
         CONTINUE resumes at `reader` (planner's calls 13 and 18).
+
+        RECONSTRUCTION run-tape-stop: where the run-tape reader stops
+        when the tape goes on after the entry program returns. Evidence:
+        1964 p.57 has the reader at 20 read control words and execute
+        programs by name, and SP64 p.23 gives the control words; no page
+        says what the reader does with a frame that does not start one,
+        such as DATA's numbers left on the tape. Ours: it stops with HTR
+        at the first frame that is not a feed, a case shift or a CR, and
+        the rest of the tape is not read (planner's call 18); the 1968
+        reader does the same (reconstruction run-tape-reader).
         """
         while True:
             self.run_tape_stop = m.reader.pos
             frame = self._next_frame()
             if frame != FLEX_CR:
+                if frame is not None:
+                    self.reconstructions_used.add("run-tape-stop")
                 m.b[0] = self.stop  # empty, or not a control word
                 return
             control = 0
@@ -917,6 +960,22 @@ class GenieSpirel(Spirel):
         m.a[7] = 0
         m.b[7] = self.reader
         m.b[0] = self.word_one(vt)
+
+
+_BY_MACHINE: weakref.WeakValueDictionary[int, GenieSpirel] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def genie_spirel(m: Machine) -> GenieSpirel | None:
+    """Return the GENIE layout set up on M, or None if there is none.
+
+    For run-time code that is handed only the machine and must record a
+    reconstruction it used (planner's call 114).  A layout keeps its
+    machine alive, so the machine's id is not reused while it is listed.
+    """
+    s = _BY_MACHINE.get(id(m))
+    return s if s is not None and s.machine is m else None
 
 
 class GenieSpirel1964(GenieSpirel):
@@ -962,6 +1021,20 @@ class GenieSpirel1964(GenieSpirel):
 # ------------------------------------------------------------ 1968 SPIREL
 
 _SAVE_SLOTS = 9  # PF B5 B4 B3 B2 B1 T6 T5 T4, then (R) (SP68 p.89)
+DITTO = "\u2190" * 5
+"""The name "ditto" of the second component of a double operand, printer
+code 75 five times, as 1967 p.39 and p.80 print it (SP68 p.48)."""
+DITTO_BITS = name_word(DITTO)
+"""The name bits of `DITTO` (bits 1-30, as a reference word holds them)."""
+
+
+def _name_of(key: int) -> str:
+    """Return the name whose bits 1-30 are KEY's, blanks dropped."""
+    return "".join(
+        printer_char(key >> 24 + 6 * (4 - k) & 0o77) for k in range(5)
+    ).rstrip()
+
+
 _ARRAY_BITS = 1 << 26 | 1 << 23  # the a-bit and the * bit (SP68 p.7)
 
 
@@ -1030,19 +1103,38 @@ class Spirel1968(GenieSpirel):
                     " (SP68 p.24, p.59; planner's call 25)"
                 ),
                 "*126": (
-                    "XCWD: STEX activation, 01yz and 02yz zeros, 1150 append,"
-                    " hexad print (SP68 p.20-21, p.25, p.33)"
+                    "XCWD: STEX activation, 0120 and 0220 zeros, 1150 append,"
+                    " hexad print; other forms halt (SP68 p.20-21, p.25, p.33)"
                 ),
                 "*135": "TAKE, until STEX replaces it (SP68 p.73-74)",
                 "*136": "SAVE, fixed frame (SP68 p.89; planner's call 27)",
                 "*137": "UNSAVE, fixed frame (SP68 p.90; planner's call 27)",
                 "loader": (
-                    "SPIREL's load by name and CHINDX *141"
-                    " (SP68 p.34, AL p.38)"
+                    "SPIREL's load by name and CHINDX *141, a ditto word"
+                    " linked after its name's entry (SP68 p.34, p.48,"
+                    " AL p.38; 1967 p.80; planner's call 95)"
                 ),
             }
         )
         self.make_trampoline()
+
+    @override
+    def activate_stex(self) -> None:
+        """Activate the transcribed April 1966 STEX (planner's call 21).
+
+        RECONSTRUCTION stex-1968: which STEX the 1968 layout runs, and how
+        the run tape activates it. Evidence: SP68 describes the 1968
+        STEX (p.76-78), which messages REORGANIZATION under SL14 (p.78)
+        and is 364 or 332 octal words (p.101), but its code is lost; p.24
+        and p.59 disagree on whether the first execute activates it; the
+        April 1966 STEX survives (AL p.56-61). Ours: the April 1966 STEX,
+        loaded at *154 and made *135, which messages REORGANIZATION under
+        SL2; the run tape activates it with ``ACTIVATE_STEX`` before the
+        execute, and XCWD with that control word does the same (SP68
+        p.25).
+        """
+        self.reconstructions_used.add("stex-1968")
+        super().activate_stex()
 
     @override
     def _table_codeword(self, length: int, first: int) -> int:
@@ -1050,18 +1142,9 @@ class Spirel1968(GenieSpirel):
         return codeword(length, first - 1, index=1, modifiers=("B1",))
 
     @override
-    def load_words(self, number: int, words: list[int]) -> int:
-        """Store a program block and make its 1968 codeword at ``number``.
-
-        Returns
-        -------
-        int
-            The address of the first word of the block.
-        """
-        first = self.take(len(words))
-        self.machine.load_words(first, words)
-        self.machine.mem[number] = program_codeword(len(words), first)
-        return first
+    def _block_codeword(self, length: int, first: int) -> int:
+        """Return a program block's 1968 codeword (SP68 p.7-8)."""
+        return program_codeword(length, first)
 
     @override
     def block(self, number: int) -> tuple[int, int]:
@@ -1128,8 +1211,114 @@ class Spirel1968(GenieSpirel):
         self.machine.mem[address] = program_codeword(
             k + len(words), start + k, k
         )
-        self.link(start, k)
+        self.link_block(start, k)
         return start + k
+
+    def link_block(self, at: int, prefix: int) -> None:
+        """Link the PREFIX reference words of the program block at AT, as
+        CHINDX (*141) does on the control word that sets the initial
+        index (SP68 p.34): each name is entered in ST and its VT address
+        put in the word's address field.  The loader does it for each
+        program it loads, and READ of a function for the block it reads
+        (`genie.blocks.read_program`).
+        """
+        self.link(at, prefix)
+
+    def define_pair(self, name: str) -> int:
+        """Return the VT address of the double operand NAME, making its ST
+        and VT entries if new: NAME, then ``ditto`` at +1, each VT entry
+        0 (SP68 p.48: "For any double operand, its name and 'ditto'
+        appear consecutively on the Symbol Table"; planner's call 95).
+
+        Raises
+        ------
+        ValueError
+            If NAME is in ST without its ditto after it, or there is no
+            room for the pair.
+        """
+        return self._define_pair(name_word(name))
+
+    def _define_pair(self, key: int) -> int:
+        mem = self.machine.mem
+        st = self.block(SYMBOL_TABLE)[0]
+        vt = self.block(VALUE_TABLE)[0]
+        index = self._find(key)
+        if index is not None:
+            after = index + 1
+            if after < mem[TABLE_LENGTH] and mem[st + after] == DITTO_BITS:
+                return vt + index
+            name = _name_of(key)
+            msg = (
+                f"{name} is in the Symbol Table without its ditto (SP68 p.48)"
+            )
+            raise ValueError(msg)
+        index = mem[TABLE_LENGTH]
+        if index + 2 > self.st_size:
+            msg = (
+                f"more than {self.st_size} external names ({self._st_source})"
+            )
+            raise ValueError(msg)
+        mem[st + index], mem[st + index + 1] = key, DITTO_BITS
+        mem[vt + index] = mem[vt + index + 1] = 0
+        mem[TABLE_LENGTH] = index + 2
+        return vt + index
+
+    @override
+    def link(self, first: int, count: int) -> None:
+        """Link COUNT reference words from FIRST, as `GenieSpirel.link`
+        does, with the 1968 rule for double operands (planner's call 95).
+
+        A word named ``ditto`` at X links to the VT entry after the one
+        the word at X - 1 links to: 1967 p.80 gives a complex external A
+        the reference words "name 'A' ... VT address for A", then "name
+        'ditto' ... VT address for A's ditto", and SP68 p.48 makes
+        ``ditto`` the second component of the name given before it.  A
+        name followed by a ditto word is made a pair (`define_pair`).  So
+        two complex externals in one program each reach their own ditto,
+        where linking by name would give every ditto the first one.
+
+        Raises
+        ------
+        ValueError
+            "a ditto reference word with no name before it", for a ditto
+            word first in the block or after another ditto: no page says
+            what CHINDX did with one (our choice).
+        """
+        mem = self.machine.mem
+        end = first + count
+        before: int | None = None  # the VT address the name before links to
+        for addr in range(first, end):
+            word = mem[addr]
+            key = word & _NAME_BITS
+            if key == DITTO_BITS:
+                if before is None:
+                    msg = "a ditto reference word with no name before it"
+                    raise ValueError(msg)
+                vt, before = before + 1, None
+            elif addr + 1 < end and mem[addr + 1] & _NAME_BITS == DITTO_BITS:
+                vt = before = self._define_pair(key)
+            else:
+                vt, before = self._define(key), None
+            mem[addr] = word & WORD_MASK & ~SHORT_MASK | vt
+
+    # ------------------------------------------------------- the reader
+
+    @override
+    def _read_run_tape(self, m: Machine) -> None:
+        """Read the run tape at 21, stopping at 22 (planner's calls 25 and
+        58).
+
+        RECONSTRUCTION run-tape-reader: where the 1968 run-tape reader
+        and its stop are, and how the entry program is entered. Evidence:
+        SP68 p.13 marks 21 and 22 "not used" and p.14 makes 20 the CHECK
+        codeword and 11-20 traps; SP68 p.24 describes the run tape but
+        not the registers the entry program gets; the 1964 reader is at
+        20 (1964 p.57). Ours: the reader is a native at 21 and its HTR at
+        22; the entry program gets T7 = 0 and PF = 21, and returns to the
+        reader through PF, as in 1964.
+        """
+        self.reconstructions_used.add("run-tape-reader")
+        super()._read_run_tape(m)
 
     # --------------------------------------------------- SAVE, UNSAVE
 
@@ -1141,17 +1330,30 @@ class Spirel1968(GenieSpirel):
         B6 moves on by 12 octal; return through P2.  SP68 does not say
         what SAVE did when the B6-list was full: here the run stops
         (planner's call 27).
+
+        RECONSTRUCTION save-frame-1968: where SAVE puts what it saves,
+        and SAVE and UNSAVE at the ends of the B6-list. Evidence: SP68
+        p.89 gives SAVE 12 (octal) words of the B6-list, the registers
+        stored "in the order shown from right to left (i.e., PF saved
+        first)", then (R); p.90 has UNSAVE restore them, decrement B6 by
+        12 (octal) and clear the T-flags. Neither page says where each
+        register goes when not all are selected, nor what happens when
+        the B6-list (*112) is full or empty. Ours: PF, B5, B4, B3, B2,
+        B1, T6, T5, T4 at B6+0 ... B6+8 when selected (an unselected
+        slot is skipped, not written) and (R) at B6+9; a frame that
+        would pass the block's end stops the run, one that ends exactly
+        there is saved, and UNSAVE with no frame below B6 stops the run.
         """
+        self.reconstructions_used.add("save-frame-1968")
         base = m.b[6]
         first, length = self.block(LISTB6)
         if base + SAVE_FRAME_1968 > first + length:
             self._fail("SAVE: the B6-list (*112) is full")
             return
         select = m.r & 0o777
-        for k, (series, reg) in enumerate(_SAVE_ORDER):
+        for k in range(len(_SAVE_ORDER)):
             if select >> k & 1:
-                value = m.a[reg] if series == "a" else short_to_word(m.b[reg])
-                m.write(base + k, value)
+                m.write(base + k, _saved(m, k))
         m.write(base + _SAVE_SLOTS, m.r)
         m.b[6] = (base + SAVE_FRAME_1968) & SHORT_MASK
         _return_via_p2(m)
@@ -1160,17 +1362,20 @@ class Spirel1968(GenieSpirel):
         """*137 UNSAVE: restore what SAVE's frame selects (SP68 p.90).
 
         B6 goes back by 12 octal, the T-flags are cleared, and the return
-        is through P2.
+        is through P2.  SP68 does not say what UNSAVE did with no frame on
+        the B6-list: here the run stops, as SAVE's does when it is full
+        (planner's call 27; reconstruction save-frame-1968).
         """
+        self.reconstructions_used.add("save-frame-1968")
+        first, _ = self.block(LISTB6)
+        if m.b[6] < first + SAVE_FRAME_1968:
+            self._fail("UNSAVE: the B6-list (*112) is empty")
+            return
         base = (m.b[6] - SAVE_FRAME_1968) & SHORT_MASK
         select = m.read(base + _SAVE_SLOTS) & 0o777
-        for k, (series, reg) in enumerate(_SAVE_ORDER):
+        for k in range(len(_SAVE_ORDER)):
             if select >> k & 1:
-                value = m.read(base + k)
-                if series == "a":
-                    m.a[reg] = value
-                else:
-                    m.b[reg] = word_to_short(value)
+                _restore(m, k, m.read(base + k))
         m.b[6] = base
         m.tflags = 0
         _return_via_p2(m)
@@ -1196,35 +1401,45 @@ class Spirel1968(GenieSpirel):
           at F with R's bits in bits 28-39 and initial index 1 (SP68
           p.21).  ``nnnnn 02yz 0000 fffff`` is ``01yz 0002``.
         - ``nnnnn 1150 0000 fffff`` adds n zero words at the end of the
-          block labelled at F (SP68 p.33).
+          block labelled at F (SP68 p.33), with STEX active.
 
-        Other forms raise `NotImplementedError`.
+        The zeros are made with tag z = 0, the only tag GENIE's programs
+        give.  Any other control word, or 1150 before STEX is active,
+        stops the run with ``GENIE: XCWD: ...`` (planner's call 13), as
+        it is reached only from AP2 lines.
         """
         cw = m.a[7]
-        n = cw >> 39 & SHORT_MASK
-        wxyz = cw >> 27 & 0o7777
-        rest = cw >> 15 & 0o7777
-        f = cw & SHORT_MASK
+        n, wxyz, rest, f = _control_fields(cw)
         if cw == ACTIVATE_STEX:
             self.activate_stex()
             _return_via_pf(m)
-        elif n and wxyz >> 3 == 0o012:  # 01yz, y = 2: zeros
-            self._zeros(m, n, wxyz & 7, rest, f)
-        elif n and wxyz >> 3 == 0o022 and not rest:  # 02yz = 01yz 0002
-            self._zeros(m, n, wxyz & 7, 0o0002, f)
+        elif wxyz == 0o4010 and not rest:
+            self.print_hexads(n, f)
+            _return_via_pf(m)
+        elif n and wxyz == 0o0120:  # 01yz, y = 2, z = 0: zeros
+            self._zeros(m, n, rest, f)
+        elif n and wxyz == 0o0220 and not rest:  # 02yz = 01yz 0002
+            self._zeros(m, n, 0o0002, f)
         elif wxyz == 0o1150 and not rest and 0 < n < 0o40000 and m.mem[f]:
-            self._append(m, n, f)
+            if self._stex_active:
+                self._append(m, n, f)
+            else:
+                self._fail(
+                    "XCWD: 1150 lengthens a block only with STEX active"
+                )
         else:
-            super()._xcwd(m)
+            self._fail(
+                f"XCWD: the stand-in does not do control word {cw:018o}"
+            )
 
-    def _zeros(self, m: Machine, n: int, tag: int, r: int, f: int) -> None:
+    def _zeros(self, m: Machine, n: int, r: int, f: int) -> None:
         """Make a block of N zeros labelled at F, with R's codeword bits."""
 
         def made(m: Machine, first: int) -> None:
             if first == 0:
                 self._fail(f"XCWD: no room for a block of {n} words (STEX)")
                 return
-            m.load_words(first, [0] * n, [tag] * n)
+            m.load_words(first, [0] * n)
             # SP68 p.8: f = F - i with B-mods, F - i + 1 without; i = 1.
             address = first - 1 if r & 0o377 else first
             m.mem[f] = n << 39 | 1 << 27 | r << 15 | address
@@ -1246,9 +1461,6 @@ class Spirel1968(GenieSpirel):
         copied codewords label to their new places.  The old block alone
         (not the blocks its codewords label) is freed through `_scratch`.
         """
-        if not self._stex_active:
-            msg = "XCWD stand-in does 1150 only with STEX active"
-            raise NotImplementedError(msg)
 
         def made(m: Machine, first: int) -> None:
             if first == 0:

@@ -12,7 +12,7 @@ from r1_emulator.genie.analyse import analyse_set
 from r1_emulator.genie.dialect import not_yet, refused_1964
 from r1_emulator.genie.library import (
     LIBRARY_1967,
-    RECOGNISED_1967,
+    SPECIAL_1967,
     VOCABULARY_1967,
     Shape,
     Type,
@@ -23,6 +23,7 @@ from r1_emulator.genie.nodes import (
     Assign,
     BinOp,
     Call,
+    Complex,
     CondAssign,
     Declare,
     Equation,
@@ -33,6 +34,7 @@ from r1_emulator.genie.nodes import (
     Infer,
     Io,
     Jump,
+    Let,
     Name,
     Neg,
     Not,
@@ -153,6 +155,22 @@ def test_library_1967() -> None:
         *("ATANH", "GAMMA", "LGAMM", "FIX", "FLOAT", "EVEN", "ODD"),
         *("LENGT", "ROW", "COL", "TRAN", "INV", "DET", "SOLN"),
         *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
+        # milestone 3, Task 8 (planner's calls 79-84)
+        *("MEAN", "STNDV", "MAX", "MIN", "CHISQ", "QCONF", "MODUL"),
+        "RANDM",
+        # milestone 3, Task 9 (planner's calls 85-90, 93)
+        *("CONVL", "CRCOR", "ORTHO", "VREV", "DIAG", "TTAKE", "PLOT"),
+        # milestone 3, Task 10 (planner's calls 93, 94)
+        *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),
+        # milestone 3, Task 19: the transforms (call 91)
+        *("FFT", "FFTC", "RTRAN", "FTRAN", "ITRAN"),
+        # milestone 3, Tasks 12-19: the complex functions (calls 110, 112)
+        *("CSQR", "CEXP", "CLOG", "CSIN", "CCOS", "CTAN", "CCOT", "CASN"),
+        *("CATN", "CSNH", "CCSH", "CTNH", "CASNH", "CACSH", "CATNH"),
+        *("CLENG", "CROW", "CCOL", "CVSPA", "CMSPA", "CCONT", "CINV"),
+        *("CTRAN", "CDET", "CSOLN", "CMTAK", "CATAK"),
+        *("RE", "IM", "MOD", "CONJ", "POLAR", "CARTN"),
+        *("ITIME", "MRE", "MIM", "MCONJ", "MPOLA", "MCART", "MITIM"),
     ]
     assert all(f.codeword is None for f in LIBRARY_1967.values())
     assert LIBRARY_1967["SOLN"].args == (Shape.MATRIX, Shape.VECTOR)
@@ -160,15 +178,21 @@ def test_library_1967() -> None:
     assert LIBRARY_1967["DET"].result is Type.FLOAT
     assert LIBRARY_1967["ODD"].result is Type.BOOLEAN
     explicit = {k for k, f in LIBRARY_1967.items() if f.explicit_only}
-    assert explicit == {"VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"}
-    # Every 1967 refusal names a milestone (final review ruling).
-    assert RECOGNISED_1967["FFT"] == 3
-    assert RECOGNISED_1967["MEAN"] == 3
-    assert RECOGNISED_1967["CSQR"] == 3
-    assert RECOGNISED_1967["MOD"] == 3
-    assert not set(RECOGNISED_1967) & set(LIBRARY_1967)
-    assert "PRINT" not in RECOGNISED_1967
-    assert "LINCT" not in RECOGNISED_1967
+    assert explicit == {
+        *("VSPAC", "MSPAC", "SCRIB", "PRESC", "CONTR"),
+        *("VREV", "DIAG", "TTAKE", "PLOT"),  # milestone 3's Task 9
+        *("MINDE", "MINSE", "MPATC", "MTAKE", "ATAKE"),  # Task 10
+        *("CVSPA", "CMSPA"),  # Task 14
+        *("FFT", "FFTC", "RTRAN", "CCONT", "CMTAK", "CATAK"),  # Task 19
+    }
+    # Milestone 3's Task 18 implements CSQR and MOD, and makes the complex
+    # special routines errors (call 79).
+    assert "CSQR" in LIBRARY_1967
+    assert "MOD" in LIBRARY_1967
+    assert "CADD" in SPECIAL_1967
+    # Task 19 leaves no library routine refused (call 64): nothing is
+    # known to the rules but not implemented.
+    assert not hasattr(RULES_1967, "recognised")
 
 
 # ------------------------------------------------------------ programs
@@ -400,24 +424,22 @@ def test_il_parses_in_1967() -> None:
     assert expr("IL^3") == Power(n("IL"), Num(3))
 
 
-@pytest.mark.parametrize(
-    ("line", "construct"),
-    [
-        ("COMPLEX G", "COMPLEX"),
-        ("INTEGER COMPLEX G", "COMPLEX"),
-        ("INFER COMPLEX", "COMPLEX"),
-        ("A = 1.0+/2.0", "+/"),
-        ("A = 1.0-/2.0", "-/"),
-        ("LET CVAL=-3.2+/5.19", "complex LET"),
-    ],
-)
-def test_complex_is_milestone_3(line: str, construct: str) -> None:
-    with pytest.raises(GenieError) as info:
-        stmt(line)
-    assert (
-        info.value.message == f"not implemented yet: {construct} (milestone 3)"
+def test_complex_parses() -> None:
+    # Milestone 3's Task 11: the complex constructs milestone 2 refused
+    # parse (planner's calls 105, 106); code generation refuses them until
+    # later tasks (tests/genie_complex_test.py).
+    assert stmt("COMPLEX G") == Declare(("COMPLEX",), ("G",), line=3)
+    assert stmt("INFER COMPLEX") == Infer(Type.COMPLEX, None, line=3)
+    one, two = Num(1.0, "float"), Num(2.0, "float")
+    assert expr("1.0+/2.0") == Complex(one, two)
+    assert expr("1.0-/2.0") == Complex(one, Neg(two))
+    let = stmt("LET CVAL=-3.2+/5.19")
+    assert isinstance(let, Let)
+    assert let.items[0].value == Complex(
+        Num(-3.2, "float"), Num(5.19, "float")
     )
-    assert info.value.line == 3
+    with pytest.raises(GenieError, match=r"1967 p\.14"):
+        stmt("INTEGER COMPLEX G")
 
 
 def test_sixteen_equations_are_refused() -> None:

@@ -50,9 +50,9 @@ FLEX_UPPER: dict[str, int] = _flex_table(
 _FLEX_CASE_FREE = {" ": FLEX_SPACE, "\n": FLEX_CR, "\t": FLEX_TAB}
 
 # BMO Table 2 (printer codes).  Symbols that cannot be read reliably from
-# the scan are given as "?".  75 is the left arrow: EXAMPLE3's reference
-# word for ←INOU is 755055566440000000 (1967 p.70), and "ditto" prints as
-# ←←←←← (1967 p.39).
+# the scan are given as "?".  75 is the left arrow (BMO p.51, Table 2
+# cont'd, VII-25); so EXAMPLE3's reference word for ←INOU is
+# 755055566440000000 (1967 p.70), and "ditto" prints as ←←←←← (1967 p.39).
 PRINTER_CHARS = (
     "0123456789abcdef"  # 00-17
     "+-/.?×?*Δ*,()×=?"  # 20-37 (several uncertain)
@@ -67,10 +67,15 @@ class TapeReader:
 
     frames: list[int] = field(default_factory=list)
     pos: int = 0
+    # Counts the tapes mounted: `append` adds to the tape in the reader,
+    # so a reader of the tape's state can tell a new tape from more of
+    # the same one.
+    mounts: int = 0
 
     def mount(self, frames: list[int]) -> None:
         self.frames = list(frames)
         self.pos = 0
+        self.mounts += 1
 
     def append(self, frames: list[int]) -> None:
         """Add frames behind those not yet read, discarding those read."""

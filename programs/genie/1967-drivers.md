@@ -108,3 +108,57 @@ Each set ends with the blank line of `SPA #7` (listing line 25). X is 0.51, not
 `tests/genie_programs67_test.py` compares the printout with SCRIBE's
 lines for a line-by-line replica of ADAMS (`adams_reference`), and X, Y
 and ZED with the replica within 2e-11.
+
+## `1967-invert-driver.genie`: RUNIN
+
+Runs INVERT (`1967-invert.genie`, 1967 p.75-81). `RUNIN(Z)` reads `DATA
+M`, sets `MI = INVERT(M)` and prints MI. M and MI are complex matrices,
+and INVERT is declared `COMPLEX MATRIX FUNCTION INVERT` in the driver's
+DEFINE (planner's call 106): INVERT's own set does not declare it.
+
+Run it with both files, INVERT's first:
+
+```
+r1 genie programs/genie/1967-invert.genie programs/genie/1967-invert-driver.genie --run --data programs/genie/1967-invert.data
+```
+
+A complex matrix on the data tape is two matrix records, the real part's
+then the imaginary part's, each its rows and columns, then its rows
+(1967 p.38; planner's call 99). Data (ours, planner's call 22):
+
+- `1967-invert.data`: the 3 × 3 matrix with rows `2+1i, 1-1i, 0+0.5i`;
+  `1, 3, 1+2i`; `0.5-0.5i, 0+1i, 1+1i`.
+- `1967-invert-pivot.data`: `[[0, 2+1i], [1-1i, 3]]`, whose first
+  diagonal element is 0, so INVERT's pivot search (lines 20-27) and its
+  row and column swaps do the work.
+- `1967-invert-singular.data`: `[[1+1i, 2+2i], [2, 4]]`, whose rows are
+  proportional. The second pivot's modulus is 0, so INVERT prints `NO
+  INVERSE DUE TO SINGULARITY` and returns no result (line 30, BYE).
+
+The printer gets `DATA M` and `DATA ←←←←←` (SL14 off, 1967 p.39), then
+MI as two matrices, the real part under its name and the imaginary part
+under ditto (planner's call 100). The 3 × 3 run prints:
+
+```
+DATA M
+DATA ←←←←←
+MI
+  1,1 +4.917197452234e-01 -1.719745222932e-01 +1.694267515926e-01
+  2,1 -2.547770700552e-03 +2.547770700637e-01 -3.324840764333e-01
+  3,1 +8.152866242035e-02 -1.528662420383e-01 +6.394904458602e-01
+←←←←←
+  1,1 -2.318471337579e-01 +1.847133757962e-01 -2.560509554142e-01
+  2,1 -7.133757961796e-02 +1.337579617836e-01 -3.095541401275e-01
+  3,1 +2.828025477710e-01 -2.802547770703e-01 -9.426751592354e-02
+```
+
+The singular run prints the two DATA lines, the SCRIBE line, then `MI`
+and `←←←←←` with no elements. INVERT leaves CSTAR null, and RUNIN's
+store is 1967 p.95's complex template with the value already in CSTAR,
+so it moves the null codewords into MI and the run ends normally
+(planner's call 107, as found in Task 17: no CMCPY runs, so there is no
+`ERROR IN CMCPY OPERAND` line).
+
+`tests/genie_invert_test.py` compares the printout with a line-by-line
+replica of INVERT (`invert_reference`) within `assert_printout(rel=1e-9,
+abs_tol=1e-11)`, and checks that M·MI is I to 1e-9.

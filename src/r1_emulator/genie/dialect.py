@@ -65,15 +65,33 @@ def refused_1964(line: int, construct: str) -> GenieError:
 
 
 def not_yet(
-    line: int, construct: str, *, milestone: int | None = None
+    line: int,
+    construct: str,
+    *,
+    milestone: int | None = None,
+    needs: str | None = None,
 ) -> GenieError:
     """Return the error for a construct that is not implemented yet.
 
     MILESTONE, when given, names the milestone that will implement it.
+    NEEDS, when given, names the work outside GENIE it waits for, as
+    ``not implemented yet: ACCEPT (needs the console typewriter model)``;
+    a run-time halt uses the same wording after ``GENIE:`` (planner's
+    call 64).
+
+    Raises
+    ------
+    ValueError
+        If both MILESTONE and NEEDS are given: they are exclusive.
     """
+    if milestone is not None and needs is not None:
+        msg = "not_yet: milestone and needs are exclusive (planner's call 64)"
+        raise ValueError(msg)
     message = f"not implemented yet: {construct}"
     if milestone is not None:
         message += f" (milestone {milestone})"
+    if needs is not None:
+        message += f" (needs {needs})"
     return GenieError(line, message)
 
 

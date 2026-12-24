@@ -7,11 +7,14 @@ compiled programs under `run_1967` and assert the printer exactly.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from r1_emulator.cpu import Halt
 from r1_emulator.genie import GenieError
+from r1_emulator.genie import scribe as scribe_module
+from r1_emulator.genie.forms import standard
 from r1_emulator.genie.run import RunResult, run_1967
 from r1_emulator.genie.scribe import (
     LINE,
@@ -25,6 +28,10 @@ from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import float_word, int_to_word, mant_to_int
 
 from .support.genie import compile67
+
+if TYPE_CHECKING:
+    from r1_emulator.cpu import Machine
+    from r1_emulator.spirel import GenieSpirel
 
 PROGRAMS = Path(__file__).parents[1] / "programs" / "genie"
 _BLANK = 0o25
@@ -205,6 +212,97 @@ def test_scribe_runs() -> None:
     vt = result.spirel.lookup("LINCT")
     assert vt is not None
     assert mant_to_int(result.spirel.machine.mem[vt]) == 3
+
+
+def test_scribe_of_a_computed_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1967 p.91: V+V goes on the B6-list as *←P1, so SCRIBE prints its
+    # elements by rows and checks it is standard (call 93), as it does a
+    # named vector.
+    checked: list[str] = []
+
+    def spy(s: GenieSpirel, m: Machine, name: str, at: int) -> bool:
+        checked.append(name)
+        return standard(s, m, name, at)
+
+    monkeypatch.setattr(scribe_module, "standard", spy)
+    result = run(
+        "    EXECUTE VSPACE(V,2)",
+        "    V_1=1.5, V_2=-2.5",
+        "    EXECUTE SCRIBE(V+V,OUT)",
+        "    CC=#END",
+        "OUT FORMAT",
+        "B=+dd.d",
+        define=("VECTOR V",),
+    )
+    assert result.printer == ["B= +3.0", "B= -5.0"]
+    assert checked == ["SCRIB"]
+
+
+def test_scribe_complex_argument() -> None:
+    # Planner's call 101: a complex argument fills two dummies, real then
+    # imaginary (1967 p.91: "each part is treated like a non-complex
+    # parameter").  G is a named pair, 1.0+/2.0 a constant ←Kn, G*G a
+    # computed pair ←Qn, and the count is the words: -@d4 for (G, X, F)
+    # with G two words.
+    result = run(
+        "    G = 1.5+/-2.0",
+        "    X = 3.0",
+        "    EXECUTE SCRIBE(G,X,OUT)",
+        "    EXECUTE SCRIBE(1.0+/2.0,OUT)",
+        "    EXECUTE SCRIBE(G*G,OUT)",
+        "    CC=#END",
+        "OUT FORMAT",
+        "RE=+d.dd IM=+d.dd",
+        define=("COMPLEX G",),
+    )
+    assert result.printer == [
+        "RE=+1.50 IM=-2.00",
+        "RE=+3.00 IM=",
+        "RE=+1.00 IM=+2.00",
+        "RE=-1.75 IM=-6.00",
+    ]
+    ap1 = compile67(
+        wrap(
+            "    G = 1.5+/-2.0",
+            "    EXECUTE SCRIBE(G,OUT)",
+            "    CC=#END",
+            "OUT FORMAT",
+            "dd",
+            define=("COMPLEX G",),
+        )
+    ).ap1.splitlines()
+    k = ap1.index(" TSR *SCRIB")
+    assert ap1[k - 4 : k] == [
+        " Z BAU+2 @*G,B6+1  ; line 5",
+        " Z BAU+2 @*G.,B6+1",
+        " CLA+2 @OUT,B6+1",
+        " CLA+2 -@d3,B6+1",
+    ]
+
+
+def test_scribe_complex_matrix_argument() -> None:
+    # A complex matrix is two codewords (1967 p.91): its real elements by
+    # rows, then its imaginary ones; a computed one (←Qn, the * bit) is
+    # freed after the call, so 300 passes of a FOR loop run.
+    result = run(
+        "    EXECUTE MSPACE(A,1,2)",
+        "    A_(1,1) = 1.0+/2.0",
+        "    A_(1,2) = 3.0+/4.0",
+        "    EXECUTE SCRIBE(A,OUT)",
+        "    FOR I = 1, 1, 300",
+        "    EXECUTE SCRIBE(A+A,OUT) if I = 300",
+        "    REPEAT",
+        "    CC=#END",
+        "OUT FORMAT",
+        "dd.d dd.d",
+        define=("COMPLEX MATRIX A", "INTEGER I"),
+    )
+    assert result.printer == [
+        " 1.0  3.0",
+        " 2.0  4.0",
+        " 2.0  6.0",
+        " 4.0  8.0",
+    ]
 
 
 def test_scribe_code() -> None:

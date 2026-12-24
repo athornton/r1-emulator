@@ -11,12 +11,14 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..asm import assemble
+from ..asm import ap2_name, assemble
 from .analyse import ProgramInfo, analyse_set
+from .analyse_complex import parameter_words
 from .codegen import Generated, Generator
 from .codegen64 import Generator1964
 from .codegen67 import Generator1967
 from .dialect import Dialect
+from .nodes import DefinitionSet, FunctionDef, Program
 from .objfile import CompiledProgram
 from .parser import parse
 from .rules import rules_for
@@ -75,15 +77,20 @@ def _compiled(
 
 
 def _fast_callees(
-    infos: list[ProgramInfo], dialect: Dialect
-) -> frozenset[str]:
-    """Return the programs whose single parameter is a fast register."""
+    sets: list[DefinitionSet], dialect: Dialect
+) -> dict[str, str]:
+    """Return the programs of the compile whose single parameter is a fast
+    register, each with its register (AP1 spelling; planner's call 77).
+    """
     fast = rules_for(dialect).fast_parameters
-    return frozenset(
-        i.name
-        for i in infos
-        if len(i.params) == 1 and i.params[0].name in fast
-    )
+    units: list[Program | FunctionDef] = []
+    for d in sets:
+        units += [*d.programs, *d.functions]
+    return {
+        ap2_name(u.name): ap2_name(u.params[0])
+        for u in units
+        if len(u.params) == 1 and ap2_name(u.params[0]) in fast
+    }
 
 
 def generate_program(
@@ -112,14 +119,26 @@ def compile_source(text: str, dialect: Dialect) -> CompiledSet:
         For an error in the source, or a construct not implemented yet.
     """
     out = CompiledSet(dialect)
-    infos = [i for d in parse(text, dialect) for i in analyse_set(d, dialect)]
-    fast = _fast_callees(infos, dialect)
+    sets = parse(text, dialect)
+    callees = _fast_callees(sets, dialect)
+    infos = [
+        i for d in sets for i in analyse_set(d, dialect, fast_callees=callees)
+    ]
+    fast = frozenset(callees)
+    params = {info.name: info.params for info in infos}
     for info in infos:
+        info.callees = params
         gen = _generate(info, fast)
         own = info.symbols.get(info.name)
         fixed = own.fixed if own is not None else None
         out.programs.append(
-            _compiled(info.name, gen.ap1, gen.refs, fixed, len(info.params))
+            _compiled(
+                info.name,
+                gen.ap1,
+                gen.refs,
+                fixed,
+                parameter_words(info.params),
+            )
         )
         out.ap1 += gen.ap1
         out.comments += info.comments

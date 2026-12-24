@@ -44,16 +44,19 @@ Choices where the manual is silent (each is also noted where it is made):
   store to ←T7ST.
 - A single parameter that is a fast register (T4-T6, B3-B5) is the
   "fast" case of p.77; uses of it in the program are the register.  A
-  call of such a program is refused only when the callee is in the same
-  compile (one file); a call from another file passes T7 unchecked.
+  call of such a program passes the register (planner's call 77;
+  `Generator.call`), checked when the callee is in the same compile; a
+  call from another file passes T7 unchecked.
 - Calls: one argument that is a name or number is loaded with
   ``CLA x,U->T7`` (SUBR word 4); one computed argument goes to T7 by the
   TSR's AUX (REMND word 7).  Several arguments are pushed as SUBR words
   47-50 and 56-61 push them: ``CLA+2 PF+k-1,B6+1`` for a parameter,
   ``Z BAU+2 @NAME,B6+1`` for an internal or named constant,
   ``CLA+2 REF,B6+1`` for an external, and ``STO ←Pn,I->B1`` then
-  ``B1 BNA+2 @Z,B6+1`` for anything else (p.80-81).  ←Pn are numbered
-  through the program, never reused.
+  ``B1 BNA+2 @Z,B6+1`` for anything else (p.80-81); a computed vector
+  or matrix is left at ←Pn and pushed as ``*←Pn``
+  (`nonscalar.NonScalarWalk.push`).  ←Pn are numbered through the
+  program, never reused.
 - Integer arguments of SIN ... COT and FIX are floated; other arguments
   are passed as they are.
 - A store into B1-B5 whose last order has its AUX in use is
@@ -82,6 +85,8 @@ Commands (1964 p.24-30, p.84-87; SP64 p.99):
 
 Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
 
+- A scalar may be subscripted (p.22 rule 9): its word is the indirect
+  word, as a codeword is a vector's (`Generator1964.scalar_codeword`).
 - Subscripts go into B1 ... B5 by p.81's procedure.  An index that is
   a name or number is loaded with ``21740 J,U->B1`` in a formula and with
   CLA for a store (SUBR words 55, 76); an element is then addressed
@@ -95,7 +100,17 @@ Vectors and matrices (1964 p.81-83; SUBR, p.63-65):
 - A non-scalar equation copies a named operand to U* with *220, scales
   it with *226 if a scalar multiplies it (planner's call 10; words
   31-36), and ends with the store template of p.83 (words 37-44).
-  Other non-scalar arithmetic is milestone 3.
+- Other vector and matrix arithmetic is `nonscalar.NonScalarWalk`'s walk
+  (planner's calls 67-70): ``+ - *`` of two non-scalars call *221, *222
+  and *223 (p.55) with B1 or B2 null for an operand in U*; a scalar
+  times a computed non-scalar is *226 on U*; a named integer operand of
+  a floating result is copied to U* with *220 and floated there by
+  *231 (p.56), never floated in place (call 68).  The forms milestone 1
+  compiled keep their code.
+- INV and TRAN (*224, *225) take the argument's ``*`` codeword address
+  in T7 (p.80), a formula's computed into U* and passed as ``@240``,
+  and leave the result in U* (p.78; planner's call 71), as a program
+  with a vector or matrix result does (call 74).
 """
 
 from __future__ import annotations
@@ -103,13 +118,14 @@ from __future__ import annotations
 from typing import override
 
 from ..asm import ap2_name
-from ..spirel import GENIE_ACCUMULATOR
-from .analyse import ProgramInfo, Symbol
-from .codegen import Generator, calls_in, name_order_fields
+from .analyse import ProgramInfo, Symbol, rearrange_in
+from .codegen import mentions, name_order_fields
 from .dialect import Dialect, GenieError
 from .emit import pf
-from .library import FAST_PARAMETERS_1964, LIBRARY_1964, Shape, Type
-from .nodes import Call, Expr, Io, Name, Num, Power
+from .library import Shape, Type
+from .nodes import BinOp, Call, Expr, Io, Name, Num, Power, Sub
+from .nonscalar import NonScalarWalk
+from .rules import RULES_1964
 
 __all__ = ["Generator1964", "generate", "name_order_fields"]
 
@@ -118,12 +134,17 @@ _UNSAVE = 0o137  # UNSAVE, p.77
 _INT_POWER, _FLOAT_POWER = 0o215, 0o216  # p.55
 _IO = 0o212  # the I/O program, p.54
 _STEX = 0o135  # STEX, once activated (p.82-83; SP64 p.40)
-_COPY, _MULTIPLY, _SCALE = 0o220, 0o223, 0o226  # p.55
+_COPY, _ADD, _SUBTRACT, _MULTIPLY = 0o220, 0o221, 0o222, 0o223  # p.55
+_SCALE, _FLOAT = 0o226, 0o231  # p.55-56
 _ROUTINES = {
     "int^int": _INT_POWER,
     "float^float": _FLOAT_POWER,
     "copy": _COPY,
     "scalar product": _MULTIPLY,
+    "add": _ADD,
+    "subtract": _SUBTRACT,
+    "multiply": _MULTIPLY,
+    "float": _FLOAT,
     "scale": _SCALE,
     "io": _IO,
     "stex": _STEX,
@@ -137,13 +158,14 @@ _FLOATED_ARGS = frozenset(
 )
 
 
-class Generator1964(Generator):
+class Generator1964(NonScalarWalk):
     """The code of one 1964 GENIE program (1964 p.76-89)."""
 
-    library = LIBRARY_1964
-    fast_parameters = FAST_PARAMETERS_1964
+    rules = RULES_1964
+    library = RULES_1964.library
+    fast_parameters = RULES_1964.fast_parameters
     floated_args = _FLOATED_ARGS
-    accumulator = GENIE_ACCUMULATOR  # U* (p.82)
+    accumulator = RULES_1964.accumulator  # U* (p.82)
 
     @override
     def frame(self) -> None:
@@ -153,12 +175,50 @@ class Generator1964(Generator):
     @override
     def parameter_operand(self, sym: Symbol) -> str:
         """Parameter k through its word on the B6-list, ``*PF+d(k-1)``."""
-        return "*" + pf(sym.param_index)
+        return "*" + self.parameter_word_operand(sym)
+
+    @override
+    def parameter_word_operand(self, sym: Symbol) -> str:
+        """Parameter k's word on the B6-list, ``PF+d(k-1)`` (p.77)."""
+        return pf(sym.param_index)
 
     @override
     def single_parameter_label(self, sym: Symbol) -> str:
         """Store a single scalar parameter at ←T7ST (REMND word 2)."""
         return "←T7ST"
+
+    @override
+    def scalar_codeword(self, sym: Symbol) -> str:
+        """Return the operand of a subscripted scalar, ``S_(i,j)``, its
+        indices already in B1 ... Bn.
+
+        1964 p.22 rule 9: "any operand may be subscripted by as many as
+        five integer operands ... The operand which is subscripted will
+        be indirectly addressed after the integer subscripts are loaded
+        into B1, ..., B5 from left to right"; p.81: "any variable may be
+        subscripted", a subscripted variable being, "in the sense of
+        SPIREL", an array, addressed through its codeword.
+
+        RECONSTRUCTION scalar-subscript-1964: the order that reaches a
+        subscripted scalar's element. Evidence: 1964 p.22 rule 9 and p.81
+        above; BMO VII-5: an indirect word's own BM bits and ``*`` bit go
+        on forming the address. No page shows the code for any kind of
+        storage. Ours: the scalar's word is the indirect word, as a
+        codeword is a vector's: ``*S`` for a scalar with an address of
+        its own (an internal, a LET constant, a single stored parameter
+        at ←T7ST, T4-T7, SL and IL, or a preloaded T register); one
+        reached through a word of its own (an external's reference word,
+        a parameter's word on the B6-list), held in a B register, or a
+        label's address, is copied to ←SUB after the indices are loaded,
+        with nothing between the copy and its use, and reached as
+        ``*←SUB``.  No bound is checked (none is named on p.22 or p.81).
+        """
+        text = self.value(sym)
+        if not text.startswith(("*", "@")):
+            return "*" + text
+        self.emit("CLA", text)
+        self.emit("STO", self.scratch("←SUB"))
+        return "*←SUB"
 
     @override
     def routine(self, key: str) -> str:
@@ -172,36 +232,211 @@ class Generator1964(Generator):
         """Call a library function by its fixed codeword, and a program
         by its reference word (``@*REF``, p.80) or its LET codeword.
 
-        INV, TRAN and other vector and matrix results are milestone 3.
+        A vector or matrix result, INV's and TRAN's (*224, *225) or a
+        program's, is left in U* (p.78; planner's calls 71 and 74), so it
+        is generated only where `accumulate` wants it there.
         """
         key = ap2_name(c.name)
+        accumulate = self.accumulating()
         lib = self.library.get(key)
         if lib is not None:
-            if key in ("INV", "TRAN"):
-                self.not_yet(f"{c.name} (milestone 3)")
-            if isinstance(lib.result, Shape) and not lib.explicit_only:
-                self.not_yet("vector and matrix results")
+            if isinstance(lib.result, Shape) and not (
+                lib.explicit_only or accumulate
+            ):
+                raise AssertionError(c)  # analysis types it a non-scalar
             return self.routine(key)
-        if key in self.fast_callees:
-            # How a 1964 caller loads a fast parameter is not in our
-            # sources (p.77 gives only the callee's side).  Only a
-            # callee in the same compile is known to be fast: a call
-            # across files passes T7, and is not caught.
-            self.not_yet(f"a call of {c.name}, whose parameter is fast")
         sym = self.symbol(c.name)
-        if sym.shape is not Shape.SCALAR:
-            self.not_yet("vector and matrix results")
+        if sym.shape is not Shape.SCALAR and not accumulate:
+            raise AssertionError(c)  # EXECUTE accumulates it (`command`)
         if sym.fixed is not None:
             return f"@*{sym.fixed:o}"
         return "@*" + self.ref(sym)
 
     @override
-    def nonscalar_assign(self, target: Symbol, value: Expr) -> None:
-        """INV and TRAN are milestone 3; see `Generator.nonscalar_assign`."""
-        for n in calls_in(value):
-            if ap2_name(n) in ("INV", "TRAN"):
-                self.not_yet(f"{n} (milestone 3)")
-        super().nonscalar_assign(target, value)
+    def single(self, arg: Expr, key: str, target: str) -> None:
+        """Pass a vector or matrix formula to a library function, such as
+        ``INV(A+B)``'s, by computing it into U* and passing ``@240``,
+        U*'s codeword address (p.80, p.82; planner's call 71); the rest,
+        a program's computed argument too, as `NonScalarWalk.single`.
+        """
+        if (
+            key in self.library
+            and not isinstance(arg, Name)
+            and self.shape_of(arg) is not Shape.SCALAR
+        ):
+            self.accumulate(rearrange_in(self.info, arg), self.type_of(arg))
+            self.emit("CLA", f"@{self.accumulator:o}", "U->T7")
+            self.tsr(target)
+            return
+        super().single(arg, key, target)
+
+    @override
+    def type_of(self, e: Expr) -> Type:
+        """Return E's type; TRAN's result has its argument's (1964 p.14:
+        the transpose of A; planner's call 71), INV's is floating.
+        """
+        if isinstance(e, Call) and ap2_name(e.name) == "TRAN" and e.args:
+            return self.type_of(e.args[0])
+        return super().type_of(e)
+
+    # -------------------------------------------------------- non-scalars
+
+    @override
+    def scalar(self, sym: Symbol) -> None:
+        """Check that analysis left no vector or matrix as a scalar."""
+        if sym.shape is not Shape.SCALAR:
+            raise AssertionError(sym.name)
+
+    @override
+    def scalar_product(self, e: BinOp) -> None:
+        """Code an operation with a non-scalar operand in a formula.
+
+        ``V1 * V2`` of two named vectors is milestone 1's ``CLA
+        V1,U->B1``, ``CLA V2,U->B2``, ``TSR *223``, the result in U (SUBR
+        words 24-30), whatever their types (planner's call 68); the rest
+        is `nonscalar_binop`.
+        """
+        left, right = self.nonscalar(e.left), self.nonscalar(e.right)
+        if (
+            e.op == "*"
+            and left is not None
+            and right is not None
+            and left.shape is right.shape is Shape.VECTOR
+        ):
+            self.to_b(left, "B1")
+            self.to_b(right, "B2")
+            self.tsr(self.routine("scalar product"))
+            return
+        self.nonscalar_binop(e)
+
+    @override
+    def nonscalar_assign(self, target: Symbol | Sub, value: Expr) -> None:
+        """Code a vector or matrix equation: `make_accumulator`, then
+        `store_nonscalar`.
+        """
+        self.make_accumulator(target, value)
+        self.store_nonscalar(target)
+
+    @override
+    def make_accumulator(self, target: Symbol | Sub, value: Expr) -> None:
+        """Leave the value of a vector or matrix equation in U*, for
+        `store_nonscalar` to store by the template of p.83 (words 37-44).
+
+        The forms milestone 1 compiled keep their code: a named operand
+        is copied to U* (*220, p.83), since *226 consumes its operand
+        (planner's call 10; SUBR words 31-33); a named operand times a
+        scalar is copied, then ``LDR`` the scalar and ``R TSR *226``
+        (words 34-36), or the scalar computed into U.  Every other value
+        is `accumulate`'s.  A call's result, INV's, TRAN's or a
+        program's, is stored as it comes, as a named copy is: ``T =
+        TRAN(K)`` keeps K's integers (planner's call 71).
+        """
+        value = rearrange_in(self.info, value)
+        if (sym := self.nonscalar(value)) is not None:
+            self.copy_to_accumulator(sym)
+        elif (named := self.named_times_scalar(value)) is not None:
+            sym, scalar = named
+            self.copy_to_accumulator(sym)
+            self.scale(scalar)
+        elif isinstance(value, Call):
+            self.accumulate(value, self.type_of(value))
+        else:
+            self.accumulate(value, self.held_type(target))
+
+    @override
+    def store_nonscalar(self, target: Symbol | Sub) -> None:
+        """Store U* in TARGET by the template of p.83.  A non-scalar
+        RESULT is left in U* (p.78), not stored: the caller takes it from
+        there (planner's call 74).
+        """
+        if isinstance(target, Sub) or target.fixed != self.accumulator:
+            super().store_nonscalar(target)
+
+    def named_times_scalar(self, value: Expr) -> tuple[Symbol, Expr] | None:
+        """Return the named non-scalar and the scalar of VALUE if it is
+        their product, the scalar mentioning no non-scalar: milestone 1's
+        ``W = 2.0 V``.
+        """
+        if not isinstance(value, BinOp) or value.op != "*":
+            return None
+        left, right = self.nonscalar(value.left), self.nonscalar(value.right)
+        if (left is None) == (right is None):
+            return None
+        scalar = value.right if left is not None else value.left
+        sym = left or right
+        if sym is None or mentions(scalar, self.nonscalar):
+            return None
+        if self.shape_of(scalar) is not Shape.SCALAR:
+            return None
+        return sym, scalar
+
+    @override
+    def float_operand(self, sym: Symbol) -> None:
+        """Float a named integer non-scalar in U*: copied there by *220,
+        then floated in place by ``Z TSR *231,U->B1`` (p.56, p.82).  *231
+        is never aimed at the named operand, which would turn the user's
+        integers into floats (planner's call 68).
+        """
+        self.copy_to_accumulator(sym)
+        self.tsr(self.routine("float"), "U->B1", setu="Z")
+
+    @override
+    def scaled(
+        self, nonscalar: Expr, scalar: Expr, key: str, want: Type
+    ) -> None:
+        """Code a scalar times a non-scalar inside a formula: *226
+        (p.55), which multiplies by a floating scalar (planner's call 69).
+
+        A named non-scalar with a scalar that mentions no non-scalar is
+        copied and scaled as milestone 1 does (`scale`).  Otherwise a
+        computed scalar is computed first and kept in a temporary, the
+        non-scalar is made in U*, B1 is cleared (*226 of U*), and the
+        scalar comes back to U by the TSR's SETU or from the B6-list.
+        """
+        del key  # 1964 has no non-scalar division (analysis refuses it)
+        named = self.nonscalar(nonscalar)
+        if named is not None and not mentions(scalar, self.nonscalar):
+            self.copy_to_accumulator(named)
+            self.scale(scalar)
+            return
+        text = self.operand(scalar, Type.FLOAT)
+        temp = ""
+        if text is None:
+            self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
+            temp = self.save()
+        self.accumulate(nonscalar, want)
+        self.emit("SB1", "@Z")
+        if text is not None:
+            self.emit("LDR", text)
+            self.tsr(self.routine("scale"), setu="R")
+        elif temp == "B6":
+            self.emit("CLA", "B6-1", "B6-1")
+            self.tsr(self.routine("scale"))
+        else:
+            self.tsr(self.routine("scale"), setu=temp)
+            self.free.append(temp)
+            self.free.sort()
+
+    @override
+    def copy_to_accumulator(self, sym: Symbol) -> None:
+        """Copy a named non-scalar to U* (p.83: CLA A,U->B2; Z TSR *220)."""
+        self.to_b(sym, "B2")
+        self.tsr(self.routine("copy"), "U->B1", setu="Z")
+
+    @override
+    def scale(self, scalar: Expr) -> None:
+        """U* times a floating scalar: *226 with the scalar in U and B1
+        null (SUBR words 34-35).  A computed scalar may have used B1, so
+        B1 is cleared after it.
+        """
+        text = self.operand(scalar, Type.FLOAT)
+        if text is not None:
+            self.emit("LDR", text)
+            self.tsr(self.routine("scale"), setu="R")
+            return
+        self.gen(rearrange_in(self.info, scalar), Type.FLOAT, top=True)
+        self.emit("SB1", "@Z")
+        self.tsr(self.routine("scale"))
 
     @override
     def light(self, power: Power, line: int) -> None:
@@ -288,9 +523,8 @@ def generate(info: ProgramInfo, dialect: Dialect) -> str:
     Raises
     ------
     GenieError
-        For a construct this milestone does not generate yet, ``"not
-        implemented yet: <what>"`` (INV and TRAN add ``" (milestone
-        2)"``); for 1967 GENIE, which `compiler.generate_program`
+        For a construct not generated yet, ``"not implemented yet:
+        <what>"``; for 1967 GENIE, which `compiler.generate_program`
         generates.
     """
     if dialect is not Dialect.GENIE_1964:

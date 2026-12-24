@@ -117,20 +117,45 @@ def test_objfile_round_trip() -> None:
     assert program(cs, "F").refs == ((program(cs, "F").end + 3, 2),)
 
 
-def test_inv_and_tran_are_milestone_2() -> None:
-    for line in ("    EXECUTE INV(A)", "    B = TRAN(A)"):
-        src = wrap("F(W).=SEQ", line, "END", define=("MATRICES A,B",))
-        with pytest.raises(GenieError, match="milestone 3"):
-            compile64(src)
-
-
-def test_not_implemented_yet_is_reported() -> None:
-    src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
+def test_inv_and_tran() -> None:
+    # Rewritten from test_inv_and_tran_are_milestone_2 by the plan's
+    # ruling (milestone 3, Task 5): TRAN takes A's codeword address in T7
+    # and leaves the result in U* (planner's call 71), which p.83's store
+    # template stores; INV may be used only implicitly (call 72).
+    src = wrap("F(W).=SEQ", "    B = TRAN(A)", "END", define=("MATRICES A,B",))
+    lines = [
+        line.split(";")[0].strip()
+        for line in compile64(src).programs[0].ap1.splitlines()
+    ]
+    at = lines.index("TSR @*225")
+    assert lines[at - 1] == "CLA A,U->T7"
+    assert lines[at + 1 : at + 6] == [
+        "CLA B,U->B1",
+        "Z TSR @*135,U->B2",
+        "Z LDR-> 240,R->B2",
+        "R STO @B1",
+        "B1 RPA,WTG B2",
+    ]
+    src = wrap("F(W).=SEQ", "    EXECUTE INV(A)", "END", define=("MATRIX A",))
     with pytest.raises(
-        GenieError,
-        match=r"vector and matrix arithmetic \(milestone 3\)",
+        GenieError, match=r"INV may be used only implicitly \(1964 p\.14\)"
     ):
         compile64(src)
+
+
+def test_vector_sum_compiles_to_221() -> None:
+    # Rewritten from test_not_implemented_yet_is_reported by the plan's
+    # ruling (milestone 3, Task 4): the sum milestone 2 refused compiles.
+    src = wrap("F(V).=SEQ", "    W = V + V", "END", define=("VECTORS V,W",))
+    lines = [
+        line.split(";")[0].strip()
+        for line in compile64(src).programs[0].ap1.splitlines()
+    ]
+    at = lines.index("TSR @*221")
+    assert lines[at - 2] == "CLA PF,U->B1"
+    assert lines[at - 1] == "CLA PF,U->B2"
+    # then p.83's store template, after the SPF of a PF program
+    assert lines[at + 1 : at + 3] == ["SPF @*END+1", "CLA W,U->B1"]
 
 
 def test_1967_generates() -> None:
@@ -289,18 +314,33 @@ def test_reference_word_right_after_a_fast_end() -> None:
     assert p.refs == ((g, 1),)
 
 
-def test_call_of_a_fast_parameter_program_is_not_yet() -> None:
+def test_call_of_a_fast_parameter_program() -> None:
+    # Ruled rewrite (the plan's Global Constraints, Task 7): a call of a
+    # fast-parameter program passes the callee's own register, whose
+    # value also goes to T7 (planner's call 77; reconstruction fast-call).
     text = wrap(
         "F(T5).=SEQ",
         "    RESULT = T5 + 1.0",
         "END",
         "K(W).=SEQ",
-        "    RESULT = F(W)",
+        "    T5 = W",
+        "    RESULT = F(T5)",
         "END",
         define=("FUNCTION F",),
     )
-    with pytest.raises(GenieError, match=r"not implemented yet: .*fast"):
-        compile64(text)
+    cs = compile64(text)
+    s = GenieSpirel1964()
+    install(s)
+    load_all(s, cs)
+    halt = s.execute("K", [float_word(2.5)])
+    assert halt is Halt.HTR, s.machine.halt_detail
+    assert s.machine.a[7] == float_word(3.5)  # RESULT, in T7 (p.78)
+    other = text.replace("RESULT = F(T5)", "RESULT = F(W)")
+    with pytest.raises(GenieError) as err:
+        compile64(other)
+    assert err.value.message == (
+        "F's parameter is the fast register T5; pass T5 itself (1964 p.76)"
+    )
 
 
 def _orders(ap1: str) -> list[str]:

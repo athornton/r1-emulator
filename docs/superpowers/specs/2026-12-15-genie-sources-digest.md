@@ -434,6 +434,7 @@ The general FOR code computes and stores the increment and final value, then tes
 ### Formula rearrangement (p.103)
 
 - **Reordering.** Constants move left, and complex terms move left ordered by how many temporaries they need.
+  *Erratum, 2026-12-23 (planner's call 111):* p.103's "complex terms" are compound subterms, not complex numbers.
 - **Effect on results.** This changes the order of floating-point evaluation. To fix the order, the coder names each subterm.
 
 ### Fast-register use by the compiler (p.102)

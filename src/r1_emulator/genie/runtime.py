@@ -13,8 +13,9 @@ module holds what they have in common, typed against `GenieSpirel`:
 - DATA's reader of decimal numbers (`read_decimal`), with the integer
   limit and exponent letters of each dialect (1964 p.31: 2^15, ``e`` or
   ``*``; 1967 p.38: 2^14, ``*``, planner's call 56);
-- PUNCH and READ of a scalar in SPIREL's tagged hexad form
-  (`punch_scalar`, `read_scalar`; planner's call 14);
+- PUNCH and READ in SPIREL's tagged hexad form, of a scalar
+  (`punch_scalar`, `read_scalar`; planner's call 14) and of a vector or
+  matrix (`punch_array`, `read_array`; planner's call 73);
 - vectors and matrices in their standard forms, made through the
   transcribed STEX (`call_stex`, `create`, `cells`, `rows`).
 
@@ -41,7 +42,7 @@ from ..devices import (
     FLEX_UPPER_CASE,
     octal_word_frames,
 )
-from ..spirel import codeword
+from ..spirel import DITTO, DITTO_BITS, codeword
 from ..word import (
     SHORT_MASK,
     WORD_MASK,
@@ -52,6 +53,7 @@ from ..word import (
     oc_add,
 )
 from .library import Shape
+from .reconstruction import used, used_by
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -59,8 +61,11 @@ if TYPE_CHECKING:
     from ..spirel import GenieSpirel
 
 __all__ = [
+    "DITTO",
+    "DITTO_BITS",
     "INTEGER_RANGE",
     "NAME_BITS",
+    "PROGRAM_FORM",
     "SL14",
     "STAR",
     "Operand",
@@ -70,12 +75,14 @@ __all__ = [
     "array_control",
     "array_dimensions",
     "call_stex",
+    "ccontrol",
     "cells",
     "control",
     "create",
     "data_array",
     "decode_parameter",
     "dimensions",
+    "error_line",
     "fail",
     "fill",
     "float_result",
@@ -83,8 +90,10 @@ __all__ = [
     "format_number",
     "number",
     "print_lines",
+    "punch_array",
     "punch_scalar",
     "punch_words",
+    "read_array",
     "read_decimal",
     "read_scalar",
     "read_words",
@@ -106,6 +115,7 @@ _PUNCH_CONTROL = 0o00001_0040_0000_00000  # planner's call 14
 # (SP68 p.20-21): a scalar's, a standard vector's, a standard matrix's.
 _SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM = 0o0040, 0o0240, 0o0440
 _READ_FORMS = (_SCALAR_FORM, _VECTOR_FORM, _MATRIX_FORM)
+PROGRAM_FORM = 0o0140  # a program block's (reconstruction function-punch)
 
 
 @dataclass(frozen=True)
@@ -116,6 +126,16 @@ class StandIn:
     name: str  # e.g. "SIN"
     routine: Callable[[GenieSpirel, Machine], None]
     source: str  # e.g. "1964 p.14, p.54"
+    reconstruction: str | None = None
+    """The id of the reconstruction the routine is as a whole, if it is
+    one (planner's call 114); running it records the id.
+    """
+
+    def run(self, s: GenieSpirel, m: Machine) -> None:
+        """Run the routine on S, recording its reconstruction if any."""
+        if self.reconstruction is not None:
+            used(s, self.reconstruction)
+        self.routine(s, m)
 
 
 @dataclass(frozen=True)
@@ -132,9 +152,42 @@ class Operand:
 
 
 def fail(m: Machine, message: str) -> None:
-    """Stop the run with ``"GENIE: <message>"`` (planner's call 13)."""
+    """Stop the run with ``"GENIE: <message>"`` (planner's call 13).
+
+    RECONSTRUCTION error-halts: what a runtime routine does with an
+    error that no page covers. Evidence: the 1964 notes name the Genie
+    SPIREL routines and what they compute (1964 p.14, p.54-55) but not
+    what they did on an error; LIB67 p.4-5 and the routines' pages give
+    the 1967 library's listed errors, which print a line and go on
+    (reconstruction library-error-line), and say nothing of others,
+    such as a result too large for a word. Ours: the run stops,
+    `Halt.HANG` with the detail ``GENIE: <message>``, the message our
+    own unless it cites a page; the printed lines are kept.
+    """
+    used_by(m, "error-halts")
     m.halt = Halt.HANG
     m.halt_detail = f"GENIE: {message}"
+
+
+def error_line(m: Machine, name: str, what: str) -> None:
+    """Print the library's error line ``ERROR IN NAME WHAT`` and go on
+    (LIB67 p.4-5; planner's call 32).  WHAT is ``OPERAND``,
+    ``DIMENSIONS``, ``SINGULAR``, ``DEPENDENT``, ``PARAMETERS``,
+    ``LIMITS`` or ``ARGUMENT x``.  `matrices` exports
+    it as `matrices.error_line`; `forms` takes it from here.
+
+    RECONSTRUCTION library-error-line: what the 1967 library prints for
+    an error. Evidence: LIB67 p.4-5 and the routines' pages (p.88 FIX,
+    p.96 INV, p.103 MADD and others) say that a routine "prints error
+    message" and give the result; the message's text, ←ERPR's, is lost
+    (planner's call 32). Ours: the printer line ``ERROR IN NAME WHAT``,
+    WHAT being ``ARGUMENT x`` with x as PRINT prints it, ``OPERAND``,
+    ``DIMENSIONS``, ``SINGULAR``, ``DEPENDENT`` (ORTHOG), ``PARAMETERS``
+    (FFTC's forbidden combinations, LIB67 p.87) or ``LIMITS`` (FTRAN's
+    and ITRAN's, p.91, p.98), and the run goes on.
+    """
+    used_by(m, "library-error-line")
+    m.printer.lines.append(f"ERROR IN {name} {what}")
 
 
 def return_via_pf(m: Machine) -> None:
@@ -213,6 +266,19 @@ def format_lines(
     vector, a row per matrix row.  None is a null codeword, which prints
     the name line only.  NAME is as the parameter word holds it, in its
     AP1 spelling: ``h`` prints as ``.H`` (call 8).
+
+    RECONSTRUCTION print-layout-1964: the lines PRINT makes in 1964
+    GENIE. Evidence: 1964 p.32 has PRINT put named scalars and
+    non-scalars on the line printer, labelled by their names, but gives
+    no layout; SP64 p.21 gives SPIREL's decimal print forms, and BMO
+    XI-5 makes a word with exponent field +0 an integer; the parameter
+    word has no room for a type (planner's call 8). Ours: the name in
+    six columns, then ``+4.690000000000e+01`` for a float and ``+d...``
+    for an integer (``-0`` for minus zero); a vector or matrix is a line
+    with its name, then lines of up to five numbers, each right-aligned
+    in 19 columns, led by the octal index of the first (``i,j`` for a
+    matrix); a null codeword prints the name line only; Booleans print
+    as integers (TRUE ``-0``, FALSE ``-1``); names in their AP1 spelling.
     """
     if shape is Shape.SCALAR:
         if rows is None:
@@ -239,6 +305,7 @@ def print_lines(s: GenieSpirel, operand: Operand) -> list[str]:
     A vector or matrix is read through its codeword; its ``*`` bit tells
     a matrix (1964 p.82).  A null codeword prints the name only.
     """
+    used(s, "print-layout-1964")
     mem = s.machine.mem
     if operand.kind == "scalar":
         return format_lines(
@@ -260,15 +327,48 @@ def control(s: GenieSpirel, m: Machine) -> None:
     """
     b6 = m.b[6]
     n_at, wxyz_at, r_at, f = (m.mem[b6 - k] & SHORT_MASK for k in (4, 3, 2, 1))
+    if not _control(s, m, (n_at, wxyz_at, r_at), [f]):
+        return
+    m.b[6] = b6 - 4
+    return_via_pf(m)
+
+
+def ccontrol(s: GenieSpirel, m: Machine) -> None:
+    """CCONTROL(N,WXYZ,R,CNAME): CONTROL applied "to the real then the
+    imaginary part of a named complex quantity" (LIB67 p.39).  CNAME is
+    two words on the B6-list (LIB67 p.17), the real part's address and
+    the imaginary part's, each taken as CONTROL takes f.
+    """
+    b6 = m.b[6]
+    n_at, wxyz_at, r_at, re, im = (
+        m.mem[b6 - k] & SHORT_MASK for k in (5, 4, 3, 2, 1)
+    )
+    if not _control(s, m, (n_at, wxyz_at, r_at), [re, im]):
+        return
+    m.b[6] = b6 - 5
+    return_via_pf(m)
+
+
+def _control(
+    s: GenieSpirel,
+    m: Machine,
+    fields: tuple[int, int, int],
+    targets: Sequence[int],
+) -> bool:
+    """Apply CONTROL's word, its fields n, WXYZ and r read through the
+    addresses FIELDS, to each address of TARGETS in turn; return False
+    after stopping the run for a form not done.
+    """
+    n_at, wxyz_at, r_at = fields
     n = mant_to_int(m.mem[n_at]) & SHORT_MASK
     wxyz = m.mem[wxyz_at] & 0o7777
     r = mant_to_int(m.mem[r_at]) & SHORT_MASK
     if wxyz != 0o4010 or r:
         fail(m, "CONTROL form not implemented")
-        return
-    s.print_hexads(n, f)
-    m.b[6] = b6 - 4
-    return_via_pf(m)
+        return False
+    for f in targets:
+        s.print_hexads(n, f)
+    return True
 
 
 # --------------------------------------------------------- parameter words
@@ -353,8 +453,11 @@ _ENDS = {FLEX_CR, FLEX_TAB}
 
 
 # The case DATA's reader is in, kept from item to item: a tape is typed
-# with a shift only where the case changes.  Lower case at first.
-_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, bool] = (
+# with a shift only where the case changes.  Lower case at first on each
+# tape: the state is kept with the count of the tape it was read from,
+# and a tape mounted since starts again in lower case.  Tape added behind
+# the unread frames (`place_tape`) is more of the same tape.
+_DATA_UPPER: weakref.WeakKeyDictionary[GenieSpirel, tuple[int, bool]] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -364,25 +467,42 @@ def read_decimal(
 ) -> int | str:
     """Read one DATA number; return its word, or an error message.
 
-    The reader is in lower case at first, as SPIREL's decimal tapes
-    begin (SP64 p.32); case shifts change the case, which holds from one
-    item to the next, and are not part of a number.  Spaces are skipped,
-    and CR, tab or comma ends a number (1964 p.31, 1967 p.38, planner's
-    call 17).  Ends before the first character are skipped (our choice).
-    A ``.`` or an exponent makes it floating; otherwise it is an integer,
-    below INTEGER_LIMIT in size.  EXPONENTS are the letters that may
-    start an exponent: ``"e*"`` in 1964 (SP64 p.32), ``"*"`` in 1967
-    (p.38), where an ``e`` is planner's call 56's error.
+    The reader is in lower case at the start of each tape, as SPIREL's
+    decimal tapes begin (SP64 p.32); case shifts change the case, which
+    holds from one item to the next, and are not part of a number.
+    Spaces are skipped, and CR, tab or comma ends a number (1964 p.31,
+    1967 p.38, planner's call 17).  Ends before the first character are
+    skipped (our choice).  A ``.`` or an exponent makes it floating;
+    otherwise it is an integer, below INTEGER_LIMIT in size.  EXPONENTS
+    are the letters that may start an exponent: ``"e*"`` in 1964 (SP64
+    p.32), ``"*"`` in 1967 (p.38), where an ``e`` is planner's call 56's
+    error.
+
+    RECONSTRUCTION data-reader: how DATA's reader takes the frames
+    around and between numbers. Evidence: 1964 p.31 names CR, tab and
+    comma as the ends of a number, and 1967 p.38 the same; SP64 p.32
+    has SPIREL's decimal tapes begin in lower case; no page says what
+    the reader does with spaces, with ends before a number, with a case
+    shift from one item to the next, or with ``-0``. Ours: spaces are
+    skipped; ends before a number's first character are skipped; the
+    reader starts each tape in lower case and a case shift holds from
+    one item to the next of the same tape; the integer ``-0`` is stored
+    as +0 (planner's call 17).
     """
+    used(s, "data-reader")
     tape = Tape(m)
-    upper = _DATA_UPPER.get(s, False)
+    mounts = m.reader.mounts
+    kept, upper = _DATA_UPPER.get(s, (mounts, False))
+    if kept != mounts:
+        upper = False  # a tape mounted since
     text = ""
     while True:
         frame = tape.frame()
         if frame is None:
             return "DATA: the data tape ended"
         if frame in (FLEX_LOWER_CASE, FLEX_UPPER_CASE):
-            upper = _DATA_UPPER[s] = frame == FLEX_UPPER_CASE
+            upper = frame == FLEX_UPPER_CASE
+            _DATA_UPPER[s] = mounts, upper
             continue
         if frame == FLEX_SPACE:
             continue
@@ -444,7 +564,22 @@ def punch_words(
     a CR and each word as 9 hexads and a tag triad (4, no tag), the words
     adjacent, then the checksum of them all as 9 hexads (SP68 p.60-62;
     planner's call 14).
+
+    RECONSTRUCTION punch-tape-form: the frames PUNCH punches, for a
+    scalar, vector or matrix, in 1964 and 1967. Evidence:
+    1964 p.32 has PUNCH punch "in SPIREL's form" for READ to read back,
+    and SP64 p.31-32 gives the tagged hexad form, its tag triads and
+    checksum; SP68 p.20-21 gives the read control words, mode y = 4,
+    without explaining R's first triad, and SP68 p.61 has a spill of 25
+    before the data; no page gives the control word GENIE's PUNCH
+    writes. Ours: the control word ``00001 0040 0000 00000`` for a
+    scalar, ``nnnnn 0240 0000 00000`` for a standard vector and
+    ``nnnnn 0440 cccc 00000`` for a standard matrix, the columns in the
+    12-bit R field, each after a CR; a CR and the name as 5 hexads; one
+    CR as the spill before the words; the words with tag triad 4 (no
+    tag); the checksum. READ takes only this form (`read_words`).
     """
+    used_by(m, "punch-tape-form")
     frames = octal_word_frames(control)
     frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
     total = 0
@@ -462,21 +597,27 @@ def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:
 
 
 def read_words(
-    m: Machine, name: str, name_bits: int
+    m: Machine, name: str, name_bits: int, *, program: bool = False
 ) -> tuple[int, list[int]] | str:
     """READ a named block as `punch_words` writes it (1964 p.33).
 
     Return the control word and the words, or an error.  The control
     word must be one PUNCH writes: ``00001 0040``, ``nnnnn 0240`` or
-    ``nnnnn 0440 cccc``, with F null.
+    ``nnnnn 0440 cccc``, with F null (reconstruction punch-tape-form);
+    for a PROGRAM, ``nnnnn 0140 kkkk`` (reconstruction function-punch).
     """
+    used_by(m, "punch-tape-form")
     tape = Tape(m)
-    control = _read_control(tape, name)
+    control = _read_control(tape, name, program=program)
     if isinstance(control, str):
         return control
     dims = array_dimensions(control)
     count = (
-        1 if dims is None else dims[0] * (1 if dims[1] is None else dims[1])
+        control >> 39 & SHORT_MASK
+        if program
+        else 1
+        if dims is None
+        else dims[0] * (1 if dims[1] is None else dims[1])
     )
     if tape.frame() != FLEX_CR or tape.hexads(5) != name_bits >> 24:
         return f"READ {name}: the tape holds another name"
@@ -500,8 +641,10 @@ def read_words(
     return control, words
 
 
-def _read_control(tape: Tape, name: str) -> int | str:
-    """Read a control word PUNCH writes; return it, or an error."""
+def _read_control(tape: Tape, name: str, *, program: bool) -> int | str:
+    """Read a control word PUNCH writes; return it, or an error.  A
+    PROGRAM's is ``nnnnn 0140 kkkk 00000``, with k at most n.
+    """
     if tape.frame(skip_case=True) != FLEX_CR:
         return f"READ {name}: no control word"
     control = 0
@@ -512,6 +655,12 @@ def _read_control(tape: Tape, name: str) -> int | str:
         control = control << 3 | digit
     n = control >> 39 & SHORT_MASK
     wxyz = control >> 27 & 0o7777
+    if program:
+        if wxyz != PROGRAM_FORM or control & SHORT_MASK or not n:
+            return f"READ {name}: the tape holds no program"
+        if control >> 15 & 0o7777 > n:
+            return f"READ {name}: control word {control:018o} not read"
+        return control
     if (
         control & SHORT_MASK
         or wxyz not in _READ_FORMS
@@ -529,6 +678,9 @@ def read_scalar(m: Machine, operand: Operand, name_bits: int) -> str | None:
     if isinstance(got, str):
         return got
     control, words = got
+    if array_dimensions(control) is not None:
+        used_by(m, "read-shape")
+        return f"READ {operand.name}: the tape holds a vector or matrix"
     if control != _PUNCH_CONTROL:
         return f"READ {operand.name}: control word {control:018o} not read"
     m.mem[operand.address] = words[0]
@@ -560,6 +712,67 @@ def array_dimensions(control: int) -> tuple[int, int | None] | None:
     if form == _MATRIX_FORM:
         return n, control >> 15 & 0o7777
     return None
+
+
+def punch_array(
+    s: GenieSpirel,
+    m: Machine,
+    name_bits: int,
+    words: Sequence[Sequence[int]],
+    shape: Shape,
+) -> None:
+    """PUNCH a vector or matrix whose WORDS are by row (a vector one
+    row), in SPIREL's tagged form with `array_control`'s control word
+    (1964 p.32; 1967 p.39-40; reconstruction punch-tape-form).
+    """
+    del s
+    if shape is Shape.VECTOR:
+        dims: tuple[int, int | None] = (len(words[0]), None)
+    else:
+        dims = (len(words), len(words[0]) if words else 0)
+    flat = [w for row in words for w in row]
+    punch_words(m, array_control(dims), name_bits, flat)
+
+
+def read_array(
+    s: GenieSpirel,
+    m: Machine,
+    operand: Operand,
+    name_bits: int,
+    then: Callable[[Machine], None],
+) -> None:
+    """READ a vector or matrix as `punch_array` punches it, made anew
+    through STEX (1964 p.33; 1967 p.39-40; SP68 p.20-21); then THEN.  An
+    error stops the run, and THEN is not called.
+
+    RECONSTRUCTION read-shape: what READ makes of a name. Evidence: 1964
+    p.33 and 1967 p.39-40 have READ read back what PUNCH punched, by
+    name; the parameter word has no room for a shape (planner's call 8),
+    and no page says what READ does when the tape's shape is not the
+    name's. Ours: a vector or matrix tape replaces the variable with
+    what the tape holds, whatever was declared; a scalar's tape read
+    into a vector or matrix stops the run with ``READ V: the tape holds
+    a scalar``, and a vector's or matrix's read into a scalar with
+    ``READ V: the tape holds a vector or matrix`` (planner's call 73).
+    """
+    used(s, "read-shape")
+    got = read_words(m, operand.name, name_bits)
+    if isinstance(got, str):
+        fail(m, got)
+        return
+    control, words = got
+    dims = array_dimensions(control)
+    if dims is None:
+        fail(m, f"READ {operand.name}: the tape holds a scalar")
+        return
+    cols = dims[1] or len(words)
+    values = [words[k : k + cols] for k in range(0, len(words), cols)]
+
+    def made(m: Machine) -> None:
+        fill(s, operand.address, values)
+        then(m)
+
+    create(s, m, operand.address, dims, made)
 
 
 # ---------------------------------------------------------- non-scalars

@@ -15,11 +15,11 @@ from r1_emulator.era import Era
 from r1_emulator.genie.compiler import split_ap1
 from r1_emulator.genie.dialect import ERA_REFUSED
 from r1_emulator.genie.objfile import loads
+from r1_emulator.genie.reconstruction import note
 from r1_emulator.genie.run import run
 
-from .genie_programs67_test import run_pfit
 from .genie_programs_test import subr_printout
-from .support.genie import assert_printout
+from .support.genie import assert_printout, run_pfit
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
 POLY_LINES = [
@@ -121,7 +121,15 @@ def test_genie_1967_runs(
         argv = ["genie", str(driver), *era, "--run", "--data", str(data)]
         assert main(argv) == 0
         out = capsys.readouterr()
-        assert out.err == ""
+        # The run's note on reconstructions is all (planner's call 114).
+        used = [
+            "data-reader",
+            "fix-1967-range",
+            "print-layout-1967",
+            "run-tape-reader",
+            "stex-1968",
+        ]
+        assert out.err.splitlines() == [note(used)]
         assert_printout(out.out.splitlines(), SCALARS_LINES)
 
 
@@ -249,7 +257,9 @@ def test_genie_entry_in_source_spelling(
     argv = ["genie", str(src), "--era", "1963", "--run"]
     for spelling in ("Px", "P.X"):
         assert main([*argv, "--entry", spelling]) == 0
-        assert capsys.readouterr().err == ""
+        # PRINT's 1964 layout is a reconstruction (call 113), so the run
+        # ends with its note (call 114); the user ruled this edit.
+        assert capsys.readouterr().err == note(["print-layout-1964"]) + "\n"
 
 
 def test_genie_default_entry_takes_one_parameter(
@@ -285,9 +295,12 @@ def test_genie_unread_data(
     assert main([*argv, "--entry", "POLY", "--data", str(data)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err.strip() == (
-        f"{data}: the run ended before reading all of the data"
-    )
+    # The run ends with the note on reconstructions (planner's call 114),
+    # edited by the user's standing ruling on milestone-1 tests.
+    assert captured.err.splitlines() == [
+        f"{data}: the run ended before reading all of the data",
+        note(["run-tape-stop"]),
+    ]
 
 
 def test_genie_1967_pfit(
@@ -306,8 +319,9 @@ def test_genie_1967_pfit(
         == 0
     )
     out = capsys.readouterr()
-    assert out.err == ""
-    assert out.out.splitlines() == run_pfit("1967-pfit.data").printer
+    pfit_run = run_pfit("1967-pfit.data")
+    assert out.err.splitlines() == [note(pfit_run.reconstructions)]
+    assert out.out.splitlines() == pfit_run.printer
     header = pfit.with_suffix(".oct").read_text().splitlines()[0]
     assert header.split()[-1] == "prefix=10"
 
@@ -359,9 +373,21 @@ def test_genie_run_keeps_output_on_abnormal_halt(
         "                       0.21000          0.10000          0.00000",
         "",
     ]
-    assert out.err.splitlines()[-1] == (
-        "halted: hang up (unassigned order) GENIE: DATA: the data tape ended"
-    )
+    assert out.err.splitlines()[-2:] == [
+        "halted: hang up (unassigned order) GENIE: DATA: the data tape ended",
+        note(
+            [
+                "data-reader",
+                "error-halts",
+                "fix-1967-range",
+                "format-rules",
+                "format-storage",
+                "run-tape-reader",
+                "save-frame-1968",
+                "stex-1968",
+            ]
+        ),
+    ]
 
 
 def test_genie_1964_file_without_era(
@@ -378,7 +404,19 @@ def test_genie_1964_file_without_era(
     assert main(argv) == 0
     out = capsys.readouterr()
     comment = "equating unlike types: VPRIME is floating point, right side"
-    assert out.err.splitlines() == [f"{subr}: line 29: {comment} is integer"]
+    assert out.err.splitlines() == [
+        f"{subr}: line 29: {comment} is integer",
+        note(
+            [
+                "data-reader",
+                "fix-1967-range",
+                "print-layout-1967",
+                "run-tape-reader",
+                "save-frame-1968",
+                "stex-1968",
+            ]
+        ),
+    ]
     assert out.out.splitlines() == [
         # SUBR's values in the 1967 layout (1967 p.38)
         "DATA SC",
@@ -400,19 +438,24 @@ def test_genie_1964_file_without_era(
     )
 
 
-def test_genie_not_yet_message(
+def test_genie_deferred_message(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Milestone 3's Task 19: nothing is refused as not implemented yet
+    # but what waits for work outside GENIE (planner's calls 64 and 65).
+    # ACCEPT compiles and halts the run, reported as any halt is.
     src = tmp_path / "x.genie"
     src.write_text(
-        "    DEFINE\nP(Z).=SEQ\n    COMPLEX G\n    G = 1.0\nEND\n"
+        "    DEFINE\nP(Z).=SEQ\n    A = 1.0\n    ACCEPT A\nEND\n"
         "    DEFINE\nLEAVE\n"
     )
-    assert main(["genie", str(src)]) == 1
-    assert capsys.readouterr().err.strip() == (
-        f"{src}: line 3: not implemented yet: COMPLEX (milestone 3)"
+    assert main(["genie", str(src), "--run"]) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[0].startswith("halted: ")
+    assert err[0].endswith(
+        " GENIE: not implemented yet: ACCEPT (needs the console typewriter"
+        " model)"
     )
-    assert not src.with_suffix(".oct").exists()
 
 
 def test_genie_entry_help(capsys: pytest.CaptureFixture[str]) -> None:
