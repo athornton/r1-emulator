@@ -2534,7 +2534,9 @@ def test_task19_routines_in_a_loop_do_not_leak() -> None:
             "    Q_1 = Q_2 + Q_2",
             "    E = (Q_1)_3",
             "    B_(1,2) = E",
-            "    EXECUTE CONTROL(0,+4010,0,E)",
+            # LIB67 p.61: a scalar's N field must be 1 (planner's call
+            # 115; coordinator's ruling, 2026-12-23: was N = 0).
+            "    EXECUTE CONTROL(1,+4010,0,E)",
             "    REPEAT",
             define=(
                 *_G,
@@ -2549,11 +2551,24 @@ def test_task19_routines_in_a_loop_do_not_leak() -> None:
         ok(result)
         results.append(result)
     once, many = results
-    for result in results:
+    for passes, result in zip((1, 300), results, strict=True):
         assert result.spirel.machine.b[6] == result.spirel.b6_start
         # STEX's REORGANIZATION lines (call 21) aside; X is spelt X.
+        # CONTROL prints E's real part, then its imaginary part, in
+        # hexads (LIB67 p.39); E changes from pass to pass, so the last
+        # pass's lines are checked.
         lines = [x for x in result.printer if x != "REORGANIZATION"]
-        assert lines == ["DATA X.", "DATA Y"]
+        e_at = result.spirel.define_pair("E")
+        e_lines = [
+            "".join(
+                printer_char(result.spirel.machine.mem[at] >> k & 0o77)
+                for k in range(48, -1, -6)
+            ).rstrip()
+            for at in (e_at, e_at + 1)
+        ]
+        assert lines[:2] == ["DATA X.", "DATA Y"]
+        assert len(lines) == 2 + 2 * passes
+        assert lines[-2:] == e_lines
         assert values_of(result, "T")[0] == pytest.approx([0.0] * 5, abs=1e-9)
         e = result.spirel.define_pair("E")
         g = dft([1, 2, 0, -1], -1)

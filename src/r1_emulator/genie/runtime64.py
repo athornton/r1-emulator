@@ -6,8 +6,8 @@ need are written here in Python from what the notes and the compile
 listings say of them, and registered in `STAND_INS`; `install` puts them
 in a `GenieSpirel1964` and names each in ``stand_ins_named``.  What the
 1964 and 1967 runtimes share (printing, parameter words, DATA's reader,
-PUNCH and READ, CONTROL, the standard vectors and matrices) is in
-`runtime`.  None of this is the original code.
+PUNCH and READ, the standard vectors and matrices) is in `runtime`, and
+CONTROL in `control`.  None of this is the original code.
 
 Conventions (1964 p.14, p.54-56, p.80; REMND and SUBR listings p.62-65):
 
@@ -41,6 +41,7 @@ from ..cpu import SL, Halt, Machine
 from ..spirel import GENIE_ACCUMULATOR
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
+from .control import control64
 from .library import Shape
 from .matrices import (
     _product,
@@ -59,7 +60,6 @@ from .runtime import (
     StandIn,
     accumulator_or,
     call_stex,
-    control,
     create,
     data_array,
     decode_parameter,
@@ -682,7 +682,7 @@ def _registry() -> dict[int, StandIn]:
         StandIn(0o225, "TRAN", _tran, "1964 p.14, p.54, p.78, p.80"),
         StandIn(0o226, "scalar times non-scalar", _scale, "1964 p.55, p.82"),
         StandIn(0o227, "EVEN", _even, "1964 p.14, p.55"),
-        StandIn(0o230, "CONTROL", control, "1964 p.14, p.36, p.80"),
+        StandIn(0o230, "CONTROL", control64, "1964 p.14, p.36, p.80"),
         StandIn(0o231, "float a non-scalar", _float, "1964 p.56, p.82"),
     ]
     return {e.number: e for e in entries}

@@ -75,9 +75,7 @@ __all__ = [
     "array_control",
     "array_dimensions",
     "call_stex",
-    "ccontrol",
     "cells",
-    "control",
     "create",
     "data_array",
     "decode_parameter",
@@ -101,6 +99,7 @@ __all__ = [
     "result_word",
     "return_via_pf",
     "rows",
+    "tagged_frames",
 ]
 
 NAME_BITS = ((1 << 30) - 1) << 24  # bits 1-30: the name in hexads
@@ -315,62 +314,6 @@ def print_lines(s: GenieSpirel, operand: Operand) -> list[str]:
     return format_lines(operand.name, shape, rows(s, operand.address))
 
 
-# ------------------------------------------------------------- CONTROL
-
-
-def control(s: GenieSpirel, m: Machine) -> None:
-    """CONTROL(n,+WXYZ,r,f): build a control word (1964 p.80; LIB67 p.61).
-
-    Each parameter on the B6-list is an address: n, WXYZ and r are read
-    through theirs, and f is the address itself.  Only the hexad print
-    form 4010 is done, as *126 would (SP64 p.20-21).
-    """
-    b6 = m.b[6]
-    n_at, wxyz_at, r_at, f = (m.mem[b6 - k] & SHORT_MASK for k in (4, 3, 2, 1))
-    if not _control(s, m, (n_at, wxyz_at, r_at), [f]):
-        return
-    m.b[6] = b6 - 4
-    return_via_pf(m)
-
-
-def ccontrol(s: GenieSpirel, m: Machine) -> None:
-    """CCONTROL(N,WXYZ,R,CNAME): CONTROL applied "to the real then the
-    imaginary part of a named complex quantity" (LIB67 p.39).  CNAME is
-    two words on the B6-list (LIB67 p.17), the real part's address and
-    the imaginary part's, each taken as CONTROL takes f.
-    """
-    b6 = m.b[6]
-    n_at, wxyz_at, r_at, re, im = (
-        m.mem[b6 - k] & SHORT_MASK for k in (5, 4, 3, 2, 1)
-    )
-    if not _control(s, m, (n_at, wxyz_at, r_at), [re, im]):
-        return
-    m.b[6] = b6 - 5
-    return_via_pf(m)
-
-
-def _control(
-    s: GenieSpirel,
-    m: Machine,
-    fields: tuple[int, int, int],
-    targets: Sequence[int],
-) -> bool:
-    """Apply CONTROL's word, its fields n, WXYZ and r read through the
-    addresses FIELDS, to each address of TARGETS in turn; return False
-    after stopping the run for a form not done.
-    """
-    n_at, wxyz_at, r_at = fields
-    n = mant_to_int(m.mem[n_at]) & SHORT_MASK
-    wxyz = m.mem[wxyz_at] & 0o7777
-    r = mant_to_int(m.mem[r_at]) & SHORT_MASK
-    if wxyz != 0o4010 or r:
-        fail(m, "CONTROL form not implemented")
-        return False
-    for f in targets:
-        s.print_hexads(n, f)
-    return True
-
-
 # --------------------------------------------------------- parameter words
 
 
@@ -582,13 +525,24 @@ def punch_words(
     used_by(m, "punch-tape-form")
     frames = octal_word_frames(control)
     frames += [FLEX_CR, *_hexad_frames(name_bits >> 24, 5), FLEX_CR]
-    total = 0
-    for word in words:
-        frames += [*_hexad_frames(word, 9), _NO_TAG]
-        total = oc_add(total, _checksum(word, _NO_TAG), 54)
-    frames += _hexad_frames(total, 9)
+    frames += tagged_frames([(word, 0) for word in words])
     for frame in frames:
         m.punch.punch(frame)
+
+
+def tagged_frames(words: Sequence[tuple[int, int]]) -> list[int]:
+    """Return the frames of WORDS, each a (word, tag) pair, in SPIREL's
+    hexad with tags and checksum form: each word as 9 hexads and its tag
+    triad (1-3, or 4 for no tag), the words adjacent, then the checksum
+    of them all as 9 hexads (SP64 p.31-32).
+    """
+    frames: list[int] = []
+    total = 0
+    for word, tag in words:
+        triad = tag or _NO_TAG
+        frames += [*_hexad_frames(word, 9), triad]
+        total = oc_add(total, _checksum(word, triad), 54)
+    return [*frames, *_hexad_frames(total, 9)]
 
 
 def punch_scalar(m: Machine, operand: Operand, name_bits: int) -> None:

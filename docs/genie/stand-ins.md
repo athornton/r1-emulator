@@ -43,7 +43,7 @@ The routines below are Python, not R1 code.
 | \*225 | TRAN | 1964 p.14, p.54, p.78, p.80 | as INV; the transpose, of A's type; a null matrix or a vector stops the run |
 | \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
 | \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
-| \*230 | CONTROL | 1964 p.14, p.36, p.80 | four addresses on the B6-list, dropped; only the hexad print form 4010; returns through PF |
+| \*230 | CONTROL | 1964 p.14, p.36, p.80; SP64 p.20-21 | four addresses on the B6-list, dropped; composes `nnnnn wxyz rrrr fffff` and does the print forms `40y0` and `44y0` (y = 0, 1, 3) and the punch forms `5040` and `5440`; x other than 0 or 4, or x = 0 with N = 0, stops the run (call 115); returns through PF |
 | \*231 | float a non-scalar | 1964 p.56, p.82 | floats the integer elements of the non-scalar at (B1) (null: U\*) in place; returns through PF |
 | trampoline | | | one word where STEX returns to a stand-in that called it |
 
@@ -76,7 +76,7 @@ Every routine called by TSR returns through PF.
 | EVEN, ODD | LIB67 p.83, p.126 | integer in T7 → U, T7: TRUE (−0) or FALSE (−1) |
 | FXEXP | LIB67 p.92; 1967 p.25 | base in U, integer power in R → U, T7 (call 40) |
 | FLEXP | LIB67 p.89 | base in U, floating power in R → U, T7, by LOG and EXP |
-| CONTR | LIB67 p.61; 1964 p.80 | N, WXYZ, R, NAME on the B6-list, dropped; only the hexad print form 4010 |
+| CONTR | LIB67 p.61; SP68 p.13-16, p.32 | N, WXYZ, R, NAME on the B6-list, dropped; composes the control word and does the print forms `40yz` and `44yz` (y = 0, 1, 3; z = 0, 2, 3) and the punch forms `504z` and `544z` (z = 0, 1); x other than 0 or 4, or x = 0 with N = 0, prints `ERROR IN CONTROL PARAMETERS` and goes on (call 115) |
 | VSPAC | LIB67 p.156; call 47 | A, N on the B6-list, dropped; A made of N zeros |
 | MSPAC | LIB67 p.123; call 47 | A, R, C on the B6-list, dropped; A made of R×C zeros |
 | MCOPY | LIB67 p.108; 1967 p.95 | copy at (B1) (null: U\*), original at (B2) |
