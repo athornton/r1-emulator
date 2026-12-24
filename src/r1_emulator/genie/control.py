@@ -32,12 +32,12 @@ from typing import TYPE_CHECKING
 
 from ..cpu import SL
 from ..devices import FLEX_CR, octal_word_frames
-from ..word import SHORT_MASK, mant_to_int
+from ..spirel import codeword
+from ..word import SHORT_MASK, WORD_MASK, mant_to_int
 from .library import ARRAY_MARK
 from .reconstruction import used_by
 from .runtime import (
     SL14,
-    STAR,
     error_line,
     fail,
     format_number,
@@ -65,6 +65,14 @@ _ZERO_INDEX = 0o7777  # R for the 0th word of a block (SP68 p.3)
 _OCTAL, _HEXAD, _DECIMAL = 0, 1, 3
 _PER_LINE = {_OCTAL: 4, _HEXAD: 12, _DECIMAL: 5}
 _TAGGED = 4  # punch mode y = 4: hexad with tags and checksum
+# A codeword's fields other than its length and address, for a standard
+# vector, a standard matrix and a standard matrix's row (`runtime.create`).
+_SHAPE_BITS = WORD_MASK & ~(SHORT_MASK << 39 | SHORT_MASK)
+_VECTOR = codeword(0, 0, index=1, modifiers=("B1",))
+_MATRIX = codeword(
+    0, 0, index=1, modifiers=("B1",), indirect=True, codewords=True
+)
+_ROW = codeword(0, 0, index=1, modifiers=("B2",))
 
 
 def compose(n: int, wxyz: int, r: int, f: int) -> int:
@@ -322,22 +330,38 @@ def _punch(s: GenieSpirel, m: Machine, cw: int, *, monitor: bool) -> bool:
 
 def standard_shape(s: GenieSpirel, f: int) -> tuple[int, int | None] | None:
     """Return (rows, columns) of a standard matrix labelled at F, (length,
-    None) of a vector, None for anything else.
+    None) of a standard vector, None for anything else.
+
+    The codewords' fields other than length and address must be those
+    `runtime.create` gives: a vector's index 1 and B1, a matrix's the
+    a-bit and ``*`` bit too, its rows' index 1 and B2 (1964 p.82; SP68
+    p.6-7); and every block must lie in memory.
     """
-    word = s.machine.mem[f]
-    if word == 0:
+    mem = s.machine.mem
+    shape = mem[f] & _SHAPE_BITS
+    length = _length_in_memory(s, f)
+    if length is None or shape not in {_VECTOR, _MATRIX}:
         return None
-    first, length = s.block(f)
-    if not word & ARRAY_MARK:
+    if shape == _VECTOR:
         return length, None
-    if not word & STAR:
-        return None
+    first = s.block(f)[0]
     widths = set()
     for k in range(length):
-        row = s.machine.mem[first + k]
-        if row == 0 or row & ARRAY_MARK:
+        row = first + k
+        width = _length_in_memory(s, row)
+        if mem[row] & _SHAPE_BITS != _ROW or width is None:
             return None
-        widths.add(s.block(first + k)[1])
+        widths.add(width)
     if len(widths) != 1:
         return None
     return length, widths.pop()
+
+
+def _length_in_memory(s: GenieSpirel, at: int) -> int | None:
+    """Return the length of the block labelled at AT, None if it is 0 or
+    the block runs past the top of memory.
+    """
+    first, length = s.block(at)
+    if not length or first + length > s.machine.rules.memory_top + 1:
+        return None
+    return length

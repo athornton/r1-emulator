@@ -15,7 +15,9 @@ import pytest
 from r1_emulator.asm import assemble, name_word
 from r1_emulator.cpu import Halt
 from r1_emulator.devices import FLEX_CR, FLEX_FEED, FLEX_TAB, octal_word_frames
+from r1_emulator.genie.control import standard_shape
 from r1_emulator.genie.run import RunResult, run_1964
+from r1_emulator.genie.runtime import cells
 from r1_emulator.genie.runtime64 import install
 from r1_emulator.spirel import (
     ACTIVATE_STEX,
@@ -24,6 +26,7 @@ from r1_emulator.spirel import (
     TABLE_LENGTH,
     VALUE_TABLE,
     GenieSpirel1964,
+    codeword,
     run_tape,
 )
 from r1_emulator.word import float_word, int_to_word
@@ -379,3 +382,120 @@ def test_cntxt_items_are_punched_by_their_kind() -> None:
     for program in ("TP", "PR"):
         n = s.block(s.lookup(program) or 0)[1]
         assert items[program] == n << 39 | 0o0140 << 27
+
+
+# ------------------------------------------- what the reader replaces
+
+
+def _owners(s: GenieSpirel1964) -> list[int]:
+    """Return the codeword address in each active header of STEX's domain
+    (programs/spirel-154-stex.md: an inactive header holds its length in
+    bits 1-15, an active one its codeword's address).
+    """
+    mem = s.machine.mem
+    header, last, out = mem[0o101] & 0o77777, mem[0o102] & 0o77777, []
+    while header < last:
+        word = mem[header]
+        if word >> 39:
+            header += word >> 39 & 0o77777
+        else:
+            out.append(word & 0o77777)
+            header += (mem[word & 0o77777] >> 39 & 0o77777) + 1
+    return out
+
+
+def _read_run_tape(s: GenieSpirel1964, frames: list[int]) -> None:
+    s.machine.reader.mount([*octal_word_frames(ACTIVATE_STEX), *frames])
+    s.machine.start(SPIREL_ENTRY)
+    assert s.machine.run(1_000_000) is Halt.HTR, s.machine.halt_detail
+
+
+def test_control_punch_is_read_back_at_its_codeword() -> None:
+    # CONTROL's punch with monitoring (SL14 off) is read back into the
+    # same place by the run-tape reader (reconstruction
+    # control-punch-form): 0240 and 0440 with F set.
+    cs = compile64(
+        wrap(
+            "    DATA V,M",
+            "    EXECUTE CONTROL(0,+5440,0,V)",
+            "    EXECUTE CONTROL(0,+5440,0,M)",
+            define=("VECTOR V", "MATRIX M"),
+        )
+    )
+    a = run_1964(
+        cs.programs, data="3, 1.0, 2.0, 3.0\n2, 2, 4.0, 5.0, 6.0, 7.0\n"
+    )
+    ok(a)
+    b = GenieSpirel1964()
+    install(b)
+    _read_run_tape(b, a.punch)
+    for name, shape in (("V", (3, None)), ("M", (2, 2))):
+        at = a.spirel.lookup(name) or 0
+        assert standard_shape(b, at) == shape
+        got = [b.machine.mem[x] for row in cells(b, at) for x in row]
+        want = [
+            a.spirel.machine.mem[x] for row in cells(a.spirel, at) for x in row
+        ]
+        assert got == want
+        assert at in _owners(b)
+
+
+def test_standard_shape_takes_only_standard_codewords() -> None:
+    s = _program_layout()
+    mem, top = s.machine.mem, s.machine.rules.memory_top
+    assert standard_shape(s, 0o262) is None  # a program is not a vector
+    matrix = codeword(
+        2, 0o5007, index=1, modifiers=("B1",), indirect=True, codewords=True
+    )
+    mem[0o5000] = matrix
+    mem[0o5010] = codeword(2, 0o5017, index=1, modifiers=("B2",))
+    mem[0o5011] = codeword(2, 0o5021, index=1, modifiers=("B2",))
+    assert standard_shape(s, 0o5000) == (2, 2)
+    # A row of a vector's form is not a standard matrix's row.
+    mem[0o5011] = codeword(2, 0o5021, index=1, modifiers=("B1",))
+    assert standard_shape(s, 0o5000) is None
+    # Nor is one past the top of memory: no IndexError reaching it.
+    mem[0o5011] = codeword(4, top - 1, index=1, modifiers=("B2",))
+    assert standard_shape(s, 0o5000) is None
+
+
+def test_a_scalar_read_by_name_frees_the_block_it_replaces() -> None:
+    b = GenieSpirel1964()
+    install(b)
+    _read_run_tape(
+        b,
+        [
+            *item(3 << 39 | 0o0240 << 27, "VV", V_WORDS),
+            *item(0o00001_0040_0000_00000, "VV", [int_to_word(5)]),
+        ],
+    )
+    vt = b.lookup("VV") or 0
+    assert b.machine.mem[vt] == int_to_word(5)
+    assert vt not in _owners(b)
+
+
+def test_a_program_read_by_name_abandons_what_stex_does_not_own() -> None:
+    s = GenieSpirel1964()
+    install(s)
+    old = assemble(" ORG\n CLA @7,U->T5\n TRA @PF\n END\n").block()
+    s.load_program("PA", old)  # loaded by TAKE, below FIRSTEX
+    mem = s.machine.mem
+    pa = s.lookup("PA") or 0
+    first, _ = s.block(pa)
+    before = mem[first - 1]  # the word before PA's block
+    # A scalar whose value looks like a codeword of a block at 5000.
+    qq = s.define("QQ")
+    mem[qq] = codeword(3, 0o5000)
+    mem[0o4777] = 0o1234
+    words = assemble(" ORG\n CLA @6,U->T5\n TRA @PF\n END\n").block()
+    control = len(words) << 39 | 0o0140 << 27
+    _read_run_tape(
+        s,
+        [*item(control, "PA", words), *item(control, "QQ", words)],
+    )
+    assert mem[first - 1] == before
+    assert mem[0o4777] == 0o1234
+    for at in (pa, qq):
+        assert at in _owners(s)
+        new, n = s.block(at)
+        assert mem[new : new + n] == words

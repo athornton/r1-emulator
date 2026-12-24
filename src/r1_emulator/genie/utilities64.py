@@ -26,9 +26,13 @@ initial index 0 when R gives no B-modification).
 correct control words these tapes hold (SP64 p.16-19), so that a context
 tape can be read back: ``nnnnn 0040 0000 fffff`` (N words from F) and
 ``nnnnn 11y0 0000 fffff`` (correct the first N words of the block at F,
-y = 4 from tape or y = 2 zeros), and, with F null and the name after the
-control word, a scalar, standard vector or matrix, or program as above,
-loaded by name.  None of this is the original code.
+y = 4 from tape or y = 2 zeros), ``nnnnn 0240 0000 fffff`` and
+``nnnnn 0440 cccc fffff`` (a standard vector or matrix labelled at F, as
+CONTROL's punch has them with monitoring), and, with F null and the name
+after the control word, a scalar, standard vector or matrix, or program
+as above, loaded by name.  What the codeword address labelled before is
+freed through STEX if it is an active STEX block, and abandoned
+otherwise.  None of this is the original code.
 """
 
 from __future__ import annotations
@@ -83,15 +87,12 @@ _CORRECT_ZEROS = 0o1120  # correct with SPIREL's zeros, mode 2
 
 type Kind = Literal["scalar", "array", "program"]
 
-# A codeword's fields other than its length and address: a 1964 program
-# (initial index 0, no B-mods), a standard vector (index 1, B1) and a
-# standard matrix (with the a-bit and * bit too; 1964 p.82).
+# A codeword's fields other than its length and address, for a 1964
+# program (initial index 0, no B-mods; 1964 p.82).
 _SHAPE_BITS = WORD_MASK & ~(SHORT_MASK << 39 | SHORT_MASK)
 _PROGRAM = codeword(0, 0)
-_ARRAYS = (
-    codeword(0, 0, index=1, modifiers=("B1",)),
-    codeword(0, 0, index=1, modifiers=("B1",), indirect=True, codewords=True),
-)
+# STEX's domain runs from FIRSTEX to LASTEX (SP64 p.13; SP68 p.76).
+_FIRSTEX, _LASTEX = 0o101, 0o102
 
 
 def _kind(s: GenieSpirel, at: int) -> Kind | None:
@@ -123,7 +124,7 @@ def _kind(s: GenieSpirel, at: int) -> Kind | None:
     shape = word & _SHAPE_BITS
     if shape == _PROGRAM:
         return "program" if first >= FIRST_BLOCK else None
-    if shape in _ARRAYS and standard_shape(s, at) is not None:
+    if standard_shape(s, at) is not None:
         return "array"
     return None
 
@@ -297,19 +298,13 @@ def read_control(s: GenieSpirel, m: Machine, control: int) -> bool | None:
     r = control >> 15 & 0o7777
     f = control & SHORT_MASK
     tape = Tape(m)
+    if f and wxyz in {_ABSOLUTE_READ, _CORRECT_TAPE, _CORRECT_ZEROS}:
+        return _read_at(s, m, tape, control) if n and not r else None
     if f:
-        if (
-            r
-            or not n
-            or wxyz
-            not in {
-                _ABSOLUTE_READ,
-                _CORRECT_TAPE,
-                _CORRECT_ZEROS,
-            }
-        ):
+        dims = array_dimensions(control)
+        if dims is None or not n or (dims[1] is None) == bool(r):
             return None
-        return _read_at(s, m, tape, control)
+        return _array_at(s, m, tape, control, dims)
     if wxyz == PROGRAM_FORM and not r and n:
         return _load_named(s, m, tape, "program", (n, None))
     if control == SCALAR_CONTROL:
@@ -368,29 +363,108 @@ def _load_named(
     if got is None:
         return False
     vt, words = got
-    if kind == "scalar":
-        m.mem[vt], m.tags[vt] = words[0]
-        return True
+    return _load(s, m, vt, kind, dims, words=words)
+
+
+def _array_at(
+    s: GenieSpirel,
+    m: Machine,
+    tape: Tape,
+    control: int,
+    dims: tuple[int, int | None],
+) -> bool:
+    """Read a standard vector or matrix of DIMS, labelled by the codeword
+    at F, as CONTROL's punch has it with monitoring (reconstruction
+    control-punch-form): a CR and the tagged words.
+    """
+    used(s, "control-punch-form")
+    f = control & SHORT_MASK
+    who = f"run tape: control word {control:018o}"
+    if f > m.rules.memory_top:
+        fail(m, f"{who} reaches past memory")
+        return False
+    if tape.frame(skip_case=True) != FLEX_CR:
+        fail(m, f"{who}: no words")
+        return False
+    words = read_tagged(tape, dims[0] * (dims[1] or 1), who)
+    if isinstance(words, str):
+        fail(m, words)
+        return False
+    return _load(s, m, f, "array", dims, words=words)
+
+
+def _owns_block(s: GenieSpirel, at: int) -> bool:
+    """Whether the codeword at AT labels an active block in STEX's domain.
+
+    STEX's header of an active block, the word before it, holds the
+    address of the block's codeword (``programs/spirel-154-stex.md``), so
+    a word at AT that only looks like a codeword, a scalar's value or
+    the codeword of a block TAKE loaded below FIRSTEX, does not.
+    """
+    mem = s.machine.mem
+    if not mem[at]:
+        return False
+    header = s.block(at)[0] - 1
+    first_ex, last_ex = mem[_FIRSTEX] & SHORT_MASK, mem[_LASTEX] & SHORT_MASK
+    return first_ex <= header < last_ex and mem[header] == at
+
+
+def _load(
+    s: GenieSpirel,
+    m: Machine,
+    vt: int,
+    kind: Kind,
+    dims: tuple[int, int | None],
+    *,
+    words: list[tuple[int, int]],
+) -> bool:
+    """Put WORDS, as KIND of DIMS, at the codeword address VT.
+
+    What VT labels now goes: an active STEX block is freed through STEX,
+    anything else is abandoned, as `blocks.read_program` does, so that
+    STEX is never given a word that labels none of its blocks.  Return
+    as `read_control` does.
+    """
+    if not _owns_block(s, vt):
+        m.mem[vt] = 0
+        if kind == "scalar":
+            m.mem[vt], m.tags[vt] = words[0]
+            return True
     m.b[7] = s.reader  # STEX returns to the reader through PF
-
-    def filled(m: Machine) -> None:
-        flat = [a for row in cells(s, vt) for a in row]
-        for a, (word, tag) in zip(flat, words, strict=True):
-            m.mem[a], m.tags[a] = word, tag
-
-    def made(m: Machine, first: int) -> None:
-        if first == 0:
-            s.no_room("READ")
-            return
-        for k, (word, tag) in enumerate(words):
-            m.mem[first + k], m.tags[first + k] = word, tag
-        m.mem[vt] = codeword(len(words), first)
-
-    if kind == "array":
-        create(s, m, vt, dims, filled)
+    if kind == "scalar":
+        call_stex(s, m, vt, 0, lambda m, _: _put(m, [vt], words))
+    elif kind == "array":
+        create(
+            s,
+            m,
+            vt,
+            dims,
+            lambda m: _put(m, [a for row in cells(s, vt) for a in row], words),
+        )
     else:
-        call_stex(s, m, vt, len(words), made)
+        call_stex(s, m, vt, len(words), lambda m, f: _made(s, m, vt, f, words))
     return False
+
+
+def _put(m: Machine, at: list[int], words: list[tuple[int, int]]) -> None:
+    """Store WORDS, with their tags, at the addresses AT."""
+    for a, (word, tag) in zip(at, words, strict=True):
+        m.mem[a], m.tags[a] = word, tag
+
+
+def _made(
+    s: GenieSpirel,
+    m: Machine,
+    vt: int,
+    first: int,
+    words: list[tuple[int, int]],
+) -> None:
+    """Fill a program's new block at FIRST and label it at VT."""
+    if first == 0:
+        s.no_room("READ")
+        return
+    _put(m, list(range(first, first + len(words))), words)
+    m.mem[vt] = codeword(len(words), first)
 
 
 def _named_words(

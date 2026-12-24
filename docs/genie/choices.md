@@ -458,6 +458,10 @@ These are choices on edge cases the pages do not reach:
 - **A VT entry of 0** is punched as a scalar of 0: it may be a scalar, a null vector or a program not loaded, and reading it back leaves 0 there in each case.
 - **The reader's read and correct forms** do not monitor with SL14 off or compare with SL15 on (SP64 p.15, p.17); a named item read by the reader replaces what its VT entry labels through STEX, which must be active, as for READ.
 - **The 1964 run-tape reader reads SP64 p.16-19's absolute-read, correct and load-by-name forms,** so SMBLZ's and CNTXT's tapes read back; a run tape holding one of them, which stopped before with `unknown control word`, now loads it.
+  It also reads the `0240` and `0440` forms with F set that CONTROL's punch writes with monitoring, so that tape reads back into the same place.
+- **What a loaded item replaces:** if the codeword address labels an active STEX block (its header, the word before it, holds that address), the block is freed through STEX; anything else there, a scalar's value or a block TAKE loaded below FIRSTEX, is abandoned, as 1967's READ of a function does.
+- **A program goes to tape with its reference words as linked,** absolute VT addresses, and is loaded by name with no relinking: CNTXT's context tape (1964 p.52) puts ST and VT back in their order first, so its reference words hold.
+  A program loaded by name into a run whose ST is in another order refers to other entries, as on the machine.
 
 ## Settled in milestone 4 without work
 
