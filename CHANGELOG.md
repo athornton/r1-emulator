@@ -6,6 +6,30 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.6.0'></a>
+## 0.6.0 (2026-12-24)
+
+### New features
+
+- 1964 GENIE (`--era 1963`) now has its vector and matrix arithmetic: `+`, `-` and products of vectors and matrices, scalar multiples, INV and TRAN, vector and matrix results of programs, conditional vector and matrix equations, and PUNCH and READ of vectors and matrices, each by the 1964 notes' runtime routines (\*221-\*231). Errors the notes do not cover stop the run with a `GENIE:` message.
+- 1967 GENIE has complex numbers: COMPLEX scalars, vectors, matrices and ARRAYs, `x+/y` and `x-/y`, arithmetic and powers, the complex library (RE, IM, MOD, CONJ, POLAR, CARTN, ITIMES, the complex elementary functions, CINV, CTRAN, CDET, CSOLN and their matrix forms), complex parameters, results and calls, and complex PRINT, DATA, PUNCH, READ, DPUNCH, INPUT and OUTPUT. The manual's INVERT, a complex matrix inverse (1967 p.75-81), runs as printed with a driver in `programs/genie/`.
+- The rest of the 1967 GENIE library runs: MEAN, STNDV, MAX, MIN, CHISQ, QCONF, MODUL and RANDM; CONVL, CRCOR, ORTHOG, VREV, DIAG and TTAKE; MINDEX, MINSERT, MPATCH, MTAKE and ATAKE; FFT, FFTC, RTRAN, FTRAN and ITRAN; and PLOT on the line printer. Calls of fast-parameter programs compile, and PUNCH and READ take a function's program block. Where the manuals leave what a routine did open, the behaviour is a marked reconstruction, listed in `docs/genie/reconstructions.md`, and `r1 genie --run` names the reconstructions a run used on standard error. ACCEPT and DISPLAY are deferred until the emulator models the console typewriter and the storage scope.
+- GENIE's CONTROL and CCONTROL compose the whole SPIREL control word and print a block in octal, hexad or decimal, or punch it in hexad with tags and checksum, in both dialects; a 1967 word breaking LIB67 p.61's rule prints `ERROR IN CONTROL PARAMETERS` and the run goes on.
+- GENIE's PUNCH writes each word's own tag and READ stores it (SP64 p.31), so a tagged block punched and read back keeps its tags.
+- The 1964 utility programs SMBLZ (\*172) and CNTXT (\*174) run, built from 1964 p.52-53, and the 1964 run-tape reader reads SPIREL's absolute-read, correct and load-by-name control words, so their tapes read back.
+- 1967 GENIE multiplies out an integer raised to a constant power 1-7, as 1967 p.102 says, instead of calling FXEXP.
+- GENIE comments on standard error when `LET #NAME=+nnnnn` gives five digits for a declared name: five digits define an operation code, not an address, so the name keeps its declared meaning; the comment shows the six-digit address form.
+
+### Bug fixes
+
+- The CPU gives a zero floating product its normalisation shifts (BMO XI-4): FMP of a zero product left an approximate zero of exponent +6, which wiped out an addend below 256, so a GENIE integer 0 floated and added to 2.5 gave 2.0.
+- GENIE fixes: DATA's reader starts each tape in lower case again; the 1967 integer constant fold is bounded; 1968 XCWD and UNSAVE errors, and DPUNCH of an integer too large to read back, stop the run with a `GENIE:` message; a bare function name outside an argument list is an error; `Z` is typeless; TITLE labels no longer collide. A 1967 external with a fixed address (`LET #AA=+200`) is reached at that address, not linked by name.
+- GENIE refuses RESULT anywhere but as a whole left-hand side, as 1964 p.78 and 1967 p.87 require: a scalar RESULT read in a formula compiled, and read T7 after a call in the same formula had replaced it, so `RESULT = RESULT + H(A)` gave a wrong answer. A subscripted function name, `F_(2) = 1.0`, is refused as `F = 1.0` is, and a 1964 subscripted scalar held in T4-T6 is no longer overwritten by a preload before it is read.
+- A 1964 name LET to CC is refused when subscripted, as it is unsubscripted, instead of stopping the compiler; DATA's reader keeps its case when tape is added behind the unread frames, which is more of the same tape, not a new one.
+- 1967 PRINT, DATA and PUNCH label a register-named variable, and `TT ML TL P2 FT`, by its name (`X`), not its AP1 spelling (`X.`) (1967 p.39); a 1967 external whose AP1 name ends in `.` now loads.
+- A STEX allocation with no room no longer writes past memory: 1967 prints SPIREL's `INSUFFICIENT SPACE IN MEMORY FOR READ` (or `FOR INSERT`) and stops, and 1964 stops naming SPIREL's read halt. A move of more than 37777 words by the transcribed STEX no longer leaves a block's back-reference one short.
+- `LET #NAME=+n` with an address past 77777, or past 77776 for a complex name, is a compile error naming the address.
+
 <a id='changelog-0.5.0'></a>
 ## 0.5.0 (2026-12-18)
 
