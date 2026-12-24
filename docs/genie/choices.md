@@ -50,6 +50,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
     The 1964 vocabulary (p.7) includes `I R S U X Z`, `T4`-`T7`, `B1`-`B6`, `PF`, `CC`, `SL` and `IL`, which "may not be used by the coder as private names".
     Declaring, assigning, labelling or passing one as a private name is an error citing p.7.
     AP1 names outside that vocabulary (`ML TL P2 TT FT`) get a trailing `.` in AP1.
+    In 1964 PRINT, DATA and PUNCH label them so (`TT.`); in 1967 they label them `TT` (1967 p.39; milestone 4's call 117, user's ruling 2026-12-23: 1967 only).
     In AP2 lines register names keep their AP1 meaning and never become variables.
 16. **`LET #NAME=+n`.**
     Five octal digits define an operation code, for AP2 lines; fewer define a fixed codeword address (1964 p.15-16: `#PROG=+247`, `#CDWD=+265`).

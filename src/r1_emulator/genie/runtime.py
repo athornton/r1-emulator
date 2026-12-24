@@ -29,7 +29,7 @@ import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from ..asm import printer_char
+from ..asm import AP2_SPECIAL_AP1, printer_char
 from ..cpu import Halt, Machine, light
 from ..devices import (
     FLEX_CR,
@@ -337,7 +337,9 @@ def decode_parameter(m: Machine, at: int) -> Operand:
       its ``*`` bit is set), or else an internal scalar's label.
 
     A 1967 register name is ``R`` in both, not its AP1 label ``R.``
-    (planner's calls 42 and 117).
+    (planner's calls 42 and 117).  A 1967 parameter word holds ``TT``
+    for TT, whose reference word holds the Symbol Table name ``TT.``
+    (call 15), and is matched to it by that name plus ``.``.
     """
     word = m.mem[at]
     bm = word >> 15 & 0o377
@@ -352,7 +354,9 @@ def decode_parameter(m: Machine, at: int) -> Operand:
     if bm & _PF_BIT:
         return Operand(name, "array", m.mem[address] & SHORT_MASK)
     target = m.mem[address]
-    if target & NAME_BITS == word & NAME_BITS:
+    if target & NAME_BITS == word & NAME_BITS or (
+        name in AP2_SPECIAL_AP1 and _name(target) == name + "."
+    ):
         kind: Literal["scalar", "array"] = (
             "array" if target & STAR else "scalar"
         )

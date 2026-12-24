@@ -74,13 +74,12 @@ import re
 from typing import override
 
 from .. import isa
-from ..asm import ap2_name, is_operation
+from ..asm import AP2_SPECIAL_AP1, ap2_name, is_operation
 from ..spirel import DITTO
 from ..word import WORD_MASK, float_word
 from .analyse import ProgramInfo, Storage, Symbol
 from .analyse_complex import parameter_word, parameter_words
 from .codegen import Generator
-from .complex67 import DITTO_LABEL
 from .complexns67 import ComplexNonScalar1967
 from .emit import Order, negated, pf
 from .library import ARRAY_MARK, Shape, Type
@@ -311,6 +310,18 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         return name + "." if name in _REGISTER_NAMES else name
 
     @override
+    def io_name(self, name: str) -> str:
+        """Hold a name in an I/O parameter word as given in the list, so
+        that PRINT, DATA and PUNCH label it so (1967 p.39: output is
+        "labelled by the name given in the argument list"): ``TT``, not
+        its AP1 spelling ``TT.`` (call 15; planner's call 117, user's
+        ruling 2026-12-23: 1967 only).  A register name is ``X`` already,
+        its label ``X.`` being `label`'s (call 42).
+        """
+        base = name.removesuffix(".")
+        return base if base in AP2_SPECIAL_AP1 else name
+
+    @override
     def ref_name(self, name: str, *, star: bool) -> str:
         """Return the label of NAME's reference word, by `label` (call 42)."""
         super().ref_name(name, star=star)
@@ -323,7 +334,7 @@ class Generator1967(ComplexNonScalar1967, NonScalar1967, Text1967, Generator):
         """
         before = [
             f"{name} REF {'*' if star else ''}{DITTO}"
-            if name.endswith(DITTO_LABEL)
+            if name in self.ditto_refs
             else f"{self.label(name)} REF {'*' if star else ''}{name}"
             for name, star in reversed(self.refs.items())
         ]

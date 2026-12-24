@@ -105,8 +105,9 @@ __all__ = ["DITTO_LABEL", "Complex1967"]
 
 DITTO_LABEL = "."
 """What a ditto reference word's label adds to its name's label: the
-label of G's ditto word is ``G.`` (no GENIE name has a ``.``, and only a
-register name's label ends in one: ``X.``, whose ditto's is ``X..``)."""
+label of G's ditto word is ``G.``, of X's (label ``X.``) ``X..``.  A
+name's own label may end in ``.`` too (``TT.``, ``ABCD.`` for ABCDe), so
+ditto's are known by `ditto_refs`, not by the ``.``."""
 
 NOT_SCALAR = "a complex vector or matrix as a scalar operand"
 """What `Complex1967.scalar_operands` refuses; analysis leaves none."""
@@ -137,6 +138,8 @@ class Complex1967(NonScalarWalk, Text1967):
         """The pairs ←Qn so far (planner's call 98)."""
         self.constant_pairs: dict[tuple[int, int], str] = {}
         """Each complex constant's two words -> its pair ←Kn (call 98)."""
+        self.ditto_refs: set[str] = set()
+        """The labels of ditto's reference words in `refs` (`pair_ref`)."""
         super().__init__(info, fast_callees)
 
     # -------------------------------------------------------- storage
@@ -159,6 +162,7 @@ class Complex1967(NonScalarWalk, Text1967):
         label = self.label(sym.name)
         if sym.name not in self.refs:
             self.refs[label + DITTO_LABEL] = star
+            self.ditto_refs.add(label + DITTO_LABEL)
         return self.ref_name(sym.name, star=star)
 
     @override

@@ -8,6 +8,10 @@ B6, I, PF, R, S, U and X legal private names, which AP1 spells ``X.``
 PRINT and DATA label it ``X``, and PUNCH writes ``X`` on tape, the
 Symbol Table's name for it, which READ matches.  The AP1 label stays
 ``X.``.
+
+The same holds in 1967 for TT, ML, TL, P2 and FT, which AP1 spells
+``TT.`` ... (call 15; user's ruling 2026-12-23, 1967 only); 1964 keeps
+``TT.``.
 """
 
 from __future__ import annotations
@@ -17,13 +21,13 @@ from r1_emulator.cpu import Halt
 from r1_emulator.devices import FLEX_CR, octal_word_frames
 from r1_emulator.genie.compiler import CompiledSet
 from r1_emulator.genie.library import Shape
-from r1_emulator.genie.run import RunResult, run_1967
+from r1_emulator.genie.run import RunResult, run_1964, run_1967
 from r1_emulator.genie.runtime import tagged_frames
 from r1_emulator.genie.runtime67 import format_print_1967
 from r1_emulator.spirel import DITTO, Spirel1968
 from r1_emulator.word import float_word, int_to_word
 
-from .support.genie import compile67, program
+from .support.genie import compile64, compile67, program
 
 _SCALAR = 0o00001_0040_0000_00000  # PUNCH's scalar control word (call 14)
 
@@ -208,3 +212,91 @@ def test_other_names_keep_their_ap1_spelling() -> None:
         ("A.B", float_word(1.5)),
         ("XX", float_word(0.5)),
     )
+
+
+# ----------------------------------- TT, ML, TL, P2, FT (call 15), 1967 only
+
+
+def test_mnemonic_names_print_by_their_names() -> None:
+    _, result = run(
+        "    DATA TT,ML",
+        "    P2 = 1.0, FT = 2.0, TL = 3.0",
+        "    PRINT TT,ML,P2,FT,TL",
+        define=("INTEGER ML",),
+        data="2.5\n3\n",
+    )
+    ok(result)
+    assert result.printer == [
+        "DATA TT",
+        "DATA ML",
+        *scalars(
+            ("TT", float_word(2.5)),
+            ("ML", int_to_word(3)),
+            ("P2", float_word(1.0)),
+            ("FT", float_word(2.0)),
+            ("TL", float_word(3.0)),
+        ),
+    ]
+
+
+def test_mnemonic_names_punch_and_read() -> None:
+    # External TT and ML: the parameter word holds TT, the reference
+    # word the Symbol Table name TT. (call 15); `decode_parameter`
+    # matches them.  PUNCH writes TT, which READ matches.
+    define = ("REAL TT", "INTEGER ML")
+    cs, first = run(
+        "    TT = 2.5", "    ML = 4", "    PUNCH TT,ML", define=define
+    )
+    ok(first)
+    assert "TT. REF TT." in program(cs, "TP").ap1
+    head = [*octal_word_frames(_SCALAR), FLEX_CR, *name_frames("TT")]
+    assert first.punch[: len(head)] == head
+    _, second = run(
+        "    READ TT,ML",
+        "    PRINT TT,ML",
+        define=define,
+        data_frames=tuple(first.punch),
+    )
+    ok(second)
+    assert second.printer == scalars(
+        ("TT", float_word(2.5)), ("ML", int_to_word(4))
+    )
+
+
+def test_external_names_ending_in_a_dot_are_not_ditto() -> None:
+    # An external whose AP1 name ends in "." (TT., ABCD. for ABCDe) has
+    # its own reference word, not ditto's; a complex one has ditto's too.
+    for define, want in (
+        (("REAL TT",), [("TT", 2.5)]),
+        (("COMPLEX TT",), [("TT", 2.5), (DITTO, 1.0)]),
+        (("REAL ABCDe",), [("ABCD.", 2.5)]),
+        (("COMPLEX ABCDe",), [("ABCD.", 2.5), (DITTO, 1.0)]),
+    ):
+        name = define[0].split()[1]
+        value = "2.5+/1.0" if define[0].startswith("COMPLEX") else "2.5"
+        _, first = run(
+            f"    {name} = {value}", f"    PUNCH {name}", define=define
+        )
+        ok(first)
+        _, second = run(
+            f"    READ {name}",
+            f"    PRINT {name}",
+            define=define,
+            data_frames=tuple(first.punch),
+        )
+        ok(second)
+        assert second.printer == scalars(
+            *((n, float_word(v)) for n, v in want)
+        ), define
+
+
+def test_1964_keeps_the_ap1_spelling() -> None:
+    # 1964 output does not change: TT prints and punches as TT. (call 15).
+    lines = ["    DEFINE", "    INTEGER TT", "TP(DUMMY).=SEQ", "    TT = 25"]
+    lines += ["    PRINT TT", "    PUNCH TT", "END", "    DEFINE", "LEAVE"]
+    text = "\n".join(lines) + "\n"
+    result = run_1964(compile64(text).programs)
+    assert result.halt is Halt.HTR, result.detail
+    assert result.printer == ["TT.   +25"]
+    head = [*octal_word_frames(_SCALAR), FLEX_CR, *name_frames("TT.")]
+    assert result.punch[: len(head)] == head
