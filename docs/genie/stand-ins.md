@@ -43,7 +43,7 @@ The routines below are Python, not R1 code.
 | \*225 | TRAN | 1964 p.14, p.54, p.78, p.80 | as INV; the transpose, of A's type; a null matrix or a vector stops the run |
 | \*226 | scalar times non-scalar | 1964 p.55, p.82 | floating scalar in U, non-scalar at (B1) (null: U\*); the product goes to U\*; returns through PF |
 | \*227 | EVEN | 1964 p.14, p.55 | integer in T7; Boolean result in U and T7; returns through PF |
-| \*230 | CONTROL | 1964 p.14, p.36, p.80; SP64 p.20-21 | four addresses on the B6-list, dropped; composes `nnnnn wxyz rrrr fffff` and does the print forms `40y0` and `44y0` (y = 0, 1, 3) and the punch forms `5040` and `5440`; x other than 0 or 4, or x = 0 with N = 0, stops the run (call 115); returns through PF |
+| \*230 | CONTROL | 1964 p.14, p.36, p.80; SP64 p.20-21 | four addresses on the B6-list, dropped; composes `nnnnn wxyz rrrr fffff` and does the print forms `40y0` and `44y0` (y = 0, 1, 3) and the punch forms `5040` and `5440`; x = 0 with N = 0 does nothing, and any other word stops the run as not done (call 115; no LIB67 check in 1964); returns through PF |
 | \*231 | float a non-scalar | 1964 p.56, p.82 | floats the integer elements of the non-scalar at (B1) (null: U\*) in place; returns through PF |
 | trampoline | | | one word where STEX returns to a stand-in that called it |
 

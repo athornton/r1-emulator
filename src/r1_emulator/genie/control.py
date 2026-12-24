@@ -9,14 +9,21 @@ N (five triads), WXYZ and R (four each), and F is the name's address
 
 The stand-in does the print (w = 4) and punch (w = 5) operations of
 SP64 p.20-21 and SP68 p.13-16, as `apply` lists, with the recursion
-through an array of SP68 p.32.  LIB67 p.61's rule for the name is
-checked as far as a run can: F is an address only, so x must be 0 (a
-scalar, or 1964 p.36's label) with N at least 1, or 4 (a vector, matrix,
-array or program).  A word breaking that is an error: 1964 stops the run
-(planner's call 13), and 1967 prints ``ERROR IN CONTROL PARAMETERS`` and
-goes on (LIB67 p.4-5, call 32), doing nothing.  A word the rule allows
-but the stand-in does not do stops the run in both dialects, as XCWD's
-stand-in does (`Spirel1968._xcwd`).
+through an array of SP68 p.32.
+
+In 1967 LIB67 p.61's rule for the name is checked as far as a run can:
+x must be 0 (a scalar) with N at least 1, or 4 (a vector, matrix, array
+or program).  A word breaking that prints ``ERROR IN CONTROL
+PARAMETERS`` and goes on (LIB67 p.4-5, call 32), doing nothing.  1964
+has no such rule (1964 p.14 only composes the word and executes *126),
+so a 1964 word goes to the stand-in as it is (user's ruling,
+2026-12-23).  A word the stand-in does not do stops the run in both
+dialects, as XCWD's stand-in does (`Spirel1968._xcwd`).
+
+LIB67 p.61's N = 1 for a scalar is the programmer's to keep: F is only
+an address, so a run cannot tell a scalar from a label (1964 p.36 gives
+a label N = 2), and ``CONTROL(2,+4030,0,K)`` prints K and the word
+after it, as SPIREL would (user's ruling, 2026-12-23).
 """
 
 from __future__ import annotations
@@ -94,14 +101,8 @@ def _control(
     at = [m.mem[b6 - k] & SHORT_MASK for k in range(count, 0, -1)]
     n, wxyz, r = (mant_to_int(m.mem[a]) for a in at[:3])
     words = [compose(n, wxyz, r, f) for f in at[3:]]
-    for cw in words:
-        problem = _check(cw)
-        if problem is not None:
-            if is_1967:
-                error_line(m, name, "PARAMETERS")
-                break
-            fail(m, f"{name}: {problem} (LIB67 p.61)")
-            return
+    if is_1967 and not all(_allowed(cw) for cw in words):
+        error_line(m, name, "PARAMETERS")
     else:
         for cw in words:
             if not apply(s, m, cw, is_1967=is_1967):
@@ -110,15 +111,12 @@ def _control(
     return_via_pf(m)
 
 
-def _check(cw: int) -> str | None:
-    """Return what breaks LIB67 p.61's rule for the name, or None."""
-    n, wxyz = cw >> 39 & SHORT_MASK, cw >> 27 & 0o7777
-    x = wxyz >> 6 & 7
-    if x not in (0, 4):
-        return f"control word {cw:018o} has x = {x}, not 0 or 4"
-    if x == 0 and n == 0:
-        return f"control word {cw:018o} has x = 0 and N = 0"
-    return None
+def _allowed(cw: int) -> bool:
+    """Whether CW keeps LIB67 p.61's rule for the name as far as a run
+    can tell: x = 0 with N at least 1, or x = 4.
+    """
+    n, x = cw >> 39 & SHORT_MASK, cw >> 33 & 7
+    return x == 4 or (x == 0 and n > 0)
 
 
 def apply(s: GenieSpirel, m: Machine, cw: int, *, is_1967: bool) -> bool:
@@ -130,7 +128,10 @@ def apply(s: GenieSpirel, m: Machine, cw: int, *, is_1967: bool) -> bool:
     words from F) or x = 4 (through the array labelled at F).  The
     location format z is 0 in 1964 (SP64 p.21's ``40y0``) and 0, 2 or 3
     in 1967 (SP68 p.13); a punch's z is 0 or 1 (SP68 p.15; 1964's
-    ``50y0``, SP64 p.21, uses SL14 instead).  Anything else stops the run.
+    ``50y0``, SP64 p.21, uses SL14 instead).  Anything else stops the
+    run.  With x = 0 and N = 0 (reachable only in 1964) there are no
+    words, and nothing is printed or punched: a choice, as SP64 p.17
+    gives N = 0 a meaning only for a block.
     """
     n, wxyz, r, f = (
         cw >> 39 & SHORT_MASK,
@@ -139,6 +140,10 @@ def apply(s: GenieSpirel, m: Machine, cw: int, *, is_1967: bool) -> bool:
         cw & SHORT_MASK,
     )
     w, x, y, z = (wxyz >> k & 7 for k in (9, 6, 3, 0))
+    if x not in (0, 4):
+        return _not_done(m, cw)
+    if x == 0 and n == 0:
+        return True
     if x == 0 and f + n > len(m.mem):
         return _past_memory(m, cw)
     if w == 4 and y in _PER_LINE and z in ((0, 2, 3) if is_1967 else (0,)):

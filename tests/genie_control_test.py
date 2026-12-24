@@ -253,9 +253,11 @@ def test_control_in_a_loop_does_not_leak() -> None:
 
 def test_bad_forms() -> None:
     # LIB67 p.61: a scalar's N is 1 and x 0, a non-scalar's x 4.  F is
-    # only an address, so a run checks x and that x = 0 has an N: 1967
-    # prints the library's error line and goes on (LIB67 p.4-5), 1964
-    # stops (planner's call 13).
+    # only an address, so a 1967 run checks x and that x = 0 has an N,
+    # and prints the library's error line and goes on (LIB67 p.4-5).
+    # 1964 has no such rule (1964 p.14; user's ruling, 2026-12-23): x = 0
+    # with N = 0 does nothing, and x = 1, which the stand-in does not do,
+    # stops the run.
     for word in ("CONTROL(0,+4030,0,K)", "CONTROL(1,+4130,0,K)"):
         result = run67(
             "    K = 5",
@@ -265,10 +267,17 @@ def test_bad_forms() -> None:
         )
         ok(result)
         assert result.printer == ["ERROR IN CONTROL PARAMETERS", "K     +5"]
-        result = run64("    K = 5", f"    EXECUTE {word}", "    PRINT K")
-        assert result.halt is Halt.HANG
-        assert result.detail.startswith("GENIE: CONTROL: control word")
-        assert result.printer == []
+    result = run64(
+        "    K = 5", "    EXECUTE CONTROL(0,+4030,0,K)", "    PRINT K"
+    )
+    ok(result)
+    assert result.printer == ["K     +5"]
+    result = run64("    K = 5", "    EXECUTE CONTROL(1,+4130,0,K)")
+    assert result.halt is Halt.HANG
+    assert result.detail.startswith(
+        "GENIE: XCWD: the stand-in does not do control word 000014130000"
+    )
+    assert result.printer == []
     result = run67(
         "    G = 1.0 +/ 2.0",
         "    EXECUTE CCONTROL(0,+4010,0,G)",
@@ -276,8 +285,8 @@ def test_bad_forms() -> None:
     )
     ok(result)
     assert result.printer == ["ERROR IN CCONTROL PARAMETERS"]
-    # A form LIB67's rule allows but the stand-in does not do (octal
-    # with tag, y = 5) stops the run in both dialects.
+    # A form the stand-in does not do (octal with tag, y = 5) stops the
+    # run in both dialects.
     for run in RUNS.values():
         result = run("    K = 5", "    EXECUTE CONTROL(1,+4050,0,K)")
         assert result.halt is Halt.HANG
