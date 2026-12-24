@@ -37,6 +37,9 @@ _LET_REGISTERS = frozenset(
 )
 _LET_REGISTERS_1967 = _LET_REGISTERS - {"IL"}  # no IL in 1967 (p.8)
 
+_TOP_ADDRESS = 0o77777
+"""The last 15-bit address, a fixed address's bound (planner's call 120)."""
+
 
 def _cite(rules: Rules, p64: str, p67: str) -> str:
     """Return the page citation for the dialect: ``1964 p.N`` or 1967's."""
@@ -137,7 +140,40 @@ def _fix(
         raise GenieError(
             line, f"LET #{name}: a fixed codeword is for a declared {what}"
         )
+    _in_range(sym, name, value, line, rules)
     sym.fixed = value
+
+
+def _in_range(
+    sym: Symbol, name: str, value: int, line: int, rules: Rules
+) -> None:
+    """Refuse a fixed address past the top of the address space (user's
+    ruling, planner's call 120).
+
+    An address is 15 bits, so 77777 is the last one; a larger n would
+    run into the reference word's ``*`` bit.  A complex name's ditto is
+    at n+1 (`complex67.Complex1967.fixed_pair_ref`), so its n+1 must be an
+    address too.  A complex function has one word (1967 p.91).  Nothing
+    is refused below the top: the pages show no lower bound.
+    """
+    page = _cite(rules, "15", "18-19")
+    if value > _TOP_ADDRESS:
+        raise GenieError(
+            line,
+            f"LET #{name}: address {value:o} is past {_TOP_ADDRESS:o}, the "
+            f"last address ({page})",
+        )
+    if (
+        sym.type is Type.COMPLEX
+        and not sym.function
+        and value + 1 > _TOP_ADDRESS
+    ):
+        raise GenieError(
+            line,
+            f"LET #{name}: address {value:o} is too high for a complex "
+            f"name: ditto, its imaginary part, would be at {value + 1:o}, "
+            f"past {_TOP_ADDRESS:o}, the last address ({page})",
+        )
 
 
 class LetAnalyser(ExpressionAnalyser):
