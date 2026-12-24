@@ -24,7 +24,13 @@ from .rearrange import _key
 if TYPE_CHECKING:
     from .rules import Rules
 
-__all__ = ["FALSE_WORD", "TRUE_WORD", "LetAnalyser", "Symbol"]
+__all__ = [
+    "FALSE_WORD",
+    "TRUE_WORD",
+    "LetAnalyser",
+    "Symbol",
+    "opcode_comment",
+]
 
 TRUE_WORD = 0o007777777777777777
 """TRUE, as 1964 p.20 gives it."""
@@ -176,6 +182,22 @@ def _in_range(
         )
 
 
+def opcode_comment(name: str, value: int, line: int, rules: Rules) -> str:
+    """Return the comment on ``LET #NAME=+nnnnn`` for a declared NAME.
+
+    Five digits define an operation code, for AP2 lines (planner's call
+    16), so a declared name keeps its declared meaning in GENIE lines and
+    the LET does not fix its address; an address of 10000 or more is
+    written with six digits (user's ruling, 2026-12-24).
+    """
+    return (
+        f"line {line}: LET #{name}=+{value:05o} defines an operation "
+        f"code, five digits ({_cite(rules, '15-16', '18-19')}), not an "
+        f"address for the declared {name}; an address is written "
+        f"+{value:06o}"
+    )
+
+
 class LetAnalyser(ExpressionAnalyser):
     """The declarations and LET of `analyse._ProgramAnalyser`.
 
@@ -183,6 +205,7 @@ class LetAnalyser(ExpressionAnalyser):
     """
 
     opcodes: dict[str, int]
+    comments: list[str]
     aliases: dict[str, str]
     seen: set[str]
 
@@ -228,6 +251,10 @@ class LetAnalyser(ExpressionAnalyser):
             value = _fixed_value(item, line, self.rules)
             if item.opcode:
                 self.opcodes[item.name] = value
+                if _key(item.name) in self.symbols:
+                    self.comments.append(
+                        opcode_comment(item.name, value, line, self.rules)
+                    )
                 return
             key = self.resolve(_key(item.name))
             if key == self.own and key not in self.symbols:

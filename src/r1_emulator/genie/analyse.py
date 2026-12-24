@@ -82,6 +82,7 @@ from .analyse_let import (
     _fix,
     _fixed_value,
     _symbol,
+    opcode_comment,
 )
 from .dialect import Dialect, GenieError
 from .library import Shape, Storage, Type
@@ -224,6 +225,8 @@ class _SetAnalyser:
         register: name -> register (planner's call 77)."""
         self.externals: dict[str, Symbol] = {}
         self.opcodes: dict[str, int] = {}
+        self.comments: list[str] = []
+        """The set's own comments, given with its first program's."""
         self.infer_type = Type.FLOAT  # p.14: real, scalar, non-function
         self.infer_shape = Shape.SCALAR
         programs = [p.name for p in dset.programs]
@@ -284,6 +287,11 @@ class _SetAnalyser:
             value = _fixed_value(item, let.line, self.rules)
             if item.opcode:
                 self.opcodes[item.name] = value
+                key = _key(item.name)
+                if key in self.externals or key in self.set_names:
+                    self.comments.append(
+                        opcode_comment(item.name, value, let.line, self.rules)
+                    )
                 continue
             key = _key(item.name)
             if key not in self.externals and key in self.set_names:
@@ -317,6 +325,8 @@ class _SetAnalyser:
             while infers and infers[0].line < unit.line:
                 self.infer(infers.pop(0))
             out.append(_ProgramAnalyser(self, unit).run())
+        if out:
+            out[0].comments[:0] = self.comments
         return out
 
 

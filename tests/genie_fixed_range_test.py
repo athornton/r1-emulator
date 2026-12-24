@@ -3,8 +3,9 @@ ruling of 2026-12-23): n past 77777, or n+1 for a complex name, whose
 ditto is at n+1, is a compile error naming the address.  Nothing below
 the top is refused, since no page sets a lower bound.
 
-Five octal digits are an operation code (planner's call 16), so the top
-addresses are written with six digits: ``+077777``.
+Five octal digits are an operation code (planner's call 16), so an
+address of 10000 or more is written with six digits: ``+077777``; five
+digits for a declared name get a comment (user's ruling, 2026-12-24).
 """
 
 from __future__ import annotations
@@ -204,3 +205,32 @@ def test_an_integer_scalar_at_77777_runs() -> None:
     assert result.halt is Halt.HTR, result.detail
     assert result.printer == ["J     +6"]
     assert result.spirel.machine.special[FT - SPECIAL_BASE] == 5
+
+
+@pytest.mark.parametrize("dialect", [1964, 1967])
+@pytest.mark.parametrize("in_program", [False, True])
+def test_five_digits_for_a_declared_name_get_a_comment(
+    dialect: int, *, in_program: bool
+) -> None:
+    # Five digits are an operation code (call 16), so V stays the vector
+    # it is declared; the compiler says so and goes on (user's ruling,
+    # 2026-12-24).
+    compile_ = compile64 if dialect == 1964 else compile67
+    cs = compile_(_vector_set(dialect, at="12345", in_program=in_program))
+    page = "1964 p.15-16" if dialect == 1964 else "1967 p.18-19"
+    assert len(cs.comments) == 1
+    assert cs.comments[0].endswith(
+        f"LET #V=+12345 defines an operation code, five digits ({page}), "
+        "not an address for the declared V; an address is written +012345"
+    )
+    # Six digits fix the address, with no comment; an undeclared name
+    # takes five digits as the operation code it is, with none either.
+    assert (
+        compile_(
+            _vector_set(dialect, at="012345", in_program=in_program)
+        ).comments
+        == []
+    )
+    head = "TP(Z).=SEQ" if dialect == 1967 else "TP(DUMMY).=SEQ"
+    opcode = _set("    DEFINE", "    LET #XYZ=+12345", head, "END")
+    assert compile_(opcode).comments == []
