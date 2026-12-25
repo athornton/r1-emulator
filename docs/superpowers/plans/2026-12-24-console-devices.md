@@ -71,17 +71,17 @@ library listings).
      (call 128). `--scope DIR` writes the film, the last open frame
      included if it has points.
 124. **Points are kept as exact values, not quantised.** A point is the
-     pair of 47-bit signed fractions PLT was given (U's and S's
-     mantissas, ONE = `003777777777777777`, 102726235 p.22). Raster size
-     and dot radius are matters of drawing only. A point off the screen
-     (call 125) is kept in the frame data and not drawn.
-125. **The screen's extent** (reconstruction `scope-coordinates`) is
-     settled in Task 1 from *120, *123 and *224's listings (102726235
-     p.22, p.53, p.67). The working proposal, to be confirmed or replaced
-     there with the reasoning recorded: the visible square is 0 ≤ x ≤ 1,
-     0 ≤ y ≤ 1, with y up (*120's line 1 at the top, Y = ONE − line ×
-     YINCR) and x to the right. *224's negated X then needs an offset in
-     its own code, which Task 1 checks.
+     pair of 47-bit unsigned fractions PLT takes from U and S (their
+     magnitude bits; ONE = `003777777777777777`, 102726235 p.22). Raster size
+     and dot radius are matters of drawing only.
+125. **The screen's extent** (reconstruction `scope-coordinates`), as
+     settled in Task 1 from *120, *123 and *224 (102726235 p.21-22, p.53,
+     p.67): PLT ignores the sign bit and the exponent and takes the 47
+     magnitude bits as an unsigned fraction of the screen, (0, 0) at the
+     bottom left, y up. In ones' complement -f lands at 1 - f, which is
+     what makes *120's code (column 0 at -ONE, line l at -l/YLIM) place
+     its cells in order, and *224's negated X a mirror image. Every word
+     is on the screen. `docs/isa.md` question 23 gives the reasoning.
 126. **PLOT is *120's size 2** (reconstruction `plot-character`). SP68
      p.95 gives 8 lines of 27 characters. *120's size 2 is XLIM = 27,
      YLIM = 18, a dot step of 1/162 across and lines 1/18 apart, with
@@ -155,12 +155,12 @@ library listings).
 
 ### Task 1: The scope device: PLT and ADV (calls 123-125)
 
-- [ ] Read AL68 p.26, SP64 p.83, BMO pp.43-45 and 102726235 p.15-16,
+- [x] Read AL68 p.26, SP64 p.83, BMO pp.43-45 and 102726235 p.15-16,
       p.22 (*120), p.53 (*123), p.63-67 (*224) and p.3-6 (*245) in the
       PDFs. Settle call 125 from how the listings place points: the
       extent, the origin, and how *224's reversal stays on screen.
       Record the reasoning for `scope-coordinates`.
-- [ ] New `src/r1_emulator/scope.py`:
+- [x] New `src/r1_emulator/scope.py`:
       - `Point(x, y)`, with signed 47-bit fractions;
       - `Scope`, holding `screen: list[Point]`, `film: list[list[Point]]`
         and the open frame;
@@ -170,26 +170,26 @@ library listings).
       - `on_text: Callable[[str], None] | None`, and
         `text(line)`, which calls it;
       - both markers, `scope-coordinates` and `scope-frames`.
-- [ ] `Machine.scope: Scope`. In `cpu.py` `_class6`, OP1 = 7: from era
+- [x] `Machine.scope: Scope`. In `cpu.py` `_class6`, OP1 = 7: from era
       1963, PLT is `OP2..OP4 = 000` and ADV is `700` (decode the two
       from AL68's codes; any other OP1 = 7 code hangs, as an unknown
       Class 6 code does). Before 1963, keep today's `pass`. Check
       `era.py` for where "from 1963" lives (as `has_mag_tape` does) and
       add a `has_scope` rule.
-- [ ] `docs/isa.md`:
+- [x] `docs/isa.md`:
       - the Class 6 row names PLT and ADV;
       - a "Machine era" row, "Scope orders | from 1963 | 102726235 *120,
         Jan 1963";
       - open question 23 (PLT's coordinates, call 125) and 24 (frames
         and erase, call 123), both INFERRED.
-- [ ] Tests (`tests/scope_test.py`):
+- [x] Tests (`tests/scope_test.py`):
       - PLT records U's and S's fractions, and ADV closes a frame;
       - erase empties the screen and closes the frame;
       - `frames()` with and without an open frame;
       - 1962 era: OP1 = 7 does nothing;
       - a small `.oct` program that plots a square and advances, run
         through `Machine`.
-- [ ] Output check, gate, commit "Model the display scope's PLT and ADV".
+- [x] Output check, gate, commit "Model the display scope's PLT and ADV".
 
 ### Task 2: Scope images and `--scope` (call 124)
 
