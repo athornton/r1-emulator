@@ -26,6 +26,7 @@ from .genie.run import run as run_genie
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
+from .scope import FORMATS, Scope, write_frames
 from .word import to_octal
 
 
@@ -113,6 +114,40 @@ def parse_mag_tape(spec: str) -> TapeMount:
     return TapeMount(int(unit_text), Path(path_text), read_only)
 
 
+class ScopeOutput(NamedTuple):
+    """Where ``--scope`` writes the scope's frames, and in what formats."""
+
+    directory: Path
+    formats: tuple[str, ...]
+
+
+def parse_scope_formats(spec: str) -> tuple[str, ...]:
+    """Parse ``--scope-format``: ``svg``, ``png`` or both, comma separated.
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If a format is not one of `scope.FORMATS`, or none is given.
+    """
+    kinds = tuple(dict.fromkeys(k.strip() for k in spec.split(",")))
+    if not kinds or any(k not in FORMATS for k in kinds):
+        msg = f"{spec!r}: use svg, png or svg,png"
+        raise argparse.ArgumentTypeError(msg)
+    return kinds
+
+
+def _write_scope(scope: Scope, output: ScopeOutput | None) -> None:
+    """Write the scope's frames for ``--scope``, and say how many."""
+    if output is None:
+        return
+    write_frames(scope, output.directory, output.formats)
+    n = len(scope.frames())
+    print(
+        f"{output.directory}: {n} scope frame{'' if n == 1 else 's'}",
+        file=sys.stderr,
+    )
+
+
 def _mount_tapes(m: Machine, mounts: list[TapeMount]) -> None:
     """Mount each tape file on its unit; a missing file is a blank tape."""
     for mount in mounts:
@@ -142,6 +177,7 @@ def run(
     trace: bool,
     era: Era | None = None,
     mag_tapes: list[TapeMount] | None = None,
+    scope: ScopeOutput | None = None,
 ) -> int:
     """Load a listing, run it, and print the final state and output.
 
@@ -163,6 +199,9 @@ def run(
     mag_tapes
         Tape files to mount. A missing file mounts a blank tape. After the
         run each tape not mounted read-only is written back to its file.
+    scope
+        Where to write the scope's frames after the run (``--scope``);
+        `None` to write none.
 
     Returns
     -------
@@ -192,6 +231,7 @@ def run(
         print(f"typewriter: {line}")
     for line in m.printer.lines:
         print(f"printer: {line}")
+    _write_scope(m.scope, scope)
     return 0
 
 
@@ -203,6 +243,7 @@ def genie(
     entry: str | None,
     data: str | None,
     steps: int,
+    scope: ScopeOutput | None = None,
 ) -> int:
     """Compile GENIE files and, with RUN, run them.
 
@@ -228,6 +269,9 @@ def genie(
         for DATA; `None` for none.
     steps
         Maximum number of orders to obey.
+    scope
+        Where to write the scope's frames after the run (``--scope``);
+        `None` to write none.
 
     Returns
     -------
@@ -259,7 +303,9 @@ def genie(
         programs += compiled.programs
     if not run:
         return 0
-    return _genie_run(programs, entry, data, steps, dialect=dialect, era=era)
+    return _genie_run(
+        programs, entry, data, steps, dialect=dialect, era=era, scope=scope
+    )
 
 
 def _genie_run(
@@ -270,6 +316,7 @@ def _genie_run(
     *,
     dialect: Dialect,
     era: Era | None,
+    scope: ScopeOutput | None = None,
 ) -> int:
     """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
 
@@ -302,6 +349,7 @@ def _genie_run(
         return 1
     for line in result.printer:
         print(line)
+    _write_scope(result.spirel.machine.scope, scope)
     status = 0
     if result.halt is not Halt.HTR or result.detail:
         print(
@@ -468,6 +516,34 @@ def panel(
     return 0
 
 
+def _add_scope_options(parser: argparse.ArgumentParser) -> None:
+    """Add ``--scope`` and ``--scope-format`` to PARSER."""
+    parser.add_argument(
+        "--scope",
+        metavar="DIR",
+        help="write each frame the display scope shows (PLT, ADV) as a "
+        "picture in DIR: frame-0001.svg and so on",
+    )
+    parser.add_argument(
+        "--scope-format",
+        type=parse_scope_formats,
+        default=("svg",),
+        metavar="FORMATS",
+        help="picture formats for --scope: svg (the default), png, or svg,png",
+    )
+
+
+def _scope_output(
+    p: argparse.ArgumentParser, args: argparse.Namespace
+) -> ScopeOutput | None:
+    """Return ``--scope``'s output, or `None`; exit if it cannot be used."""
+    if getattr(args, "scope", None) is None:
+        return None
+    if args.cmd == "genie" and not args.run:
+        p.error("--scope needs --run")
+    return ScopeOutput(Path(args.scope), args.scope_format)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the ``r1`` command.
 
@@ -526,6 +602,7 @@ def main(argv: list[str] | None = None) -> int:
         "missing file is a blank tape; the tape is saved back after the "
         "run unless :ro (NOT WRITE)",
     )
+    _add_scope_options(r)
     pn = sub.add_parser("panel", help="operate the R1 from a web browser")
     pn.add_argument(
         "file", nargs="?", help="listing (.oct) to put in the reader"
@@ -593,7 +670,9 @@ def main(argv: list[str] | None = None) -> int:
         "tape reader",
     )
     g.add_argument("--steps", type=int, default=5_000_000)
+    _add_scope_options(g)
     args = p.parse_args(argv)
+    scope = _scope_output(p, args)
     if args.cmd == "genie":
         return genie(
             args.file,
@@ -602,6 +681,7 @@ def main(argv: list[str] | None = None) -> int:
             entry=args.entry,
             data=args.data,
             steps=args.steps,
+            scope=scope,
         )
     if args.cmd == "panel":
         if (args.tls_cert is None) != (args.tls_key is None):
@@ -635,6 +715,7 @@ def main(argv: list[str] | None = None) -> int:
         trace=args.trace,
         era=None if args.era is None else Era(args.era),
         mag_tapes=args.mag_tape,
+        scope=scope,
     )
 
 

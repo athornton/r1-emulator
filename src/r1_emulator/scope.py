@@ -50,12 +50,26 @@ bits.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import struct
+import zlib
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .word import MAG_BITS, MAG_MASK
 
-__all__ = ["FULL_SCALE", "Point", "Scope", "coordinate"]
+__all__ = [
+    "DOT_RADIUS",
+    "FORMATS",
+    "FULL_SCALE",
+    "IMAGE_SIZE",
+    "Point",
+    "Scope",
+    "coordinate",
+    "png",
+    "svg",
+    "write_frames",
+]
 
 FULL_SCALE = 1 << MAG_BITS
 """One whole width or height of the screen, in coordinate units."""
@@ -127,3 +141,130 @@ class Scope:
         """Pass a line shown on the scope to `on_text`, if set."""
         if self.on_text is not None:
             self.on_text(line)
+
+
+# ------------------------------------------------------------ pictures
+
+IMAGE_SIZE = 648
+"""Default width and height of a frame's picture, in pixels.
+
+SPIREL's PLOT steps 1/162 of the screen from dot to dot (planner's call
+126), so 648 pixels put four pixels between dots.
+"""
+
+DOT_RADIUS = 1.5
+"""Default radius of a plotted dot, in pixels: dots one step apart stay
+apart.
+"""
+
+FORMATS = ("svg", "png")
+"""The picture formats `write_frames` can write."""
+
+_GLASS = (0, 0, 0)
+_PHOSPHOR = (0x33, 0xFF, 0x66)
+_PHOSPHOR_SVG = "#33ff66"
+
+
+def _pixel_centre(point: Point, size: int) -> tuple[float, float]:
+    """Return where POINT falls in a SIZE-pixel picture, y down."""
+    x, y = point.unit()
+    return x * size, (1 - y) * size
+
+
+def svg(
+    frame: Sequence[Point],
+    *,
+    size: int = IMAGE_SIZE,
+    radius: float = DOT_RADIUS,
+) -> str:
+    """Return a frame as an SVG picture: green dots on black."""
+    dots = "".join(
+        f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{radius:g}"/>'
+        for cx, cy in (_pixel_centre(p, size) for p in frame)
+    )
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg"'
+        f' width="{size}" height="{size}" viewBox="0 0 {size} {size}">'
+        f'<rect width="{size}" height="{size}" fill="black"/>'
+        f'<g fill="{_PHOSPHOR_SVG}">{dots}</g></svg>\n'
+    )
+
+
+def _raster(frame: Iterable[Point], size: int, radius: float) -> bytearray:
+    """Return SIZE x SIZE pixels, row by row from the top: 1 where a dot
+    of RADIUS covers the pixel's centre, else 0.
+    """
+    pixels = bytearray(size * size)
+    reach = int(radius) + 1
+    for point in frame:
+        cx, cy = _pixel_centre(point, size)
+        for row in range(
+            max(0, int(cy) - reach), min(size, int(cy) + reach + 1)
+        ):
+            for col in range(
+                max(0, int(cx) - reach), min(size, int(cx) + reach + 1)
+            ):
+                if (col + 0.5 - cx) ** 2 + (row + 0.5 - cy) ** 2 <= radius**2:
+                    pixels[row * size + col] = 1
+    return pixels
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    """Return a PNG chunk: length, type, data and the CRC of type+data."""
+    crc = zlib.crc32(kind + data)
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+
+def png(
+    frame: Sequence[Point],
+    *,
+    size: int = IMAGE_SIZE,
+    radius: float = DOT_RADIUS,
+) -> bytes:
+    """Return a frame as a PNG picture: green dots on black.
+
+    An 8-bit image with a two-colour palette, each row behind filter
+    byte 0, compressed in one IDAT chunk (PNG specification, ISO/IEC
+    15948), written with `zlib` and `struct` alone.
+    """
+    pixels = _raster(frame, size, radius)
+    rows = b"".join(
+        b"\x00" + bytes(pixels[r * size : (r + 1) * size]) for r in range(size)
+    )
+    header = struct.pack(">IIBBBBB", size, size, 8, 3, 0, 0, 0)
+    palette = bytes(_GLASS + _PHOSPHOR)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", header)
+        + _chunk(b"PLTE", palette)
+        + _chunk(b"IDAT", zlib.compress(rows, 9))
+        + _chunk(b"IEND", b"")
+    )
+
+
+def write_frames(
+    scope: Scope,
+    directory: str | Path,
+    formats: Sequence[str] = ("svg",),
+    *,
+    size: int = IMAGE_SIZE,
+    radius: float = DOT_RADIUS,
+) -> list[Path]:
+    """Write each of SCOPE's frames as ``frame-0001.svg`` and so on in
+    DIRECTORY, made if need be, in each of FORMATS; return the paths.
+    """
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for n, frame in enumerate(scope.frames(), 1):
+        for kind in formats:
+            path = out / f"frame-{n:04d}.{kind}"
+            if kind == "svg":
+                path.write_text(svg(frame, size=size, radius=radius))
+            elif kind == "png":
+                path.write_bytes(png(frame, size=size, radius=radius))
+            else:
+                msg = f"unknown picture format {kind!r}"
+                raise ValueError(msg)
+            paths.append(path)
+    return paths

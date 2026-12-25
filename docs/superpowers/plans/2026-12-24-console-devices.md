@@ -193,7 +193,7 @@ library listings).
 
 ### Task 2: Scope images and `--scope` (call 124)
 
-- [ ] `scope.py`:
+- [x] `scope.py`:
       - `svg(frame, *, size, radius) -> str`: black square, green round
         dots, visible points only, y flipped for SVG;
       - `png(frame, *, size, radius) -> bytes`, rasterising filled discs
@@ -205,19 +205,19 @@ library listings).
         `frame-0001.svg` and so on, and returning the paths.
       Pick the default size and radius so that PLOT's dot step of 1/162
       (call 126) gives separate dots; record them in the docstring.
-- [ ] CLI: `--scope DIR` and `--scope-format` (`svg`, `png` or
+- [x] CLI: `--scope DIR` and `--scope-format` (`svg`, `png` or
       `svg,png`; default `svg`) on `r1 run` and on `r1 genie` (with
       `--run`; without it, refuse with a usage error). After the run,
       write the frames. With no `--scope`, nothing is written and the
       output is as before.
-- [ ] Tests:
+- [x] Tests:
       - the SVG of a two-point frame;
       - the PNG decompressed with `zlib`, its chunks parsed and each CRC
         checked, and a dot's pixel lit and a far pixel dark;
       - `r1 run --scope` on Task 1's program writes the files;
       - `--scope-format png` and `svg,png`;
       - an unknown format is a usage error.
-- [ ] Output check, gate, commit "Write scope frames as SVG and PNG".
+- [x] Output check, gate, commit "Write scope frames as SVG and PNG".
 
 ### Task 3: PLOT (*170) and the text echo (calls 126, 132)
 

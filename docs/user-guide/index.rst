@@ -33,6 +33,22 @@ A tape file (``.r1tape``) is plain text, one item per line, front of the tape fi
 A ``*n`` after a word repeats it ``n`` (octal) times, which keeps a freshly marked tape small.
 ``#`` starts a comment line and ``;`` a trailing comment.
 
+The display scope
+=================
+
+From 1963 the R1 had an oscilloscope at the console, photographed by a 16 mm movie camera; by 1967 it was a storage scope.
+PLT (67000) plots one point, X from U and Y from S, and ADV (67700) advances the film.
+``--scope DIR`` writes each frame of film as a picture in ``DIR`` after the run, ``frame-0001.svg`` and so on: green dots on black.
+ADV ends a frame, and the last frame is written too if it has points.
+``--scope-format`` chooses ``svg`` (the default), ``png``, or ``svg,png`` for both.
+``r1 genie --run`` takes the same two options.
+
+.. code-block:: sh
+
+   r1 run plot.oct --scope frames --scope-format svg,png
+
+How PLT's coordinates were worked out from the surviving scope programs is open question 23 in :doc:`/isa`.
+
 .. code-block:: text
 
    # r1 magnetic tape
