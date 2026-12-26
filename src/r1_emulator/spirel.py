@@ -41,6 +41,7 @@ from .devices import (
     octal_word_frames,
 )
 from .era import Era
+from .scope import character
 from .word import (
     SHORT_MASK,
     WORD_MASK,
@@ -1194,6 +1195,7 @@ class Spirel1968(GenieSpirel):
         m.native[self.word_one(0o136)] = self._save
         m.native[self.word_one(0o137)] = self._unsave
         self.native(CHECK, self._check)
+        self.native(0o170, self._plot)
         self._scratch = self.take(1)
         """A codeword XCWD uses while it lengthens a block (1150)."""
         self.stand_ins_named.update(
@@ -1210,6 +1212,11 @@ class Spirel1968(GenieSpirel):
                 "*135": "TAKE, until STEX replaces it (SP68 p.73-74)",
                 "*136": "SAVE, fixed frame (SP68 p.89; planner's call 27)",
                 "*137": "UNSAVE, fixed frame (SP68 p.90; planner's call 27)",
+                "*170": (
+                    "PLOT: one character dot by dot with *120's font and"
+                    " size-2 grid (SP68 p.95-96; 102726235 p.18-22;"
+                    " planner's call 126)"
+                ),
                 "loader": (
                     "SPIREL's load by name and CHINDX *141, a ditto word"
                     " linked after its name's entry (SP68 p.34, p.48,"
@@ -1514,6 +1521,20 @@ class Spirel1968(GenieSpirel):
         m.b[6] = base
         m.tflags = 0
         _return_via_p2(m)
+
+    def _plot(self, m: Machine) -> None:
+        """*170 PLOT: plot the printer hexad (B2) at position (B5) on the
+        scope, add 1 to B5 and return to PF (SP68 p.95-96).
+
+        `scope.character` draws it (reconstruction plot-character). B2
+        and T4-T7, which PLOT need not preserve, are left alone.  On a
+        machine without the scope (before 1963) nothing is drawn.
+        """
+        if m.rules.has_scope:
+            self.reconstructions_used.add("plot-character")
+            character(m.scope, m.b[2], m.b[5])
+        m.b[5] = (m.b[5] + 1) & SHORT_MASK
+        _return_via_pf(m)
 
     def _check(self, m: Machine) -> None:
         """*20 CHECK, which no GENIE program here needs (planner's call 26)."""

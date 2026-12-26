@@ -1,4 +1,6 @@
-"""The display scope: PLT and ADV (planner's calls 123-125)."""
+"""The display scope: PLT and ADV, and SPIREL's PLOT (planner's calls
+123-126).
+"""
 
 import argparse
 import struct
@@ -11,17 +13,24 @@ from r1_emulator.asm import assemble
 from r1_emulator.cli import main, parse_scope_formats
 from r1_emulator.cpu import Halt, Machine
 from r1_emulator.era import Era
+from r1_emulator.genie.run import run_1967
 from r1_emulator.scope import (
     FULL_SCALE,
     IMAGE_SIZE,
+    PLOT_CELLS,
     Point,
     Scope,
+    character,
     coordinate,
+    glyph_rows,
     png,
     svg,
     write_frames,
 )
+from r1_emulator.spirel import Spirel1968
 from r1_emulator.word import MAG_MASK, WORD_MASK, int_to_word
+
+from .support.genie import compile67
 
 ONE = 0o003777777777777777  # *120's ONE (102726235 p.22)
 
@@ -340,3 +349,139 @@ def test_r1_genie_scope_with_nothing_plotted(
     assert main(["genie", str(src), "--run", "--scope", str(out)]) == 0
     assert list(out.iterdir()) == []
     assert f"{out}: 0 scope frames\n" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- PLOT
+
+A, ZERO, NO_GLYPH = 0o40, 0o00, 0o77
+
+
+def rows_of(word: int) -> list[int]:
+    return [word >> 6 * (8 - r) & 0o77 for r in range(9)]
+
+
+def dots(scope: Scope) -> set[tuple[float, float]]:
+    """Return the screen's points in dot steps (1/81) from the top left."""
+    return {
+        (round((x + 1) * 81, 6), round((1 - y) * 81, 6))
+        for x, y in (p.unit() for p in scope.screen)
+    }
+
+
+def expected_dots(word: int, line: int, column: int) -> set[tuple[float, ...]]:
+    return {
+        (6 * column + c, 9 * line + r + 1)
+        for r, row in enumerate(rows_of(word))
+        for c in range(6)
+        if row >> (5 - c) & 1
+    }
+
+
+def test_the_font_is_120_s_table() -> None:
+    # 102726235 p.18, as printed.
+    assert glyph_rows(A) == rows_of(0o102442427642420000)
+    assert glyph_rows(ZERO) == rows_of(0o344242424242340000)
+    assert glyph_rows(0o37) == rows_of(0o000000303010200000)  # comma
+    assert glyph_rows(0o25) == [0] * 9  # space
+    assert glyph_rows(NO_GLYPH) == [0] * 9
+
+
+@pytest.mark.parametrize(
+    ("code", "word"),
+    [  # *245's copy of the table (102726235 p.7-8), in its own order
+        (0o12, 0o000036424242360000),  # a
+        (0o17, 0o142220207420200000),  # f
+        (0o24, 0o000076242424240000),  # pi
+        (0o27, 0o002476247624000000),  # #
+        (0o30, 0o105234103452100000),  # *
+        (0o35, 0o004224102442000000),  # x
+        (0o72, 0o020410201004020000),  # <
+        (0o76, 0o001004760410000000),  # ->
+    ],
+)
+def test_the_font_agrees_with_245_s_copy(code: int, word: int) -> None:
+    assert glyph_rows(code) == rows_of(word)
+
+
+@pytest.mark.parametrize("code", [*range(0o77)])
+def test_every_glyph_keeps_to_five_by_seven(code: int) -> None:
+    # "CHARACTER ITSELF SPANS ONLY 5x7 GRID" (p.18).
+    rows = glyph_rows(code)
+    assert rows[7] == rows[8] == 0
+    assert all(row & 1 == 0 for row in rows)
+
+
+def test_plot_draws_a_glyph_in_the_top_left_cell() -> None:
+    scope = Scope()
+    character(scope, A, 0)
+    assert dots(scope) == expected_dots(0o102442427642420000, 0, 0)
+    assert len(scope.screen) == 16
+
+
+def test_position_is_27_times_line_plus_column() -> None:
+    scope = Scope()
+    character(scope, ZERO, 27 * 3 + 5)
+    assert dots(scope) == expected_dots(0o344242424242340000, 3, 5)
+
+
+def test_position_215_is_the_last_cell() -> None:
+    scope = Scope()
+    character(scope, A, PLOT_CELLS - 1)
+    assert dots(scope) == expected_dots(0o102442427642420000, 7, 26)
+    # The eighth line's glyph rows stay above the middle of the screen's
+    # eighteen lines: PLOT uses the top eight.
+    assert all(p.unit()[1] > 0 for p in scope.screen)
+    character(scope, A, PLOT_CELLS)
+    character(scope, NO_GLYPH, 0)
+    assert len(scope.screen) == 16
+
+
+PLOT_1967 = """    DEFINE
+SHOW(Z).=SEQ
+        SB2     +40
+        SB5     +0
+        TSR     *+170
+        SB2     +0
+        TSR     *+170
+END
+    DEFINE
+LEAVE
+"""
+
+
+def test_genie_calls_plot() -> None:
+    result = run_1967(compile67(PLOT_1967).programs)
+    assert result.halt is Halt.HTR, result.detail
+    m = result.spirel.machine
+    assert m.b[5] == 2  # (B5) incremented by 1, twice
+    assert dots(m.scope) == expected_dots(
+        0o102442427642420000, 0, 0
+    ) | expected_dots(0o344242424242340000, 0, 1)
+    assert "plot-character" in result.reconstructions
+    assert "*170" in result.spirel.stand_ins_named
+
+
+def test_plot_before_1963_draws_nothing() -> None:
+    s = Spirel1968(Machine(era=Era.Y1962))
+    m = s.machine
+    m.b[2], m.b[5], m.b[7] = A, 4, 0o1234
+    first, _ = s.block(0o170)
+    m.native[first](m)
+    assert m.scope.screen == []
+    assert m.b[5] == 5
+    assert m.b[0] == 0o1234  # back through PF
+    assert "plot-character" not in s.reconstructions_used
+
+
+def test_r1_genie_scope_writes_plot_s_frame(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "show.genie"
+    src.write_text(PLOT_1967)
+    out = tmp_path / "d"
+    assert main(["genie", str(src), "--run", "--scope", str(out)]) == 0
+    assert [p.name for p in out.iterdir()] == ["frame-0001.svg"]
+    assert (out / "frame-0001.svg").read_text().count("<circle") == 32
+    err = capsys.readouterr().err
+    assert f"{out}: 1 scope frame\n" in err
+    assert "plot-character" in err

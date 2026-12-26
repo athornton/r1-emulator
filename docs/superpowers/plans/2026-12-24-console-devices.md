@@ -223,26 +223,30 @@ library listings).
 
 ### Task 3: PLOT (*170) and the text echo (calls 126, 132)
 
-- [ ] Transcribe *120's font from 102726235 p.18 (and check it against
+- [x] Transcribe *120's font from 102726235 p.18 (and check it against
       *245's copy, p.7): codes 00-76, each a word of nine 6-bit rows. Put
       it in `src/r1_emulator/data/scope-font-120.txt` as octal words,
       one per line, with a header citing the pages. Check every glyph
       against the page image, not the OCR. Unknown codes plot nothing.
-- [ ] `scope.py`: `character(scope, hexad, position)` draws one cell at
+- [x] `scope.py`: `character(scope, hexad, position)` draws one cell at
       position 0-215 by call 126's grid through `Scope.plot`, with the
       marker `plot-character`. `glyph_rows(hexad)` is for tests.
-- [ ] `spirel.py` `Spirel1968`: PLOT at *170 as a native stand-in. It
+- [x] `spirel.py` `Spirel1968`: PLOT at *170 as a native stand-in. It
       takes (B2) and (B5), increments B5, returns via PF and clobbers B2
       and T4-T7 as SP68 p.96 lists (leave them alone, since nothing can
       rely on them). Name it in `stand_ins_named`. Call `used_by(m,
       "plot-character")`.
-- [ ] Tests:
+- [x] Tests:
       - PLOT of `A` and `0` gives the dots of the p.18 words at the right
         cell;
       - (B5) advances, and position 215 is the last cell;
       - a 1967 GENIE program that calls *170 by LET and TSR plots, and
         the run's note lists `plot-character`.
-- [ ] Output check, gate, commit "Add SPIREL's PLOT with *120's font".
+- [x] Output check, gate, commit "Add SPIREL's PLOT with *120's font".
+      (Reading *120's constants for this task showed its steps are
+      2/N, not 1/N, which corrected call 125 in its own commit first.
+      The `scope:` echo is wired with SAMPLE in Task 4, the first
+      stand-in with text to show.)
 
 ### Task 4: Typed input: SAMPLE (*171), TEXT (*174), `--typewriter` (calls 127, 130, 131)
 

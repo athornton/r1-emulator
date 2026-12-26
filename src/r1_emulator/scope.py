@@ -50,22 +50,29 @@ known, so points keep all 47 bits.
 
 from __future__ import annotations
 
+import functools
+import importlib.resources
 import struct
 import zlib
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .word import MAG_BITS, mant_to_int
+from .word import MAG_BITS, MAG_MASK, int_to_word, mant_to_int
 
 __all__ = [
     "DOT_RADIUS",
     "FORMATS",
     "FULL_SCALE",
     "IMAGE_SIZE",
+    "PLOT_CELLS",
+    "PLOT_COLUMNS",
+    "PLOT_LINES",
     "Point",
     "Scope",
+    "character",
     "coordinate",
+    "glyph_rows",
     "png",
     "svg",
     "write_frames",
@@ -145,6 +152,85 @@ class Scope:
         """Pass a line shown on the scope to `on_text`, if set."""
         if self.on_text is not None:
             self.on_text(line)
+
+
+# ---------------------------------------------------------- characters
+
+PLOT_COLUMNS = 27
+"""Characters to a line for SPIREL's PLOT (SP68 p.95)."""
+
+PLOT_LINES = 8
+"""Lines PLOT draws on (SP68 p.95)."""
+
+PLOT_CELLS = PLOT_COLUMNS * PLOT_LINES
+"""Positions 0-215 that PLOT accepts in B5 (SP68 p.95)."""
+
+_ONE = MAG_MASK
+"""*120's ONE, 003777777777777777 (102726235 p.22)."""
+
+# *120's size 2 (XLIM = 27, YLIM = 18) steps, from its constants
+# (102726235 p.22): 2/27 across a column, 2/18 down a line, 2/162 from
+# dot to dot.
+_XINCR = 0o000227550227550227 & MAG_MASK
+_YINCR = 0o000343434343434343 & MAG_MASK
+_DINCR = 0o000031221303746556 & MAG_MASK
+
+_GLYPH_ROWS = 9
+_GLYPH_DOTS = 6
+
+
+@functools.cache
+def _font() -> dict[int, int]:
+    """Return *120's character table: printer code -> glyph word."""
+    text = (
+        importlib.resources.files(__package__) / "data" / "scope-font-120.txt"
+    ).read_text(encoding="utf-8")
+    table: dict[int, int] = {}
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            code, _, word = line.split()
+            table[int(code, 8)] = int(word, 8)
+    return table
+
+
+def glyph_rows(hexad: int) -> list[int]:
+    """Return the nine 6-bit rows, top first, that *120's font draws for
+    printer code HEXAD; all zero for a code with no glyph (77).
+    """
+    word = _font().get(hexad & 0o77, 0)
+    return [
+        word >> (_GLYPH_DOTS * (_GLYPH_ROWS - 1 - r)) & 0o77
+        for r in range(_GLYPH_ROWS)
+    ]
+
+
+def character(scope: Scope, hexad: int, position: int) -> None:
+    """Draw printer code HEXAD at POSITION (0-215) dot by dot through PLT.
+
+    RECONSTRUCTION plot-character: where and how SPIREL's PLOT (*170)
+    draws a character. Evidence: SP68 p.95-96: PLOT takes a printer hexad
+    in B2 and a position 0 <= (B5) < 216 "for maximum of eight lines, 27
+    characters per line", and adds 1 to B5; its code is lost (p.101
+    gives only its length). 102726235 p.16-22: *120 (January 1963) draws
+    characters with PLT, dot by dot, from a table of 6 x 9-dot glyphs
+    (p.18); its size 2 has 27 columns and 18 lines, column c at X = c
+    XINCR - ONE and line l at Y = ONE - l YINCR, and its loop steps Y down
+    one dot before each row and X right one dot after each dot. Ours:
+    *120's size 2 grid, font and loop; position p is line p // 27 (the
+    top eight of the 18) and column p % 27; a dot is plotted for each 1
+    bit, top row first, left to right; a position outside 0-215, or a
+    code with no glyph, plots nothing.
+    """
+    if not 0 <= position < PLOT_CELLS:
+        return
+    line, column = divmod(position, PLOT_COLUMNS)
+    left = column * _XINCR - _ONE
+    top = _ONE - line * _YINCR
+    for r, row in enumerate(glyph_rows(hexad)):
+        y = top - (r + 1) * _DINCR
+        for c in range(_GLYPH_DOTS):
+            if row >> (_GLYPH_DOTS - 1 - c) & 1:
+                scope.plot(int_to_word(left + c * _DINCR), int_to_word(y))
 
 
 # ------------------------------------------------------------ pictures
