@@ -118,6 +118,18 @@ Type on your own keyboard: letters, digits and the signs go to the typewriter, B
 The line shows on the scope as you type, and on the paper in red once it is taken.
 While read-in is on, digits go to read-in as before.
 
+1967 GENIE source runs on the panel too, so that ACCEPT reads its keyboard and DISPLAY draws on its scope:
+
+.. code-block:: sh
+
+   r1 panel ask.genie --typewriter typed.txt
+
+The files are compiled as ``r1 genie`` compiles them, and ``--entry``, ``--data`` and ``--typewriter`` mean what they mean for ``r1 genie --run``.
+The machine starts switched on and stopped, with SPIREL loaded, CC at its reader (21) and the run tape in the reader: press CONTINUE.
+Switching off, or clearing the B registers, loses SPIREL's set-up; start ``r1 panel`` again.
+When the run halts, the desk's note names the reconstructed parts it used, as ``r1 genie`` does on standard error; so does the panel on exit.
+``--era 1963`` (1964 GENIE) is refused.
+
 The throttle on the desk chooses between full speed and the real machine's.
 At real speed an order costs two memory reads and five register accesses of 1 us: a read takes 10 us in the electrostatic memory of the eras before 1966, 2 us in the RCA core memory of 1966 and 1967, and 1 us in the Ampex memory of 1968 and later, which is also the default.
 The printer runs at 300 lines a minute; the typewriter, reader and punch at estimated rates.

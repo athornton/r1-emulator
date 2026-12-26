@@ -440,6 +440,7 @@ body {
 .throttle { display: flex; align-items: center; gap: 10px; padding: 10px 14px; --u: 12px; }
 .note {
   max-width: 260px;
+  white-space: pre-line;
   padding: 10px 14px 12px;
   background: #fff9c9; color: #3a3226;
   font: 14px/1.35 "Marker Felt", "Segoe Print", "Comic Sans MS", var(--label-font);

@@ -269,6 +269,8 @@ The `io-read` demos are the exception: they READ the tape the `io` demos punch, 
 - `--scope DIR` writes the frames of the scope's film as pictures in DIR after the run, and `--scope-format` chooses `svg`, `png` or `svg,png` (see the user guide's display scope).
 - `--steps N` limits the number of orders obeyed (5,000,000 by default).
 
+`r1 panel FILE.genie ...` compiles 1967 GENIE source the same way and loads it on the web panel, ready to run, so that ACCEPT reads the browser's keys and DISPLAY draws on the panel's scope; it takes `--entry`, `--data` and `--typewriter` (see the user guide, and [GENIE on the panel](choices.md#genie-on-the-panel-console-devices-call-133)).
+
 The compiler's comments, such as those on stores between unlike types (1964 p.83; 1967 p.29), go to standard error.
 An error in a file is reported as `FILE: line N: message`, and `r1 genie` exits with status 1.
 A construct not implemented yet is such an error: `x.genie: line 3: not implemented yet: a store into SL`.

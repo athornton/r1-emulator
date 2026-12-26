@@ -505,6 +505,19 @@ ACCEPT is ←INOU's operation 10 (LIB67 p.164), in `genie/accept67.py`.
 - **SAMPLE's commands** are not ACCEPT's: the line's text is read, so `F` is FALSE, though SAMPLE alone would return to PF+1 for it.
 - **The comma** is typed as \*120's hexad 37, the one its font draws as a comma (102726235 p.18); BMO's printer table, whose codes 20-37 are uncertain in `PRINTER_CHARS`, has 32 (reconstruction `sample-input`).
 
+## GENIE on the panel (console devices, call 133)
+
+`r1 panel FILE.genie ...` compiles 1967 GENIE as `r1 genie` does, writing the `.ap1` and `.oct` files and the comments to standard error, and loads the programs under the 1968 SPIREL with `run_1967`'s set-up (`genie.run.prepare_1967`).
+
+- **The machine starts on and stopped**, with CC at SPIREL's reader (21) and the run tape, then `--data`'s text, in the reader; CONTINUE runs it.
+  It is not off, as for a listing, because switching on clears the registers (an inference of the panel's), and SPIREL keeps B6 pointing at its list of saved B6s; neither SP68 nor BMO says how an operator started a SPIREL already in memory.
+  So switching the power off and on, or clearing the B group, loses the layout: start `r1 panel` again.
+- **`--typewriter PATH`** types its lines ahead, as for `r1 genie --run`; otherwise ACCEPT lights the blue light and waits for the browser's keys.
+  `--entry` and `--data` are `r1 genie`'s.
+- **`--era 1963` is refused**: the panel runs 1967 GENIE, since 1964 GENIE has no ACCEPT or DISPLAY to use it for; `r1 genie --run` runs 1964 GENIE.
+  A listing and GENIE source cannot be mixed, and only one listing is taken.
+- **The reconstruction note** goes on the desk's note when a run halts (with the stop's own note, if any), and to standard error when the panel exits.
+
 ## Settled after milestone 4
 
 The two items milestone 4 left open (user's rulings, 2026-12-24):

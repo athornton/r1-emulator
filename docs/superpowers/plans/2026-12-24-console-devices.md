@@ -431,26 +431,32 @@ library listings).
 
 ### Task 8: GENIE on the panel (call 133)
 
-- [ ] `genie/run.py`: split `run_1967` into `prepare_1967(programs, *,
+- [x] `genie/run.py`: split `run_1967` into `prepare_1967(programs, *,
       entry, data, data_frames, era) -> (Spirel1968, frames)` and the
       run. `run_1967` calls it, with output unchanged.
-- [ ] CLI: `r1 panel` takes `.genie` files (one or more), with
+- [x] CLI: `r1 panel` takes `.genie` files (one or more), with
       `--entry`, `--data` and `--typewriter`. It compiles as `r1 genie`
       does (writing `.ap1` and `.oct`, comments to stderr), refuses
       `--era 1963` (1964 GENIE has no ACCEPT or DISPLAY; the spec's
       non-goals), and builds the panel on `prepare_1967`'s machine with
       the frames in the reader and CC at 21, halted. A `.oct` file works
       as now. Mixing kinds is a usage error.
-- [ ] The panel keeps the `Spirel1968` alive for the runner's life (the
+- [x] The panel keeps the `Spirel1968` alive for the runner's life (the
       stand-ins hold weak references). When the run halts, the page
       shows the reconstruction note; on exit it goes to stderr.
-- [ ] Tests:
+- [x] Tests:
       - `build_panel` with a `.genie` file puts the run tape in the
         reader;
       - a runner test runs a DISPLAY-then-ACCEPT program, types a line
         with `TypeKey`, and sees the stored value and the scope lines;
       - `--era 1963` is refused.
-- [ ] Output check, gate, commit "Run 1967 GENIE programs on the panel".
+- [x] Output check, gate, commit "Run 1967 GENIE programs on the panel".
+- Note: the machine starts on, not off, since switching on clears B6,
+  which SPIREL's set-up holds; CONTINUE starts it at 21. `prepare_1967`
+  returns a `Prepared` (layout, run tape, text, data frames) and raises
+  `LoadError`, which `run_1967` turns into its usual hang. The runner
+  takes a `stop_note` callable, which keeps the layout alive. The
+  deferred ACCEPT wait/resume test is `tests/panel_genie_test.py`.
 
 ### Task 9: Record and wrap up
 

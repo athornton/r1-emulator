@@ -110,6 +110,15 @@ PUNCH_FULL = "the punch is full: tear off the tape"
 READER_FULL = "the reader is full: the tape stays on the punch"
 #: Stops the real machine never made: shown as a note on the desk.
 EMULATOR_STOPS = frozenset({Halt.HANG, Halt.INDIRECT_LOOP, Halt.UNIMPLEMENTED})
+# Stops that do not end a run, for `Runner.stop_note`.
+_NOT_ENDS = frozenset(
+    {
+        Halt.RUNNING,
+        Halt.READER_WAIT,
+        Halt.TYPEWRITER_WAIT,
+        Halt.FIELD_STOP,
+    }
+)
 #: At real speed, forget a lag behind the real machine longer than this
 #: rather than run flat out to catch up.
 MAX_LAG_SECONDS = 0.1
@@ -188,6 +197,11 @@ class Runner(threading.Thread):
     sleep
         Sleeps for the given seconds (tests pass a fake).  By default the
         runner waits on its stop event, so `stop` ends a wait at once.
+    stop_note
+        Returns a line for the desk's note when a run halts, or ``""``
+        for none: the GENIE reconstruction note (planner's call 133).  It
+        is kept as `stop_note`, so whatever it holds lives as long as the
+        runner (the GENIE stand-ins hold their layout weakly).
 
     Notes
     -----
@@ -213,10 +227,12 @@ class Runner(threading.Thread):
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], object] | None = None,
+        stop_note: Callable[[], str] | None = None,
     ) -> None:
         super().__init__(name="r1-panel-runner", daemon=True)
         self.machine = machine
         self.state = state
+        self.stop_note = stop_note
         machine.reader_waits = True
         machine.typewriter_waits = True
         self.timing = timing_for(machine.era)
@@ -443,6 +459,7 @@ class Runner(threading.Thread):
         if st.power and m.halt is Halt.RUNNING:
             self._run_batch()
             self._note_stop(Halt.RUNNING)
+            self._note_end()
             return True
         self._was_running = False
         if st.power:
@@ -510,6 +527,19 @@ class Runner(threading.Thread):
         if m.halt is not before and m.halt in EMULATOR_STOPS:
             detail = f": {m.halt_detail}" if m.halt_detail else ""
             self.state.note = f"{m.halt.value}{detail}"
+
+    def _note_end(self) -> None:
+        """Add `stop_note`'s line to the desk's note when a run halts.
+
+        Waits for tape or a typed line, and field stops, are not ends.  A
+        line already on the note is not added again.
+        """
+        if self.stop_note is None or self.machine.halt in _NOT_ENDS:
+            return
+        line = self.stop_note()
+        if line and line not in self.state.note.split("\n"):
+            st = self.state
+            st.note = f"{st.note}\n{line}" if st.note else line
 
     # ------------------------------------------------ real speed
 

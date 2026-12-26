@@ -39,9 +39,12 @@ if TYPE_CHECKING:
     from .objfile import CompiledProgram
 
 __all__ = [
+    "LoadError",
+    "Prepared",
     "RunResult",
     "default_entry",
     "entry_name",
+    "prepare_1967",
     "run",
     "run_1964",
     "run_1967",
@@ -170,6 +173,79 @@ def run_1964(
     return _run(s, tape, text, data_frames=data_frames, steps=steps)
 
 
+class LoadError(ValueError):
+    """A program could not be loaded into a layout (`prepare_1967`).
+
+    The message is the run's detail, ``GENIE: loading NAME: ...``.
+    """
+
+    def __init__(self, detail: str, spirel: Spirel1968) -> None:
+        super().__init__(detail)
+        self.spirel = spirel
+        """The layout the program would not load into."""
+
+
+@dataclass
+class Prepared:
+    """A 1967 layout with its programs loaded, and the reader's frames."""
+
+    spirel: Spirel1968
+    tape: list[int]
+    """The run tape (1964 p.57)."""
+    text: list[int]
+    """DATA's text as Flexowriter frames."""
+    data_frames: list[int]
+    """Frames after the text (a punched tape for READ, say)."""
+
+    @property
+    def frames(self) -> list[int]:
+        """Everything for the reader, in order."""
+        return self.tape + self.text + self.data_frames
+
+
+def prepare_1967(
+    programs: Sequence[CompiledProgram],
+    *,
+    entry: str | None = None,
+    data: str = "",
+    data_frames: Sequence[int] = (),
+    era: Era | None = None,
+    keys: str = "",
+    prompt: Callable[[], str | None] | None = None,
+    on_text: Callable[[str], None] | None = None,
+) -> Prepared:
+    """Set up a 1968 SPIREL with 1967 PROGRAMS loaded, ready to run ENTRY.
+
+    The arguments are `run_1967`'s.  Nothing is mounted or run: the
+    caller puts `Prepared.frames` in the reader and starts the machine at
+    the layout's reader (``spirel.reader``), as `run_1967` does and the
+    panel lets the operator do (planner's call 133).
+
+    Raises
+    ------
+    ValueError
+        If DATA has a character with no Flexowriter code, or if there is
+        no ENTRY and no `default_entry`.
+    LoadError
+        If a program cannot be loaded.
+    """
+    tape = run_tape(entry if entry is not None else default_entry(programs))
+    text = flex_frames(data)
+    s = Spirel1968(None if era is None else Machine(era=era))
+    s.machine.keys.extend(keys)
+    s.machine.typewriter_prompt = prompt
+    s.machine.scope.on_text = on_text
+    install67(s)
+    for p in programs:
+        try:
+            s.load_program(
+                p.name, list(p.words), p.refs, p.fixed, prefix=p.prefix
+            )
+        except ValueError as exc:
+            raise LoadError(f"GENIE: loading {p.name}: {exc}", s) from exc
+    return Prepared(s, tape, text, list(data_frames))
+
+
 def run_1967(
     programs: Sequence[CompiledProgram],
     *,
@@ -188,7 +264,8 @@ def run_1967(
     (`install67`), on ERA's machine (`None`: the 24K machine of 1968).
     Each program is loaded with its reference words before word 1; the
     run tape activates STEX and executes ENTRY by name, and the reader
-    starts at 21 (planner's calls 21, 25 and 58).
+    starts at 21 (planner's calls 21, 25 and 58).  The set-up is
+    `prepare_1967`'s.
 
     KEYS are typed at the console typewriter before the run, PROMPT is
     asked for a line when SAMPLE has none (`Machine.typewriter_prompt`),
@@ -201,22 +278,22 @@ def run_1967(
         Before running, if DATA has a character with no Flexowriter code,
         or if there is no ENTRY and no `default_entry`.
     """
-    tape = run_tape(entry if entry is not None else default_entry(programs))
-    text = flex_frames(data)
-    s = Spirel1968(None if era is None else Machine(era=era))
-    s.machine.keys.extend(keys)
-    s.machine.typewriter_prompt = prompt
-    s.machine.scope.on_text = on_text
-    install67(s)
-    for p in programs:
-        try:
-            s.load_program(
-                p.name, list(p.words), p.refs, p.fixed, prefix=p.prefix
-            )
-        except ValueError as exc:
-            detail = f"GENIE: loading {p.name}: {exc}"
-            return RunResult(Halt.HANG, detail, [], [], s)
-    return _run(s, tape, text, data_frames=data_frames, steps=steps)
+    try:
+        p = prepare_1967(
+            programs,
+            entry=entry,
+            data=data,
+            data_frames=data_frames,
+            era=era,
+            keys=keys,
+            prompt=prompt,
+            on_text=on_text,
+        )
+    except LoadError as exc:
+        return RunResult(Halt.HANG, str(exc), [], [], exc.spirel)
+    return _run(
+        p.spirel, p.tape, p.text, data_frames=p.data_frames, steps=steps
+    )
 
 
 def run(
