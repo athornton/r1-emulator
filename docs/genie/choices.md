@@ -169,6 +169,7 @@ Calls 1-18 were made for 1964 GENIE and still hold for it; calls 19-63 were made
 52. **ACCEPT and DISPLAY** parse and compile to ←INOU calls (operations 10 and 7).
     They are deferred until the emulator models the console typewriter and the storage scope, not refused for good.
     Reached at run time, ←INOU halts with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `GENIE: not implemented yet: DISPLAY (needs the storage scope model)`, the wording of a deferred construct (`dialect.not_yet(..., needs=...)`).
+    Amended: the console-devices project implements both (calls 128 and 129 below).
 53. **AP2 literals in 1967.**
     An AP2 operand `+` followed by octal digit groups separated by single spaces is one octal number (1967 p.10).
     An operand that does not fit an address becomes an internal constant addressed directly (`LT7 +00000 3120 0000 00135` → `LT7 ←NUMB`, 1967 p.70 internal storage).
@@ -201,7 +202,8 @@ Calls 64-114 of the milestone-3 plan, with what the tasks found; the reconstruct
     Three refusals without `needs` remained after Task 20's triage, each waiting for a ruling: a store into SL or IL (`SL = 5`; an R1 store into the lights ORs them, BMO IX-6, so a plain store could not turn a light off), a 1964 scalar with subscripts (1964 p.22 rule 9 lets any operand be subscripted, "indirectly addressed", which needs a rule per kind of storage), and `LET #G=+n` of a complex external (where ditto's word goes).
     Amended (user's ruling, 2026-12-23): all three are implemented, and every `not_yet` but that guard passes `needs` (tests/genie_inventory_test.py); see [The user's rulings of 2026-12-23](#the-users-rulings-of-2026-12-23).
     `not implemented yet: Odd` stays as the guard on an unknown statement class, pinned by a milestone-1 test.
-65. **ACCEPT and DISPLAY are deferred** to a future console-device project (user's ruling, 2026-12-20), not refused for good: see [Deferred](stand-ins.md#deferred).
+65. **ACCEPT and DISPLAY are deferred** to a future console-device project (user's ruling, 2026-12-20), not refused for good.
+    Amended: the console-devices project implements both ([DISPLAY](#display-console-devices-call-128), [ACCEPT](#accept-console-devices-call-129)); nothing is deferred now ([Deferred](stand-ins.md#deferred)).
     They compile, as call 52 has them, and stop the run with `GENIE: not implemented yet: ACCEPT (needs the console typewriter model)` or `... DISPLAY (needs the storage scope model)`.
 66. **EVEN of a non-scalar is not a 1964 construct**: 1964 p.14 gives EVEN an integer scalar, and analysis refuses EVEN of a vector citing p.14.
 67. **1964 non-scalar errors stop the run** (call 13), with our messages in \*223's style: `*221: a null vector or matrix`, `*221: vectors of lengths 2 and 3`, `*221: a 2 by 2 matrix and a 2 by 3 matrix`, `*221: a vector and a matrix`, `*223: a 2 by 3 matrix times a 2 by 2 matrix`, `*223: a vector of length 3 times a 2 by 2 matrix`, `*223: a 2 by 2 matrix times a vector of length 3`, `INV of a singular matrix`, `INV of a 2 by 3 matrix`, `TRAN: a null matrix`; \*222 uses \*221's texts with its own number.
@@ -485,6 +487,23 @@ The console-devices project (planner's call 128) ends DISPLAY's deferral (calls 
   Each line also goes to the text echo, `scope: A     +4.690000000000+01` on standard output.
   This is reconstruction `display-layout`.
 - **The erase** means a second DISPLAY replaces the first, and starts a new frame of the film (call 123); a SAMPLE line typed after it is echoed below it (call 131).
+
+## ACCEPT (console devices, call 129)
+
+The console-devices project (planner's call 129) ends ACCEPT's deferral (calls 52 and 65), so nothing is deferred.
+ACCEPT is ←INOU's operation 10 (LIB67 p.164), in `genie/accept67.py`.
+
+- **One line per command** (1967 p.43: "each line is processed before another may be typed"), taken through SAMPLE's Python core: the keys of `--typewriter`, the terminal's prompt, or the panel's keyboard, with SAMPLE's editing keys and echo (reconstruction `sample-input`).
+  With none, the run stops: `GENIE: SAMPLE: no typed line for ACCEPT A`, naming the list's first item.
+- **The line** (1967 p.43): values separated by commas, blanks around them ignored; a decimal number as DATA reads one (`runtime.decimal_word`, 1967 p.38: `8.34*4`, integers below 2<sup>14</sup>); `+` and octal digits only an octal word, right-justified (`+002345`); a value starting `T` or `F` TRUE (-Z) or FALSE (-1); `→` leaves a whole item as it is.
+- **A vector or matrix** takes as many values as it has elements, a matrix by rows; `(n)` or `(n,m)` before them makes it anew through STEX, as DATA does.
+  A null one with no size typed is an error.
+- **A complex scalar** is two items, its real part and its imaginary part (named ditto), each taking a value.
+- **With SL14 off**, `ACCEPT NAME` is printed for each item, as DATA prints `DATA NAME` (1967 p.38).
+- **A line ACCEPT cannot read** stops the run, naming the item and the line, before anything is stored: `GENIE: ACCEPT B: cannot read 'Q', in the line '1.0, Q'`, `... 4 values wanted ...`, `... no value typed ...`, `... more values than the list takes ...`.
+  This is reconstruction `accept-errors`.
+- **SAMPLE's commands** are not ACCEPT's: the line's text is read, so `F` is FALSE, though SAMPLE alone would return to PF+1 for it.
+- **The comma** is typed as \*120's hexad 37, the one its font draws as a comma (102726235 p.18); BMO's printer table, whose codes 20-37 are uncertain in `PRINTER_CHARS`, has 32 (reconstruction `sample-input`).
 
 ## Settled after milestone 4
 

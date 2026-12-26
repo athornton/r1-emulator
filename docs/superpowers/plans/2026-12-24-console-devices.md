@@ -339,18 +339,18 @@ library listings).
 
 ### Task 6: GENIE ACCEPT (call 129)
 
-- [ ] Remove `_ACCEPT` from `_DEFERRED` and its compile-time refusal.
+- [x] Remove `_ACCEPT` from `_DEFERRED` and its compile-time refusal.
       `_DEFERRED` is then empty: remove it and its use, and update the
       milestone-3 plan's note in `docs/genie/choices.md` so that nothing
       still calls them deferred.
-- [ ] `runtime67`: ACCEPT calls SAMPLE (the stand-in's Python core, not
+- [x] `runtime67`: ACCEPT calls SAMPLE (the stand-in's Python core, not
       by TSR), then parses the line by call 129, with the marker
       `accept-errors` at the error path. Number parsing reuses
       `read_decimal`'s rules on text: factor `runtime.read_decimal`
       into a part that reads frames and a part that converts a string,
       without changing DATA's behaviour (the output check covers it).
       Remaking a non-scalar uses `create`, as `data_array` does.
-- [ ] Tests:
+- [x] Tests:
       - the three example lines of 1967 p.43, in sequence, against
         `ACCEPT A,B,C` (A a vector 3 long, B Boolean, C scalar): the
         stored words, A remade as 4 long, and `→` leaving A;
@@ -361,13 +361,25 @@ library listings).
       - a complex item takes two values;
       - `--typewriter` end-to-end through the CLI, with DISPLAY of the
         accepted values.
-- [ ] Docs:
+- [x] Docs:
       - `docs/genie/choices.md`: ACCEPT's section;
       - the GENIE design spec's non-goals no longer list ACCEPT and
         DISPLAY;
       - the GENIE user docs (find where `--data` is documented) gain
         `--typewriter`, `--scope` and the terminal prompt.
-- [ ] Output check, gate, commit "Implement 1967 GENIE's ACCEPT".
+- [x] Output check, gate, commit "Implement 1967 GENIE's ACCEPT".
+      (ACCEPT is in `genie/accept67.py`; SAMPLE's loop became
+      `Spirel1968.take_line`, which leaves the registers alone, so only
+      SAMPLE sets B5. `read_decimal` already had its string half,
+      now public as `decimal_word`. A typed comma is *120's hexad 37,
+      since ACCEPT needs commas; BMO's 32 sits in the range our
+      `PRINTER_CHARS` marks uncertain (sample-input amended). ACCEPT
+      reads the line's text, so `F` is FALSE although SAMPLE takes it
+      as a command. A wait for keys in the middle of ACCEPT is left to
+      Task 8's test, where `prepare_1967` lets a test set
+      `typewriter_waits`; the mechanism is SAMPLE's, tested in Task 4.
+      The user guide's tape example, split from its section by Task 2,
+      is back in place.)
 
 ### Task 7: The panel: scope face, keyboard and blue light (calls 127, 130)
 

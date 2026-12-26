@@ -44,6 +44,7 @@ from ..sample import BLANK, key_hexad
 from ..scope import PLOT_COLUMNS, PLOT_LINES, Scope, character
 from ..spirel import DITTO_BITS
 from ..word import float_value, int_to_word, mant_to_int
+from .accept67 import accept
 from .analyse import FALSE_WORD, TRUE_WORD
 from .blocks import punch_program, read_program
 from .complexes import (
@@ -85,7 +86,6 @@ from .complexlib import (
     real_part,
 )
 from .control import ccontrol, control67
-from .dialect import not_yet
 from .forms import (
     atake,
     catake,
@@ -131,6 +131,7 @@ from .runtime import (
     STAR,
     Operand,
     data_array,
+    decimal_word,
     decode_parameter,
     dimensions,
     fail,
@@ -172,9 +173,6 @@ _FIX_LIMIT = 16383.5  # LIB67 p.88
 # matrix, our extension (call 30).
 _DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
 _INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
-_DEFERRED = {  # planner's call 65
-    _ACCEPT: ("ACCEPT", "the console typewriter model"),
-}
 # RECONSTRUCTION inou-matrix-op: how ←INOU is told that DATA, INPUT or
 # OUTPUT names a matrix. Evidence: LIB67 p.164 gives the operations in
 # (B1) as 0-7 and 10 octal, DPUNCH to ACCEPT, and says only that each
@@ -211,6 +209,7 @@ _VERBS = {
     _INPUT: "INPUT",
     _OUTPUT: "OUTPUT",
     _DISPLAY: "DISPLAY",
+    _ACCEPT: "ACCEPT",
     _DATA_MATRICES: "DATA",
     _INPUT_MATRICES: "INPUT",
     _OUTPUT_MATRICES: "OUTPUT",
@@ -593,12 +592,6 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     op = m.b[1]
     if op in _RECONSTRUCTED:
         used(s, _RECONSTRUCTED[op])
-    if op in _DEFERRED:
-        # Deferred until the emulator models the device (planner's calls
-        # 52, 64 and 65).
-        verb, needs = _DEFERRED[op]
-        fail(m, not_yet(0, verb, needs=needs).message)
-        return
     if op not in _VERBS:
         fail(m, f"←INOU: operation {op:o} unknown (LIB67 p.164)")
         return
@@ -607,6 +600,9 @@ def _inou(s: Spirel1968, m: Machine) -> None:
         return
     if op == _DISPLAY:
         _display(s, m, m.special[4])
+        return
+    if op == _ACCEPT:
+        accept(s, m, m.special[4], number=_accept_number)
         return
     _inou_from(s, m, op, m.special[4])  # P2: the word after the TRA
 
@@ -803,6 +799,13 @@ def _array(
             s, m, [*map(int_to_word, lengths), *(w for r in words for w in r)]
         )
     return None
+
+
+def _accept_number(text: str) -> int | str:
+    """Read one typed ACCEPT number as DATA reads one (1967 p.43)."""
+    return decimal_word(
+        text, integer_limit=_INTEGER_LIMIT, exponents=_EXPONENTS
+    )
 
 
 def _read_data(s: Spirel1968, m: Machine) -> int | str:

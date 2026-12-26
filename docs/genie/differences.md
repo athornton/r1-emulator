@@ -69,7 +69,7 @@ The manual's programs run as printed, bugs and all (call 39); the files in `prog
 
 ## Differences between the dialects
 
-Both dialects are implemented, 1967 GENIE without ACCEPT ([Deferred](stand-ins.md#deferred)).
+Both dialects are implemented in full.
 These are the differences that matter (1964 notes against the 1967 manual):
 
 - 1964 has integer, floating point and Boolean types.

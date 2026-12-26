@@ -31,9 +31,10 @@ than add characters erases the screen and draws again what was on it
 before SAMPLE began, then the line; the finished line goes on the
 typewriter's paper in red and not on the line printer; a key is a
 character of `PRINTER_CHARS` that *120's table agrees on, with
-lower-case g-z taken as upper case, ``*`` as 31, ``x`` as 35 and ``→``
-as 76; any other key, ``,`` among them (32 for the printer and 37 for
-*120), is dropped.
+lower-case g-z taken as upper case, ``*`` as 31, ``x`` as 35, ``→`` as
+76 and ``,`` as 37, *120's comma (BMO's printer table, whose codes
+20-37 our `PRINTER_CHARS` marks uncertain, has 32); any other key is
+dropped.
 """
 
 from __future__ import annotations
@@ -95,6 +96,7 @@ _KEYS: dict[str, int] = {
     "x": 0o35,
     "\N{MULTIPLICATION SIGN}": 0o35,
     "=": 0o36,
+    ",": 0o37,  # *120's comma (102726235 p.18)
     "<": 0o72,
     "↑": 0o74,
     "←": 0o75,

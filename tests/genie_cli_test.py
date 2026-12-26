@@ -441,9 +441,9 @@ def test_genie_1964_file_without_era(
 def test_genie_deferred_message(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Milestone 3's Task 19: nothing is refused as not implemented yet
-    # but what waits for work outside GENIE (planner's calls 64 and 65).
-    # ACCEPT compiles and halts the run, reported as any halt is.
+    # Milestone 3's Task 19 deferred ACCEPT (planner's calls 64 and 65);
+    # it runs since the console-devices project (call 129), and with no
+    # line typed and no terminal it stops, reported as any halt is.
     src = tmp_path / "x.genie"
     src.write_text(
         "    DEFINE\nP(Z).=SEQ\n    A = 1.0\n    ACCEPT A\nEND\n"
@@ -452,10 +452,7 @@ def test_genie_deferred_message(
     assert main(["genie", str(src), "--run"]) == 1
     err = capsys.readouterr().err.splitlines()
     assert err[0].startswith("halted: ")
-    assert err[0].endswith(
-        " GENIE: not implemented yet: ACCEPT (needs the console typewriter"
-        " model)"
-    )
+    assert err[0].endswith(" GENIE: SAMPLE: no typed line for ACCEPT A")
 
 
 def test_genie_entry_help(capsys: pytest.CaptureFixture[str]) -> None:

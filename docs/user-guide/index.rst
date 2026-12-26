@@ -33,6 +33,16 @@ A tape file (``.r1tape``) is plain text, one item per line, front of the tape fi
 A ``*n`` after a word repeats it ``n`` (octal) times, which keeps a freshly marked tape small.
 ``#`` starts a comment line and ``;`` a trailing comment.
 
+.. code-block:: text
+
+   # r1 magnetic tape
+   M 201
+   W 00 60001 00 4001 00003 0
+   W 00 00000 00 0000 00000 0 *7777
+
+The head position is not kept: a mounted tape starts at the load point.
+In Python, ``r1_emulator.tapefile`` reads and writes these files (``load``, ``save``, ``parse``, ``dumps``).
+
 The display scope
 =================
 
@@ -49,10 +59,12 @@ In 1967 GENIE, DISPLAY erases the scope and writes its scalars there, one line e
 
    r1 run plot.oct --scope frames --scope-format svg,png
 
+How PLT's coordinates were worked out from the surviving scope programs is open question 23 in :doc:`/isa`.
+
 The console typewriter
 ======================
 
-A 1967 GENIE run can take lines typed at the console typewriter, through SPIREL's SAMPLE (*171).
+A 1967 GENIE run can take lines typed at the console typewriter: ACCEPT reads one line per command, through SPIREL's SAMPLE (*171).
 ``--typewriter PATH`` types each line of ``PATH``, then a carriage return.
 Without it, when SAMPLE needs a line and standard input is a terminal, ``r1`` says that the typewriter's blue light is on and reads a line there.
 With neither, the run stops with ``GENIE: SAMPLE: no typed line for ...``.
@@ -62,18 +74,6 @@ Each typed line is shown on standard output as ``typed: <line>`` as it is taken,
 .. code-block:: sh
 
    r1 genie prog.genie --run --typewriter answers.txt --scope frames
-
-How PLT's coordinates were worked out from the surviving scope programs is open question 23 in :doc:`/isa`.
-
-.. code-block:: text
-
-   # r1 magnetic tape
-   M 201
-   W 00 60001 00 4001 00003 0
-   W 00 00000 00 0000 00000 0 *7777
-
-The head position is not kept: a mounted tape starts at the load point.
-In Python, ``r1_emulator.tapefile`` reads and writes these files (``load``, ``save``, ``parse``, ``dumps``).
 
 Operating the front panel
 =========================
@@ -182,6 +182,6 @@ Compiling GENIE
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
 A 1964 program compiled without ``--era 1963`` is read as 1967 GENIE, where some lines mean something else (``-A^B``, for one).
-DISPLAY draws its lines on the storage scope (see `The display scope`_), and ACCEPT, for now, stops the run if reached.
+DISPLAY draws its lines on the storage scope (see `The display scope`_), and ACCEPT reads a line typed at the console typewriter (see `The console typewriter`_).
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie/index` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

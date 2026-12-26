@@ -101,7 +101,7 @@ def test_typed_after_typewriter_output() -> None:
         ("x", 0o35),
         ("→", 0o76),
         ("←", 0o75),
-        (",", None),  # 32 for the printer, 37 for *120
+        (",", 0o37),  # *120's; BMO's printer table has 32
         (":", None),
     ],
 )
@@ -110,7 +110,7 @@ def test_key_hexads(key: str, hexad: int | None) -> None:
 
 
 def test_a_key_with_no_hexad_is_dropped() -> None:
-    s = sample("1,5\n")
+    s = sample("1%5\n")
     assert s.machine.typed == [(0, "15")]
     assert s.machine.b[5] == 2
 

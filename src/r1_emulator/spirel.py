@@ -1568,6 +1568,23 @@ class Spirel1968(GenieSpirel):
         return is to PF, or to PF+1 with (B1) = 0, 1 or 2 for the
         commands H, F and C.
         """
+        line = self.take_line(m)
+        if line is None:
+            return
+        m.b[5] = len(line.hexads)
+        if line.text in COMMANDS:
+            m.b[1] = COMMANDS[line.text]
+            m.b[0] = (m.b[7] + 1) & SHORT_MASK
+        else:
+            _return_via_pf(m)
+
+    def take_line(self, m: Machine) -> SampleLine | None:
+        """Take SAMPLE's line from the keys, as `_sample` says, and
+        return it, or return None if SAMPLE waits for keys or has
+        stopped the run.  The line is in TEXT, on the typewriter's paper
+        and in the text echo; the registers are left alone.  1967
+        GENIE's ACCEPT calls it too.
+        """
         scope = self._scope(m)
         if self._line is None:
             self._line = SampleLine.begin(scope)
@@ -1586,11 +1603,11 @@ class Spirel1968(GenieSpirel):
                     continue
                 if m.typewriter_waits:
                     m.halt = Halt.TYPEWRITER_WAIT
-                    return
+                    return None
                 m.blue_light = False
                 self._line = None
                 self._fail(f"SAMPLE: no typed line for {self.sample_for}")
-                return
+                return None
             m.blue_light = False
             key = m.keys.popleft()
             if key in ENDS:
@@ -1598,6 +1615,7 @@ class Spirel1968(GenieSpirel):
             line.key(key)
             line.show(scope)
         self._end_line(m, line)
+        return line
 
     @staticmethod
     def _scope(m: Machine) -> Scope:
@@ -1605,19 +1623,13 @@ class Spirel1968(GenieSpirel):
         return m.scope if m.rules.has_scope else Scope()
 
     def _end_line(self, m: Machine, line: SampleLine) -> None:
-        """Finish SAMPLE's LINE and return from SAMPLE."""
+        """Finish SAMPLE's LINE: TEXT, the paper and the echo."""
         self._line = None
         line.show(self._scope(m))
         self.reconstructions_used.update({"sample-input", "plot-character"})
         m.load_words(self.text, text_words(line.hexads))
-        m.b[5] = len(line.hexads)
         m.typed.append((len(m.typewriter), line.text))
         m.scope.text(f"typed: {line.text}")
-        if line.text in COMMANDS:
-            m.b[1] = COMMANDS[line.text]
-            m.b[0] = (m.b[7] + 1) & SHORT_MASK
-        else:
-            _return_via_pf(m)
 
     def _check(self, m: Machine) -> None:
         """*20 CHECK, which no GENIE program here needs (planner's call 26)."""
