@@ -303,6 +303,8 @@ def test_stand_in_names() -> None:
         "*136",
         "*137",
         "*170",
+        "*171",
+        "*174",
         "loader",
         "trampoline",
     }

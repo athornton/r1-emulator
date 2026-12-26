@@ -48,6 +48,20 @@ ADV ends a frame, and the last frame is written too if it has points.
 
    r1 run plot.oct --scope frames --scope-format svg,png
 
+The console typewriter
+======================
+
+A 1967 GENIE run can take lines typed at the console typewriter, through SPIREL's SAMPLE (*171).
+``--typewriter PATH`` types each line of ``PATH``, then a carriage return.
+Without it, when SAMPLE needs a line and standard input is a terminal, ``r1`` says that the typewriter's blue light is on and reads a line there.
+With neither, the run stops with ``GENIE: SAMPLE: no typed line for ...``.
+SAMPLE edits as the console did: backspace erases the last character, ``?`` the line, and a carriage return or ``;`` ends it.
+Each typed line is shown on standard output as ``typed: <line>`` as it is taken, and drawn on the scope.
+
+.. code-block:: sh
+
+   r1 genie prog.genie --run --typewriter answers.txt --scope frames
+
 How PLT's coordinates were worked out from the surviving scope programs is open question 23 in :doc:`/isa`.
 
 .. code-block:: text

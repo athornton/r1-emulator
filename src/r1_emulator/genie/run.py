@@ -33,7 +33,7 @@ from .runtime64 import install
 from .runtime67 import install67
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from ..era import Era
     from .objfile import CompiledProgram
@@ -178,6 +178,9 @@ def run_1967(
     data_frames: Sequence[int] = (),
     steps: int = 5_000_000,
     era: Era | None = None,
+    keys: str = "",
+    prompt: Callable[[], str | None] | None = None,
+    on_text: Callable[[str], None] | None = None,
 ) -> RunResult[Spirel1968]:
     """Load 1967 PROGRAMS under the 1968 SPIREL and run ENTRY.
 
@@ -186,6 +189,11 @@ def run_1967(
     Each program is loaded with its reference words before word 1; the
     run tape activates STEX and executes ENTRY by name, and the reader
     starts at 21 (planner's calls 21, 25 and 58).
+
+    KEYS are typed at the console typewriter before the run, PROMPT is
+    asked for a line when SAMPLE has none (`Machine.typewriter_prompt`),
+    and ON_TEXT is given each line shown on the scope or typed
+    (`Scope.on_text`; planner's calls 127, 130 and 132).
 
     Raises
     ------
@@ -196,6 +204,9 @@ def run_1967(
     tape = run_tape(entry if entry is not None else default_entry(programs))
     text = flex_frames(data)
     s = Spirel1968(None if era is None else Machine(era=era))
+    s.machine.keys.extend(keys)
+    s.machine.typewriter_prompt = prompt
+    s.machine.scope.on_text = on_text
     install67(s)
     for p in programs:
         try:
@@ -217,11 +228,15 @@ def run(
     data_frames: Sequence[int] = (),
     steps: int = 5_000_000,
     era: Era | None = None,
+    keys: str = "",
+    prompt: Callable[[], str | None] | None = None,
+    on_text: Callable[[str], None] | None = None,
 ) -> RunResult[GenieSpirel1964] | RunResult[Spirel1968]:
     """Run PROGRAMS of DIALECT: `run_1964` or `run_1967`.
 
     ERA is the machine's for 1967 GENIE; 1964 GENIE always runs on the 8K
-    machine of 1963.
+    machine of 1963.  KEYS, PROMPT and ON_TEXT are `run_1967`'s: 1964
+    GENIE has no typed input, so they are not used for it.
     """
     if dialect is Dialect.GENIE_1964:
         return run_1964(
@@ -238,6 +253,9 @@ def run(
         data_frames=data_frames,
         steps=steps,
         era=era,
+        keys=keys,
+        prompt=prompt,
+        on_text=on_text,
     )
 
 

@@ -250,7 +250,7 @@ library listings).
 
 ### Task 4: Typed input: SAMPLE (*171), TEXT (*174), `--typewriter` (calls 127, 130, 131)
 
-- [ ] `cpu.py`:
+- [x] `cpu.py`:
       - `Machine.keys: deque[str]`;
       - `Halt.TYPEWRITER_WAIT` ("waiting for the typewriter");
       - `blue_light`;
@@ -259,7 +259,7 @@ library listings).
         field` re-runs a native at CC);
       - `Machine.typewriter_prompt: Callable[[], str | None] | None`,
         the terminal hook.
-- [ ] `Spirel1968`:
+- [x] `Spirel1968`:
       - TEXT at *174, a 12-word vector (SP68 p.81);
       - SAMPLE at *171, a native stand-in, marker `sample-input`. It
         takes keys until a carriage return or `;`, applying backspace and
@@ -279,7 +279,7 @@ library listings).
         TYPEWRITER_WAIT and leave CC; else stop with call 130's message.
         Partial-line state is kept on the `Spirel1968`, not in Python
         locals.
-- [ ] CLI `r1 genie --run`:
+- [x] CLI `r1 genie --run`:
       - `--typewriter PATH` fills `keys` (call 127);
       - with no `--typewriter` and `sys.stdin.isatty()`, set
         `typewriter_prompt` to print the blue-light prompt (wording is
@@ -288,7 +288,7 @@ library listings).
       - set `Scope.on_text` to print each line at once.
       `genie.run.run`/`run_1967` gain `keys`, `prompt` and `on_text`
       parameters.
-- [ ] Tests:
+- [x] Tests:
       - the editing keys (backspace, `?`, `;`, CR);
       - TEXT's hexads after a line;
       - SAMPLE's (B1) codes for H, F and C;
@@ -297,7 +297,13 @@ library listings).
       - the prompt hook is called and its line is used;
       - TYPEWRITER_WAIT and `type_keys` resume;
       - `--typewriter` from the CLI.
-- [ ] Output check, gate, commit "Add SPIREL's SAMPLE and typed input".
+- [x] Output check, gate, commit "Add SPIREL's SAMPLE and typed input".
+      (SP68 p.96 adds what the plan had not: *PAUSE* on the scope while
+      SAMPLE waits, and a pencil note that B5 returns the number of
+      hexads in TEXT; both are in `sample-input`. A storage scope cannot
+      take back a character, so an edit erases the screen and draws
+      again what was there before SAMPLE began. The editing and echo are
+      in `src/r1_emulator/sample.py`.)
 
 ### Task 5: GENIE DISPLAY (call 128)
 

@@ -41,7 +41,8 @@ from .devices import (
     octal_word_frames,
 )
 from .era import Era
-from .scope import character
+from .sample import COMMANDS, ENDS, TEXT_WORDS, SampleLine, text_words
+from .scope import Scope, character
 from .word import (
     SHORT_MASK,
     WORD_MASK,
@@ -79,6 +80,7 @@ __all__ = [
     "ST_SIZE_1968",
     "SYMBOL_TABLE",
     "TABLE_LENGTH",
+    "TEXT",
     "VALUE_TABLE",
     "GenieSpirel",
     "GenieSpirel1964",
@@ -119,6 +121,7 @@ LISTB6, LISTB6_LENGTH = 0o112, 0o200  # B6-list block, SP68 p.13, p.80
 ST_SIZE_1968 = 0o400  # ST and VT, SP68 p.13
 LASTEX_1968 = 0o57400  # end of STEX's domain on 24K, SP68 p.102
 CHECK = 0o20  # SP68 p.14
+TEXT = 0o174  # SP68 p.81: SAMPLE's line
 READER_1968, STOP_1968 = 0o21, 0o22  # planner's call 25
 SAVE_FRAME_1968 = 0o12  # SP68 p.89-90
 
@@ -1196,6 +1199,13 @@ class Spirel1968(GenieSpirel):
         m.native[self.word_one(0o137)] = self._unsave
         self.native(CHECK, self._check)
         self.native(0o170, self._plot)
+        self.native(0o171, self._sample)
+        self.text = self.vector(TEXT, [0] * TEXT_WORDS)
+        """Word 1 of TEXT (*174), SAMPLE's line in printer hexads."""
+        self._line: SampleLine | None = None
+        """The line SAMPLE is taking, between its entries."""
+        self.sample_for = "SAMPLE"
+        """Who SAMPLE takes a line for, as its stop names it."""
         self._scratch = self.take(1)
         """A codeword XCWD uses while it lengthens a block (1150)."""
         self.stand_ins_named.update(
@@ -1217,6 +1227,11 @@ class Spirel1968(GenieSpirel):
                     " size-2 grid (SP68 p.95-96; 102726235 p.18-22;"
                     " planner's call 126)"
                 ),
+                "*171": (
+                    "SAMPLE: a typed line, edited, on the scope and in TEXT"
+                    " (SP68 p.50-51, p.96; planner's calls 127, 130, 131)"
+                ),
+                "*174": "TEXT, SAMPLE's line in printer hexads (SP68 p.81)",
                 "loader": (
                     "SPIREL's load by name and CHINDX *141, a ditto word"
                     " linked after its name's entry (SP68 p.34, p.48,"
@@ -1535,6 +1550,74 @@ class Spirel1968(GenieSpirel):
             character(m.scope, m.b[2], m.b[5])
         m.b[5] = (m.b[5] + 1) & SHORT_MASK
         _return_via_pf(m)
+
+    def _sample(self, m: Machine) -> None:
+        """*171 SAMPLE: take a typed line (SP68 p.96; `sample.SampleLine`,
+        reconstruction sample-input).
+
+        Keys come from `Machine.keys`. With none left, the blue light
+        comes on and *PAUSE* shows on an empty line; then
+        `Machine.typewriter_prompt` is asked for a line, or, if the
+        machine waits for keys, SAMPLE stops with
+        `Halt.TYPEWRITER_WAIT` and CC at its entry, to run again when
+        `Machine.type_keys` types more (planner's call 130). Otherwise
+        the run stops: no line is typed.
+
+        A carriage return or ``;`` ends the line: TEXT gets its hexads,
+        B5 their number, the typewriter's paper the line in red, and the
+        return is to PF, or to PF+1 with (B1) = 0, 1 or 2 for the
+        commands H, F and C.
+        """
+        scope = self._scope(m)
+        if self._line is None:
+            self._line = SampleLine.begin(scope)
+        line = self._line
+        while True:
+            if not m.keys:
+                line.show(scope, pause=True)
+                m.blue_light = True
+                typed = (
+                    None
+                    if m.typewriter_prompt is None
+                    else m.typewriter_prompt()
+                )
+                if typed is not None:
+                    m.keys.extend(typed + "\n")
+                    continue
+                if m.typewriter_waits:
+                    m.halt = Halt.TYPEWRITER_WAIT
+                    return
+                m.blue_light = False
+                self._line = None
+                self._fail(f"SAMPLE: no typed line for {self.sample_for}")
+                return
+            m.blue_light = False
+            key = m.keys.popleft()
+            if key in ENDS:
+                break
+            line.key(key)
+            line.show(scope)
+        self._end_line(m, line)
+
+    @staticmethod
+    def _scope(m: Machine) -> Scope:
+        """Return M's scope, or one nobody sees on a machine without it."""
+        return m.scope if m.rules.has_scope else Scope()
+
+    def _end_line(self, m: Machine, line: SampleLine) -> None:
+        """Finish SAMPLE's LINE and return from SAMPLE."""
+        self._line = None
+        line.show(self._scope(m))
+        self.reconstructions_used.update({"sample-input", "plot-character"})
+        m.load_words(self.text, text_words(line.hexads))
+        m.b[5] = len(line.hexads)
+        m.typed.append((len(m.typewriter), line.text))
+        m.scope.text(f"typed: {line.text}")
+        if line.text in COMMANDS:
+            m.b[1] = COMMANDS[line.text]
+            m.b[0] = (m.b[7] + 1) & SHORT_MASK
+        else:
+            _return_via_pf(m)
 
     def _check(self, m: Machine) -> None:
         """*20 CHECK, which no GENIE program here needs (planner's call 26)."""

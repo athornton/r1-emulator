@@ -244,6 +244,7 @@ def genie(
     data: str | None,
     steps: int,
     scope: ScopeOutput | None = None,
+    typewriter: str | None = None,
 ) -> int:
     """Compile GENIE files and, with RUN, run them.
 
@@ -272,6 +273,10 @@ def genie(
     scope
         Where to write the scope's frames after the run (``--scope``);
         `None` to write none.
+    typewriter
+        File whose lines are typed at the console typewriter, each ended
+        by a carriage return (``--typewriter``); `None` to ask at the
+        terminal, if standard input is one (planner's call 127).
 
     Returns
     -------
@@ -304,8 +309,44 @@ def genie(
     if not run:
         return 0
     return _genie_run(
-        programs, entry, data, steps, dialect=dialect, era=era, scope=scope
+        programs,
+        entry,
+        data,
+        steps,
+        dialect=dialect,
+        era=era,
+        scope=scope,
+        typewriter=typewriter,
     )
+
+
+def _typewriter_keys(path: str | None) -> str:
+    """Return the keys ``--typewriter PATH`` types: each line, then a
+    carriage return (planner's call 127).
+    """
+    if path is None:
+        return ""
+    return "".join(f"{line}\n" for line in Path(path).read_text().splitlines())
+
+
+def _terminal_prompt() -> str | None:
+    """Ask at the terminal for a line SAMPLE waits for; `None` if standard
+    input is not a terminal or has ended (planner's call 130).
+    """
+    if not sys.stdin.isatty():
+        return None
+    print(
+        "r1: the typewriter's blue light is on; type a line", file=sys.stderr
+    )
+    try:
+        return input()
+    except EOFError:
+        return None
+
+
+def _echo(line: str) -> None:
+    """Print a line shown on the scope or typed, as it comes (call 132)."""
+    print(line, flush=True)
 
 
 def _genie_run(
@@ -317,6 +358,7 @@ def _genie_run(
     dialect: Dialect,
     era: Era | None,
     scope: ScopeOutput | None = None,
+    typewriter: str | None = None,
 ) -> int:
     """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
 
@@ -340,9 +382,22 @@ def _genie_run(
         print(f"{label}{exc}", file=sys.stderr)
         return 1
     try:
+        keys = _typewriter_keys(typewriter)
+    except OSError as exc:
+        print(f"{typewriter}: {exc}", file=sys.stderr)
+        return 1
+    try:
         text = "" if data is None else Path(data).read_text()
         result = run_genie(
-            programs, dialect, entry=name, data=text, steps=steps, era=era
+            programs,
+            dialect,
+            entry=name,
+            data=text,
+            steps=steps,
+            era=era,
+            keys=keys,
+            prompt=_terminal_prompt if typewriter is None else None,
+            on_text=_echo,
         )
     except (OSError, ValueError) as exc:  # only the data can fail here
         print(f"{data}: {exc}", file=sys.stderr)
@@ -533,10 +588,31 @@ def _add_scope_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_typewriter_option(parser: argparse.ArgumentParser) -> None:
+    """Add ``--typewriter`` to PARSER."""
+    parser.add_argument(
+        "--typewriter",
+        metavar="PATH",
+        help="lines typed at the console typewriter for SAMPLE and ACCEPT, "
+        "each ended by a carriage return; default: ask at the terminal",
+    )
+
+
+def _check_typewriter(
+    p: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Exit if ``--typewriter`` is given without ``--run``."""
+    if getattr(args, "typewriter", None) is not None and not args.run:
+        p.error("--typewriter needs --run")
+
+
 def _scope_output(
     p: argparse.ArgumentParser, args: argparse.Namespace
 ) -> ScopeOutput | None:
-    """Return ``--scope``'s output, or `None`; exit if it cannot be used."""
+    """Return ``--scope``'s output, or `None`; exit if it, or
+    ``--typewriter``, cannot be used.
+    """
+    _check_typewriter(p, args)
     if getattr(args, "scope", None) is None:
         return None
     if args.cmd == "genie" and not args.run:
@@ -671,6 +747,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     g.add_argument("--steps", type=int, default=5_000_000)
     _add_scope_options(g)
+    _add_typewriter_option(g)
     args = p.parse_args(argv)
     scope = _scope_output(p, args)
     if args.cmd == "genie":
@@ -682,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
             data=args.data,
             steps=args.steps,
             scope=scope,
+            typewriter=args.typewriter,
         )
     if args.cmd == "panel":
         if (args.tls_cert is None) != (args.tls_key is None):

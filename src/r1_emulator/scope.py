@@ -144,6 +144,12 @@ class Scope:
             self.film.append(self._open)
             self._open = []
 
+    def replot(self, points: Iterable[Point]) -> None:
+        """Plot POINTS again, as a program that drew them would."""
+        for point in points:
+            self.screen.append(point)
+            self._open.append(point)
+
     def frames(self) -> list[list[Point]]:
         """Return the film's frames, the open one too if it has points."""
         return [*self.film, self._open] if self._open else list(self.film)
