@@ -460,18 +460,24 @@ library listings).
 
 ### Task 9: Record and wrap up
 
-- [ ] `docs/genie/reconstructions.md`: six rows, matched to the markers
+- [x] `docs/genie/reconstructions.md`: six rows, matched to the markers
       (`tests/genie_reconstruction_test.py` checks the page and the
       markers agree).
-- [ ] `docs/isa.md`: open questions 23 and 24 final. README feature list:
+- [x] `docs/isa.md`: open questions 23 and 24 final. README feature list:
       the scope, PLOT/SAMPLE, ACCEPT and DISPLAY, `--scope`,
       `--typewriter`, GENIE on the panel.
-- [ ] Changelog fragments (`uv run scriv create`): new features for the
+- [x] Changelog fragments (`uv run scriv create`): new features for the
       scope, the two GENIE commands, and the panel.
-- [ ] A short example in `examples/` (or wherever the GENIE examples
+- [x] A short example in `examples/` (or wherever the GENIE examples
       live): DISPLAY then ACCEPT then DISPLAY, with a `--typewriter`
       file, run in the docs build if examples are.
-- [ ] Final output check against `rul2`: only the new example differs.
+- [x] Final output check against `rul2`: only the new example differs.
       Full gate. Commit "Record the console devices".
-- [ ] Update memory (`genie-m4-scope.md` or a new `console-devices.md`)
+- [x] Update memory (`genie-m4-scope.md` or a new `console-devices.md`)
       with the state and the rulings.
+- Note: the six rows and isa.md questions 23 and 24 were already final
+  from Tasks 1-6. The example is `programs/genie/demo-1967-console.genie`
+  with a `.typed` file, one of the 1967 demos (`demos-1967.md`, checked by
+  `tests/genie_demo67_test.py`, echo lines too); examples are not run in
+  the docs build. The output check differs from `rul2` only in that demo,
+  which the baseline script runs without `--typewriter`.

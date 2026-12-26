@@ -23,6 +23,8 @@ The emulator is built from the documents in the Computer History Museum's
 - Hardware test programs transcribed from the R1 *Operating notes* (1961–1968), run by the test suite.
 - Magnetic tape: the write, read, search and rewind orders on four tape units, and the Rice Magnetic Tape System of 1966–68 (BOOT, CALL, MAIN, MARK) running on them. `r1 run --mag-tape UNIT=PATH` mounts a tape file (`.r1tape`) and saves it back after the run.
 - `r1 panel [FILE]` serves a virtual operator's station, the console and the desk below it, to a web browser; see the user guide.
+- The display scope (PLT and ADV) and SPIREL's PLOT and SAMPLE: `--scope DIR` writes the scope's frames as SVG or PNG pictures.
+- `r1 genie FILE --run` compiles and runs GENIE, the R1's algebraic language, in its 1964 and 1967 dialects; 1967 GENIE's DISPLAY draws on the scope and ACCEPT reads the console typewriter, from `--typewriter PATH` or the terminal. `r1 panel FILE.genie` loads 1967 GENIE on the web panel, with a scope face and typing from the browser.
 - SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
 The analog orders are not done.

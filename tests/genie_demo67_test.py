@@ -39,16 +39,25 @@ type Item = tuple[str, Shape, Sequence[Sequence[int]] | None]
 
 
 def run_demo(
-    name: str, data_frames: tuple[int, ...] = ()
+    name: str,
+    data_frames: tuple[int, ...] = (),
+    on_text: Callable[[str], None] | None = None,
 ) -> RunResult[Spirel1968]:
-    """Compile and run ``demo-1967-NAME.genie``, with its data if any."""
+    """Compile and run ``demo-1967-NAME.genie``, with its data if any,
+    and the lines of its ``.typed`` file typed at the typewriter, as
+    ``--typewriter`` types them.
+    """
     path = PROGRAMS / f"demo-1967-{name}.genie"
     data = path.with_suffix(".data")
+    typed = path.with_suffix(".typed")
     programs = compile_file(path, Dialect.GENIE_1967).programs
+    keys = typed.read_text().splitlines() if typed.exists() else []
     return run_1967(
         programs,
         data=data.read_text() if data.exists() else "",
         data_frames=data_frames,
+        keys="".join(f"{line}\n" for line in keys),
+        on_text=on_text,
     )
 
 
@@ -338,6 +347,17 @@ def library() -> list[str]:
     ]
 
 
+def console() -> list[str]:
+    a, n = 2.5, 12  # demo-1967-console.typed: "2.5, 12"
+    return [
+        "ACCEPT A",  # SL14 off: each item is monitored (1967 p.43)
+        "ACCEPT N",
+        *format_print_1967(
+            [scalar("A", f(a)), scalar("N", i(n)), scalar("B", f(a * n))]
+        ),
+    ]
+
+
 DEMOS: dict[str, Callable[[], list[str]]] = {
     "arith": arith,
     "types": types,
@@ -347,6 +367,7 @@ DEMOS: dict[str, Callable[[], list[str]]] = {
     "matrix": matrix,
     "complex": complex_,
     "library": library,
+    "console": console,
 }
 
 
@@ -382,3 +403,18 @@ def test_demo_matrix_erases() -> None:
         vt = s.lookup(name)
         assert vt is not None
         assert rows(s, vt) is None, name
+
+
+def test_demo_console_shows_and_takes_lines() -> None:
+    # DISPLAY's lines, before and after ACCEPT takes the typed line.
+    shown: list[str] = []
+    result = run_demo("console", on_text=shown.append)
+    assert result.halt is Halt.HTR, result.detail
+    assert shown == [
+        "scope: A     +1.500000000000+00",
+        "scope: N     +2",
+        "typed: 2.5, 12",
+        "scope: A     +2.500000000000+00",
+        "scope: N     +12",
+    ]
+    assert result.spirel.machine.scope.erasures == 2  # one per DISPLAY
