@@ -38,6 +38,7 @@ The display scope
 
 From 1963 the R1 had an oscilloscope at the console, photographed by a 16 mm movie camera; by 1967 it was a storage scope.
 PLT (67000) plots one point, X from U and Y from S, and ADV (67700) advances the film.
+Each coordinate is a fraction from -1 to +1: (0, 0) is the centre of the screen, X runs right and Y up.
 ``--scope DIR`` writes each frame of film as a picture in ``DIR`` after the run, ``frame-0001.svg`` and so on: green dots on black.
 ADV ends a frame, and the last frame is written too if it has points.
 ``--scope-format`` chooses ``svg`` (the default), ``png``, or ``svg,png`` for both.

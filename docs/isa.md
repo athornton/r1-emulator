@@ -349,16 +349,19 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    (CHM 102726235: *120 p.22, *123 p.53, *224 p.67, *245 p.6), so PLT
    plots (U, S). Which bits it uses is inferred from *120 (p.21-22), which
    places character cells with fixed-point fractions (ONE =
-   003777777777777777) one unit across and one unit down: column c at X =
-   c/XLIM, but column 0 at -ONE; line 0 at Y = +ONE, but line l at Y =
-   -l/YLIM. Those land in order only if PLT ignores the sign bit, taking
-   the 47 magnitude bits as an unsigned fraction, so that in ones'
-   complement -f falls at 1 - f. *224's reversed picture, X negated
-   (p.67, `-T7 PLT T4`), is then a mirror image, and *123's axis from -1
-   to +1 (p.53) is drawn twice over one width. The emulator does that:
-   (0, 0) is the bottom left, the exponent is ignored, and every word is
-   on the screen. The converters' resolution is not known, so a point
-   keeps all 47 bits. The other OP1 = 7 codes are in no source and hang;
+   003777777777777777). For each of its five sizes the steps are XINCR =
+   2/XLIM across, YINCR = 2/YLIM down and a dot step of 2/(6 XLIM); the
+   handwritten "1/27" and so on beside them do not match the octal. Column
+   c is at X = c XINCR - ONE and line l at Y = ONE - l YINCR, so the grid
+   runs from -1 at the left to +1 at the right and from +1 at the top to
+   -1 at the bottom. PLT therefore takes each mantissa as a signed
+   ones'-complement fraction with (0, 0) at the centre of the screen.
+   *224's reversed picture, X negated (p.67, `-T7 PLT T4`), is then a
+   mirror image about the centre, and *123's axis from -1 to +1 (p.53)
+   spans the screen. The emulator does that: X runs right and Y up, minus
+   zero is zero, the exponent is ignored, and every word is on the
+   screen. The converters' resolution is not known, so a point keeps all
+   47 bits. The other OP1 = 7 codes are in no source and hang;
    OP3 and OP4 are ignored. This is reconstruction `scope-coordinates`
    (`docs/genie/reconstructions.md`).
 24. **The scope's frames and erasing (INFERRED).** No order erases the

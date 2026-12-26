@@ -71,17 +71,19 @@ library listings).
      (call 128). `--scope DIR` writes the film, the last open frame
      included if it has points.
 124. **Points are kept as exact values, not quantised.** A point is the
-     pair of 47-bit unsigned fractions PLT takes from U and S (their
-     magnitude bits; ONE = `003777777777777777`, 102726235 p.22). Raster size
+     pair of signed 47-bit fractions PLT takes from U and S (their
+     mantissas; ONE = `003777777777777777`, 102726235 p.22). Raster size
      and dot radius are matters of drawing only.
 125. **The screen's extent** (reconstruction `scope-coordinates`), as
-     settled in Task 1 from *120, *123 and *224 (102726235 p.21-22, p.53,
-     p.67): PLT ignores the sign bit and the exponent and takes the 47
-     magnitude bits as an unsigned fraction of the screen, (0, 0) at the
-     bottom left, y up. In ones' complement -f lands at 1 - f, which is
-     what makes *120's code (column 0 at -ONE, line l at -l/YLIM) place
-     its cells in order, and *224's negated X a mirror image. Every word
+     settled from *120, *123 and *224 (102726235 p.21-22, p.53, p.67):
+     PLT ignores the exponent and takes each mantissa as a signed
+     ones'-complement fraction, -1 to +1, (0, 0) at the centre, x right
+     and y up. *120's steps are 2/XLIM and 2/YLIM (the octal; the
+     handwritten "1/27" notes are wrong), so its grid runs from -ONE to
+     +ONE each way, and *224's negated X is a mirror image. Every word
      is on the screen. `docs/isa.md` question 23 gives the reasoning.
+     (Task 1 first read the notes, took the steps as 1/N and the sign as
+     ignored; Task 3's reading of the octal corrected it.)
 126. **PLOT is *120's size 2** (reconstruction `plot-character`). SP68
      p.95 gives 8 lines of 27 characters. *120's size 2 is XLIM = 27,
      YLIM = 18, a dot step of 1/162 across and lines 1/18 apart, with

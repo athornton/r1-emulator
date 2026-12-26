@@ -48,21 +48,32 @@ def run(source: str, *, era: Era | None = None, **regs: int) -> Machine:
     return m
 
 
-def test_coordinate_is_the_magnitude_bits() -> None:
+def test_coordinate_is_the_signed_mantissa() -> None:
     assert coordinate(ONE) == MAG_MASK
     assert coordinate(fraction(1, 2)) == ONE // 2
-    # The exponent field and the sign bit are not used.
+    assert coordinate(0) == 0
+    # The exponent field is not used.
     assert coordinate(ONE | 0o77 << 48) == MAG_MASK
-    assert coordinate(1 << 47) == 0
 
 
-def test_a_negative_coordinate_is_one_minus_its_magnitude() -> None:
-    # *120 puts line l at Y = -l/YLIM and *224 reverses a picture by
-    # negating X: in ones' complement -f lands at 1 - f.
+def test_a_negative_coordinate_is_left_of_or_below_the_centre() -> None:
+    # *120 puts column 0 at X = -ONE and its last line's foot at Y =
+    # -ONE; *224 reverses a picture by negating X.
     third = fraction(1, 3)
-    assert coordinate(negative(third)) == MAG_MASK - coordinate(third)
-    assert coordinate(negative(ONE)) == 0  # *120's -ONE: the left edge
-    assert coordinate(negative(0)) == MAG_MASK  # minus zero: the top
+    assert coordinate(negative(third)) == -coordinate(third)
+    assert coordinate(negative(ONE)) == -MAG_MASK  # the left edge
+    assert coordinate(negative(0)) == 0  # minus zero is the centre
+
+
+def test_120_s_grid_spans_the_screen() -> None:
+    # *120 size 2 (102726235 p.21-22): column c at c XINCR - ONE, line l
+    # at ONE - l YINCR, with XINCR = 2/27 and YINCR = 2/18.
+    xincr, yincr = 0o000227550227550227, 0o000343434343434343
+    assert round(coordinate(xincr) * 27 / FULL_SCALE, 9) == 2
+    assert round(coordinate(yincr) * 18 / FULL_SCALE, 9) == 2
+    left, top = Point(coordinate(negative(ONE)), coordinate(ONE)).unit()
+    assert left == pytest.approx(-1)
+    assert top == pytest.approx(1)
 
 
 def test_plt_takes_x_from_the_prefix_and_y_from_the_operand() -> None:
@@ -80,9 +91,10 @@ def test_a_negated_prefix_mirrors_the_point() -> None:
         t4=x,
         t5=y,
     )
-    (left, right) = m.scope.screen
+    # *224's reversed plot (102726235 p.67): a mirror about the centre.
+    (right, left) = m.scope.screen
     assert left.y == right.y
-    assert left.x + right.x == MAG_MASK
+    assert left.x == -right.x
 
 
 def test_adv_closes_a_frame_of_film() -> None:
@@ -112,8 +124,9 @@ def test_erase_clears_the_screen_and_closes_a_frame() -> None:
     assert scope.frames() == scope.film
 
 
-def test_point_unit_is_a_fraction_of_the_screen() -> None:
+def test_point_unit_is_a_fraction_from_the_centre() -> None:
     assert Point(0, FULL_SCALE // 2).unit() == (0.0, 0.5)
+    assert Point(-FULL_SCALE // 4, 0).unit() == (-0.25, 0.0)
 
 
 def test_text_goes_to_on_text() -> None:
@@ -152,7 +165,8 @@ def test_another_scope_code_hangs() -> None:
 
 
 def test_a_square_from_memory() -> None:
-    # A unit square's corners, then ADV: X loaded into R, the prefix.
+    # A square's corners, centre to top right, then ADV: X loaded into
+    # R, the prefix.
     m = run(
         "        LDR  X1\n        R  PLT  Y1\n"
         "        LDR  X2\n        R  PLT  Y1\n"
@@ -215,15 +229,14 @@ def test_svg_draws_each_point_as_a_dot() -> None:
     assert picture.startswith('<svg xmlns="http://www.w3.org/2000/svg"')
     assert f'viewBox="0 0 {IMAGE_SIZE} {IMAGE_SIZE}"' in picture
     assert '<rect width="648" height="648" fill="black"/>' in picture
-    # y is up on the scope and down in SVG.
-    assert '<circle cx="0.000" cy="648.000" r="1.5"/>' in picture
-    assert '<circle cx="324.000" cy="486.000" r="1.5"/>' in picture
+    # (0, 0) is the centre; y is up on the scope and down in SVG.
+    assert '<circle cx="324.000" cy="324.000" r="1.5"/>' in picture
+    assert '<circle cx="486.000" cy="243.000" r="1.5"/>' in picture
     assert picture.count("<circle") == 2
 
 
 def test_png_lights_the_pixels_under_a_dot() -> None:
-    centre = FULL_SCALE // 2
-    size, rows = png_pixels(png([Point(centre, centre)], size=64, radius=2))
+    size, rows = png_pixels(png([Point(0, 0)], size=64, radius=2))
     assert size == 64
     assert rows[32][32] == rows[31][31] == 1  # around (32, 32), y down
     assert rows[0][0] == rows[32][40] == 0
@@ -236,11 +249,12 @@ def test_png_of_an_empty_frame_is_black() -> None:
 
 
 def test_png_dots_at_plot_s_pitch_stay_apart() -> None:
-    # Dots 1/162 apart (PLOT's step, call 126) leave dark pixels between.
-    step = FULL_SCALE // 162
+    # Dots 1/162 of the width apart (PLOT's step, call 126) leave dark
+    # pixels between.
+    step = 2 * FULL_SCALE // 162
     _, rows = png_pixels(png([Point(step * 10, 0), Point(step * 11, 0)]))
-    bottom = rows[-1]
-    lit = [i for i, v in enumerate(bottom) if v]
+    middle = rows[len(rows) // 2]
+    lit = [i for i, v in enumerate(middle) if v]
     assert lit
     assert lit[-1] - lit[0] + 1 > len(lit)  # a gap between the two dots
 

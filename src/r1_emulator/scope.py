@@ -32,20 +32,20 @@ until erased, by the panel's erase button or by DISPLAY; ADV ends a frame
 of film, and an erase also ends one that has points.
 
 RECONSTRUCTION scope-coordinates: which bits of U and S PLT uses, and
-where they put the point. Evidence: 102726235 p.22, *120's constants (ONE
-= 003777777777777777, and steps 1/XLIM across and 1/YLIM down that make
-XLIM columns and YLIM lines exactly one unit), and p.21-22 its code: a
-column c is at X = c/XLIM but column 0 at X = -ONE, line 0 at Y = +ONE but
-a line l at Y = -l/YLIM; *224 p.67 plots a picture reversed by negating
-X (``-T7 PLT T4``); *123 p.53 draws an axis from -1 to +1 in steps of
-1/64. Ours: PLT uses the 47 magnitude bits of each mantissa (bits 8-54)
-as an unsigned fraction of the screen, 0 at the left and bottom, and
-ignores the sign bit and the exponent. In ones' complement -f then lands
-at 1 - f, so *120's lines and columns fall in order down and across the
-screen, *224's negated X is a mirror image, and *123's axis is drawn
-twice over the same unit. Every word is on the screen. The digital-to-
-analogue converters' resolution is not known, so points keep all 47
-bits.
+where they put the point. Evidence: 102726235 p.22, *120's constants:
+ONE = 003777777777777777, and for its five sizes XINCR = 2/XLIM, YINCR =
+2/YLIM and a dot step DINCR = 2/(6 XLIM) = 2/(9 YLIM), so that XLIM
+columns and YLIM lines each span two units (the handwritten "1/27" and
+so on beside them are not what the octal says); p.21 its code puts
+column c at X = c XINCR - ONE and line l at Y = ONE - l YINCR, from -1
+at the left to +1 at the right and from +1 at the top to -1 at the
+bottom; *224 p.67 plots a picture reversed by negating X (``-T7 PLT
+T4``); *123 p.53 draws an axis from -1 to +1 in steps of 1/64. Ours: PLT
+takes each mantissa (bits 7-54) as a signed ones'-complement fraction,
+-1 < f < +1, and ignores the exponent; (0, 0) is the centre of the
+screen, X runs right and Y up, and minus zero is zero. Every word is on
+the screen. The digital-to-analogue converters' resolution is not
+known, so points keep all 47 bits.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .word import MAG_BITS, MAG_MASK
+from .word import MAG_BITS, mant_to_int
 
 __all__ = [
     "DOT_RADIUS",
@@ -72,28 +72,32 @@ __all__ = [
 ]
 
 FULL_SCALE = 1 << MAG_BITS
-"""One whole width or height of the screen, in coordinate units."""
+"""Half the width or height of the screen, in coordinate units: from the
+centre to an edge.
+"""
 
 
 def coordinate(word: int) -> int:
-    """Return where a word puts a point along one axis: its mantissa's
-    47 magnitude bits, an unsigned fraction of `FULL_SCALE`
-    (reconstruction scope-coordinates).
+    """Return where a word puts a point along one axis: its mantissa as a
+    signed ones'-complement number, a fraction of `FULL_SCALE` from the
+    centre (reconstruction scope-coordinates).
     """
-    return word & MAG_MASK
+    return mant_to_int(word)
 
 
 @dataclass(frozen=True)
 class Point:
     """A point plotted on the scope, in coordinate units from the
-    bottom left: 0 <= x, y < `FULL_SCALE`.
+    centre, x right and y up: -`FULL_SCALE` < x, y < `FULL_SCALE`.
     """
 
     x: int
     y: int
 
     def unit(self) -> tuple[float, float]:
-        """Return the point as fractions of the screen, y up."""
+        """Return the point as fractions from the centre to the edges,
+        -1 to +1, y up.
+        """
         return self.x / FULL_SCALE, self.y / FULL_SCALE
 
 
@@ -148,8 +152,8 @@ class Scope:
 IMAGE_SIZE = 648
 """Default width and height of a frame's picture, in pixels.
 
-SPIREL's PLOT steps 1/162 of the screen from dot to dot (planner's call
-126), so 648 pixels put four pixels between dots.
+SPIREL's PLOT steps 1/162 of the screen's width from dot to dot
+(planner's call 126), so 648 pixels put four pixels between dots.
 """
 
 DOT_RADIUS = 1.5
@@ -168,7 +172,7 @@ _PHOSPHOR_SVG = "#33ff66"
 def _pixel_centre(point: Point, size: int) -> tuple[float, float]:
     """Return where POINT falls in a SIZE-pixel picture, y down."""
     x, y = point.unit()
-    return x * size, (1 - y) * size
+    return (1 + x) * size / 2, (1 - y) * size / 2
 
 
 def svg(
