@@ -324,11 +324,15 @@
       : !!snap && snap.lamps.read_in[0] > 0.5;
 
   // The blue light: SAMPLE is ready for a line.  Keys go to it while the
-  // light is on, or was a moment ago: between two keys of a line SAMPLE
-  // runs, and the light may be off for a frame.
+  // latest snapshot has the light on, or one had it on a moment ago:
+  // between two keys of a line SAMPLE runs, and the light may be off for
+  // a frame.  The latest snapshot counts however old it is, since the
+  // server sends none while a waiting machine stays the same.
   const BLUE_GRACE_MS = 1500;
   let blueSeen = 0;
-  const blueLit = () => performance.now() < blueSeen + BLUE_GRACE_MS;
+  const blueLit = () =>
+    (!!snap && !!snap.blue_light) ||
+    performance.now() < blueSeen + BLUE_GRACE_MS;
   const TYPEWRITER_KEYS = { Enter: "\n", Backspace: "\b", ArrowRight: "→" };
   const typewriterKey = (ev) =>
     TYPEWRITER_KEYS[ev.key] ?? (ev.key.length === 1 ? ev.key : null);

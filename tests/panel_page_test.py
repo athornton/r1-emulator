@@ -128,6 +128,16 @@ def test_panel_defers_to_memoriam() -> None:
     assert js.count("R1Memoriam?.isOpen()") >= 2  # document + crank keydown
 
 
+def test_keys_follow_the_latest_blue_light() -> None:
+    # A machine waiting at SAMPLE stays the same, so the server publishes
+    # no new snapshot: the latest one's blue light must still count, not
+    # only one seen in the last moments.
+    js = (STATIC / "panel.js").read_text()
+    lit = js[js.index("const blueLit") :]
+    lit = lit[: lit.index(";")]
+    assert "snap.blue_light" in lit
+
+
 PEOPLE = (
     "Joel Cyprus",
     "Zevi Salsburg",
