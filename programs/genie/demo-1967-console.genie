@@ -1,0 +1,12 @@
+    DEFINE
+CONSL(Z).=SEQ
+    INTEGER N
+    A = 1.5, N = 2
+    DISPLAY A,N
+    ACCEPT A,N
+    DISPLAY A,N
+    B = A*N
+    PRINT A,N,B
+END
+    DEFINE
+LEAVE

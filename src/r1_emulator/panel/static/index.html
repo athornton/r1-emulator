@@ -201,7 +201,10 @@
 
   <div class="tw-unit" id="typewriter">
     <div class="enamel tw-controls">
-      <div class="lampcap"><div class="lamps" data-lamps="read_in" data-groups="1" data-colour="red"></div></div>
+      <div class="tw-lights">
+        <div class="lampcap" title="Read-in"><div class="lamps" data-lamps="read_in" data-groups="1" data-colour="red"></div></div>
+        <div class="lampcap" title="Ready: type a line"><div class="lamps" data-lamps="blue_light" data-groups="1" data-colour="blue"></div></div>
+      </div>
       <div class="rw">
         <span class="pb red" data-press="read_in"></span><span class="engraved">READ IN</span>
         <span class="pb green" data-press="read_out"></span><span class="engraved">READ OUT</span>
@@ -243,10 +246,22 @@
   </div>
 
   <nav class="tabs" aria-label="Devices">
+    <button type="button" data-tab="scope">Scope</button>
     <button type="button" data-tab="tapeio" class="on">Reader &amp; punch</button>
     <button type="button" data-tab="printer">Printer</button>
     <button type="button" data-tab="tapes">Mag tapes</button>
   </nav>
+
+  <div class="dev" id="scope">
+    <div class="enamel scope-unit">
+      <span class="engraved dev-name">DISPLAY SCOPE</span>
+      <canvas class="scope-face" id="scope-face" width="648" height="648" aria-label="The display scope's screen"></canvas>
+      <div class="scope-btns">
+        <span class="pb" data-press="erase_scope"></span><span class="engraved">ERASE</span>
+        <span class="dev-info" id="scope-info"></span>
+      </div>
+    </div>
+  </div>
 
   <div class="dev shown" id="tapeio">
     <div class="enamel reader">

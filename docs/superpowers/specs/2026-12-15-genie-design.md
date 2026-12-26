@@ -62,9 +62,9 @@ compiler becomes a transcription project, and this stand-in may be retired.
 
 ## Non-goals (this project)
 
-- **Typewriter input (`ACCEPT`) and the storage scope (`DISPLAY`).** The
-  emulator has neither device yet. The compiler parses these commands,
-  but they need not run.
+- *(Amended 2026-12-25: typewriter input, `ACCEPT`, and the storage
+  scope, `DISPLAY`, were non-goals here; the console-devices project,
+  `2026-12-24-console-devices-design.md`, implements both.)*
 - **Disk, the games, and the text-handling library.** These are later
   projects.
 - **GENIE before 1963.** No compiler description survives for the

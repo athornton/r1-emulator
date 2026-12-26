@@ -37,6 +37,7 @@ from .state import (
     ContinueButton,
     ContinueSwitch,
     Crank,
+    EraseScope,
     FeedTape,
     FieldButton,
     FieldSwitch,
@@ -56,6 +57,7 @@ from .state import (
     Toggle,
     TrapButton,
     TrapSwitch,
+    TypeKey,
 )
 
 __all__ = [
@@ -67,6 +69,8 @@ __all__ = [
     "PAPER_LIMIT",
     "POWER_ON_SECONDS",
     "SAMPLE_EVERY",
+    "SCOPE_GRID",
+    "SCOPE_POINT_LIMIT",
     "TAPE_BACKLOG_LIMIT",
     "QueueFull",
     "Runner",
@@ -96,11 +100,25 @@ PAPER_LIMIT = 10_000
 #: reel; a program that writes past it stops at the end of the tape.  A tape
 #: mounted longer than this keeps its length as its own limit.
 MAG_TAPE_LIMIT = 2**21
+#: Most points the scope face keeps; past it the oldest fade (emulator
+#: only: a storage tube kept everything until erased).
+SCOPE_POINT_LIMIT = 50_000
+#: The scope face's dots are sent on a grid this many steps across.
+SCOPE_GRID = 4096
 #: Desk notes for the panel's own stops and refusals (emulator-only).
 PUNCH_FULL = "the punch is full: tear off the tape"
 READER_FULL = "the reader is full: the tape stays on the punch"
 #: Stops the real machine never made: shown as a note on the desk.
 EMULATOR_STOPS = frozenset({Halt.HANG, Halt.INDIRECT_LOOP, Halt.UNIMPLEMENTED})
+# Stops that do not end a run, for `Runner.stop_note`.
+_NOT_ENDS = frozenset(
+    {
+        Halt.RUNNING,
+        Halt.READER_WAIT,
+        Halt.TYPEWRITER_WAIT,
+        Halt.FIELD_STOP,
+    }
+)
 #: At real speed, forget a lag behind the real machine longer than this
 #: rather than run flat out to catch up.
 MAX_LAG_SECONDS = 0.1
@@ -127,6 +145,7 @@ _SAMPLED = (
     "low_paper_tape",
     "read_in",
     "carriage",
+    "blue_light",
 )
 _EXECUTING = _SAMPLED.index("executing")
 # An `executing` sample while whole orders run: each field lit 1/5.
@@ -178,6 +197,11 @@ class Runner(threading.Thread):
     sleep
         Sleeps for the given seconds (tests pass a fake).  By default the
         runner waits on its stop event, so `stop` ends a wait at once.
+    stop_note
+        Returns a line for the desk's note when a run halts, or ``""``
+        for none: the GENIE reconstruction note (planner's call 133).  It
+        is kept as `stop_note`, so whatever it holds lives as long as the
+        runner (the GENIE stand-ins hold their layout weakly).
 
     Notes
     -----
@@ -203,11 +227,14 @@ class Runner(threading.Thread):
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], object] | None = None,
+        stop_note: Callable[[], str] | None = None,
     ) -> None:
         super().__init__(name="r1-panel-runner", daemon=True)
         self.machine = machine
         self.state = state
+        self.stop_note = stop_note
         machine.reader_waits = True
+        machine.typewriter_waits = True
         self.timing = timing_for(machine.era)
         self._clock = clock
         self._actions: deque[Action | _PlaceTape] = deque()
@@ -238,9 +265,34 @@ class Runner(threading.Thread):
         self._tape_limits = {
             unit: max(MAG_TAPE_LIMIT, n) for unit, n in self._tape_lens.items()
         }
+        # The scope face's dots, kept for `scope_dots`: a generation that
+        # changes when the screen is erased or trimmed, and the dots as
+        # flat x, y pairs on `SCOPE_GRID`.
+        self._scope_lock = threading.Lock()
+        self._scope_generation = 0
+        self._scope_dots: list[int] = []
+        self._scope_erasures = machine.scope.erasures
+        self._scope_taken = 0
+        self._follow_scope()
         self.publish()
 
     # ------------------------------------------------ other threads
+
+    def scope_dots(
+        self, generation: int, start: int
+    ) -> tuple[int, int, list[int]]:
+        """Return the scope face's dots from dot START on, as flat x, y
+        pairs on `SCOPE_GRID` from the top left; any thread.
+
+        If GENERATION is not the current one (the screen was erased or
+        trimmed since), the dots are all of them, from 0.  Returns the
+        current generation, the first dot returned and the dots.
+        """
+        with self._scope_lock:
+            if generation != self._scope_generation:
+                start = 0
+            start = max(0, min(start, len(self._scope_dots) // 2))
+            return self._scope_generation, start, self._scope_dots[2 * start :]
 
     def submit(self, action: Action) -> None:
         """Queue an operator action; safe from any thread."""
@@ -407,6 +459,7 @@ class Runner(threading.Thread):
         if st.power and m.halt is Halt.RUNNING:
             self._run_batch()
             self._note_stop(Halt.RUNNING)
+            self._note_end()
             return True
         self._was_running = False
         if st.power:
@@ -475,6 +528,19 @@ class Runner(threading.Thread):
             detail = f": {m.halt_detail}" if m.halt_detail else ""
             self.state.note = f"{m.halt.value}{detail}"
 
+    def _note_end(self) -> None:
+        """Add `stop_note`'s line to the desk's note when a run halts.
+
+        Waits for tape or a typed line, and field stops, are not ends.  A
+        line already on the note is not added again.
+        """
+        if self.stop_note is None or self.machine.halt in _NOT_ENDS:
+            return
+        line = self.stop_note()
+        if line and line not in self.state.note.split("\n"):
+            st = self.state
+            st.note = f"{st.note}\n{line}" if st.note else line
+
     # ------------------------------------------------ real speed
 
     def _outputs(self) -> tuple[int, int, int]:
@@ -497,9 +563,21 @@ class Runner(threading.Thread):
         m = self.machine
         t = self.timing
         chars = 0
-        for text in m.typewriter[self._typed :]:
-            self.state.typewriter.program_output(text)
+        tw = self.state.typewriter
+        typed = m.typed
+        k = 0
+        for at, text in enumerate(m.typewriter[self._typed :], self._typed):
+            # Lines typed for SAMPLE go on the paper where they were typed
+            # (planner's call 131).
+            while k < len(typed) and typed[k][0] <= at:
+                tw.typed_line(typed[k][1])
+                k += 1
+            tw.program_output(text)
             chars += len(text)
+        for _, text in typed[k:]:
+            tw.typed_line(text)
+        typed.clear()
+        self._follow_scope()
         seen = self._devices()
         orders, lines, read, punched = (
             max(0, new - old)
@@ -517,6 +595,40 @@ class Runner(threading.Thread):
             + read * t.reader_frame_seconds
             + punched * t.punch_frame_seconds
         )
+
+    def _follow_scope(self) -> None:
+        """Bring the scope face's dots up to the machine's screen.
+
+        The panel takes no pictures, so the film is thrown away; a screen
+        past `SCOPE_POINT_LIMIT` points loses its oldest.
+        """
+        scope = self.machine.scope
+        scope.drop_film()
+        screen = scope.screen
+        fresh = (
+            scope.erasures != self._scope_erasures
+            or len(screen) < self._scope_taken
+        )
+        if len(screen) > SCOPE_POINT_LIMIT:
+            del screen[: len(screen) - SCOPE_POINT_LIMIT]
+            fresh = True
+        if not fresh and len(screen) == self._scope_taken:
+            return
+        start = 0 if fresh else self._scope_taken
+        dots: list[int] = []
+        half = SCOPE_GRID / 2
+        for point in screen[start:]:
+            x, y = point.unit()
+            dots.append(round((1 + x) * half))
+            dots.append(round((1 - y) * half))
+        with self._scope_lock:
+            if fresh:
+                self._scope_generation += 1
+                self._scope_dots = dots
+            else:
+                self._scope_dots.extend(dots)
+        self._scope_erasures = scope.erasures
+        self._scope_taken = len(screen)
 
     def _limit(self) -> None:
         """Keep device output bounded (the panel only; ``r1 run`` has its
@@ -601,7 +713,12 @@ class Runner(threading.Thread):
             return
         if not st.power or self._powering_from is not None:
             return
-        self._apply_powered(action)
+        if isinstance(action, TypeKey):
+            m.type_keys(action.key)  # resumes SAMPLE if it waits
+        elif isinstance(action, EraseScope):
+            m.scope.erase()
+        else:
+            self._apply_powered(action)
 
     def _tear(self, action: TearPunch) -> None:
         """Tear off the punched tape; into the reader only if it fits."""
@@ -710,6 +827,8 @@ class Runner(threading.Thread):
                 | ContinueSwitch()
                 | TrapSwitch()
                 | ManyOne()
+                | TypeKey()
+                | EraseScope()
             ):
                 pass  # applied in `_apply`
 
@@ -792,6 +911,7 @@ class Runner(threading.Thread):
                 int(m.low_paper_tape),
                 int(tw.read_in),
                 _one_hot(_carriage_lamp(tw), LAMPS["carriage"]),
+                int(m.blue_light),
             )
         )
 
@@ -856,6 +976,15 @@ class Runner(threading.Thread):
             },
             "note": st.note,
             "bell": m.bell,
+            "blue_light": m.blue_light,
+            "scope": (
+                {
+                    "generation": self._scope_generation,
+                    "dots": len(self._scope_dots) // 2,
+                }
+                if m.rules.has_scope
+                else None
+            ),
         }
         st.publish(snapshot)
 

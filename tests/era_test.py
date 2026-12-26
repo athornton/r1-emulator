@@ -28,6 +28,7 @@ def test_era_rules(
     assert rules.class5_immediate_reads_memory is old_1961
     assert rules.memory_top == top
     assert rules.has_mag_tape is tape
+    assert rules.has_scope is tape  # both from 1963
 
 
 def test_eras_are_years() -> None:

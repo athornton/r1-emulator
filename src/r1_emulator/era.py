@@ -44,6 +44,9 @@ BMO_YEAR = Era.Y1962
 MAG_TAPE_YEAR = Era.Y1963
 #: Iliffe 2017: "In 1966 the memory was extended to 24K words".
 CORE_MEMORY_YEAR = Era.Y1966
+#: *120, Figurative Display, January 29 1963: the oscilloscope and its
+#: camera (CHM 102726235 p.15).
+SCOPE_YEAR = Era.Y1963
 
 _TOP_8K = 0o17777
 _TOP_24K = 0o57777
@@ -112,3 +115,14 @@ class EraRules:
         From 1963: BMO supplement to Class 6, July 10, 1963.
         """
         return not self._before(MAG_TAPE_YEAR)
+
+    @property
+    def has_scope(self) -> bool:
+        """Whether the display scope's orders PLT and ADV (Class 6, OP1 7)
+        do anything.
+
+        From 1963: *120, the first program for the oscilloscope, is dated
+        January 29 1963 (CHM 102726235 p.15). Before then the orders are
+        obeyed and nothing happens, as before the scope was modelled.
+        """
+        return not self._before(SCOPE_YEAR)

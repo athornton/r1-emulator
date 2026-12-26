@@ -2,7 +2,7 @@
 
 GENIE was the R1's high-level language.
 `r1 genie` compiles GENIE into AP1 assembly and octal, and runs the compiled programs on the emulator.
-It has both dialects: 1964 GENIE and 1967 GENIE (all but ACCEPT and DISPLAY, which wait for devices the emulator does not model).
+It has both dialects: 1964 GENIE and 1967 GENIE.
 Page references are PDF pages:
 
 - **1964 p.N** is `sources/102726212.pdf`, *Notes on the Genie compiler* (January 1964).
@@ -50,8 +50,8 @@ There were two GENIE dialects.
 
 1967 GENIE is the default.
 It is implemented in full, complex numbers included: complex scalars, vectors, matrices and ARRAYs (COMPLEX, `+/` and `-/`, `+ - * /`, powers), complex parameters, results and calls, complex input and output, and every routine of the 1967 library vocabulary (LIB67 p.8), the complex ones, the statistics, the filters, the storage routines, the transforms and PLOT among them; INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`).
-ACCEPT and DISPLAY compile but stop the run if reached: they are deferred until the emulator models the console typewriter and the storage scope (planner's calls 52 and 65; [Deferred](stand-ins.md#deferred)).
-Apart from those two, no construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
+DISPLAY draws on the storage scope ([`display-layout`](reconstructions.md)), and ACCEPT reads a line typed at the console typewriter ([`accept-errors`](reconstructions.md)).
+No construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex CADD … CMCON) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
 **A 1964 program needs `--era 1963`.**
@@ -263,7 +263,13 @@ The `io-read` demos are the exception: they READ the tape the `io` demos punch, 
   A name that is no compiled program's is refused before the run: `--entry arith: no program named arith (POLY, RUNPO)`.
 - `--data PATH` gives the text for DATA (see below).
   A run that ends normally with some of that text unread (blank space aside) fails, with `PATH: the run ended before reading all of the data`: the wrong entry program, or one that reads fewer values than the data holds, would otherwise end quietly.
+- `--typewriter PATH` gives the lines typed at the console typewriter, for ACCEPT (1967 GENIE): each line of PATH, then a carriage return.
+  Without it, when ACCEPT wants a line and standard input is a terminal, `r1` says the blue light is on and reads one; otherwise the run stops, `GENIE: SAMPLE: no typed line for ACCEPT A`.
+  Each line is printed on standard output as it is taken, `typed: 46.9, -3`, and DISPLAY's lines as they are drawn, `scope: X     +4.690000000000+01`.
+- `--scope DIR` writes the frames of the scope's film as pictures in DIR after the run, and `--scope-format` chooses `svg`, `png` or `svg,png` (see the user guide's display scope).
 - `--steps N` limits the number of orders obeyed (5,000,000 by default).
+
+`r1 panel FILE.genie ...` compiles 1967 GENIE source the same way and loads it on the web panel, ready to run, so that ACCEPT reads the browser's keys and DISPLAY draws on the panel's scope; it takes `--entry`, `--data` and `--typewriter` (see the user guide, and [GENIE on the panel](choices.md#genie-on-the-panel-console-devices-call-133)).
 
 The compiler's comments, such as those on stores between unlike types (1964 p.83; 1967 p.29), go to standard error.
 An error in a file is reported as `FILE: line N: message`, and `r1 genie` exits with status 1.

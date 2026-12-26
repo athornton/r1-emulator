@@ -143,6 +143,12 @@ body {
   box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(255, 250, 225, .65),
     inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
 }
+[data-colour="blue"] .lamp { background: radial-gradient(circle at 40% 35%, #26365a, #101828); }
+[data-colour="blue"] .lamp b {
+  background: radial-gradient(circle at 40% 35%, #e0ecff, #5a9aff 45%, #1a3ea8);
+  box-shadow: 0 0 calc(var(--u) * .7) calc(var(--u) * .18) rgba(90, 150, 255, .7),
+    inset 0 0 0 max(1px, calc(var(--u) * .16)) #2b2b2b;
+}
 [data-colour="red"] .lamp { background: radial-gradient(circle at 40% 35%, #5a2a22, #2a1210); }
 [data-colour="red"] .lamp b {
   background: radial-gradient(circle at 40% 35%, #ffd8c8, #ff5a3a 45%, #a8180a);
@@ -319,10 +325,11 @@ body {
   display: grid;
   grid-template-columns: minmax(460px, 1fr) minmax(0, .8fr) minmax(0, 2.4fr);
   grid-template-areas:
+    "tw scope printer"
     "tw tapeio printer"
     "tw tapes printer"
     "tw corner printer";
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto auto auto 1fr;
   gap: 18px;
   background:
     linear-gradient(rgba(0, 0, 0, .35), rgba(0, 0, 0, 0) 14px),
@@ -338,6 +345,18 @@ body {
 #tapeio { grid-area: tapeio; }
 #printer { grid-area: printer; }
 #tapes { grid-area: tapes; }
+#scope { grid-area: scope; }
+
+/* The display scope: black glass that keeps its green dots until erased. */
+.scope-unit { padding: 12px 14px; }
+.scope-face {
+  display: block; width: 100%; aspect-ratio: 1; max-width: 520px;
+  background: radial-gradient(circle at 45% 40%, #0d140d, #020402 70%);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 3px #222, 0 0 0 4px #3a3a36, inset 0 0 24px rgba(0, 0, 0, .9);
+}
+.scope-btns { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.scope-btns .dev-info { margin: 0 0 0 8px; }
 
 .desk .engraved { font-size: 10px; }
 .dev-name { display: block; text-align: left; margin-bottom: 6px; letter-spacing: .15em; }
@@ -356,6 +375,7 @@ body {
 }
 .tw-controls { grid-area: ctl; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .tw-controls .lamp { width: 14px; height: 14px; }
+.tw-lights { display: flex; gap: 14px; }
 .rw { display: grid; grid-template-columns: auto auto; gap: 6px 8px; align-items: center; }
 .rw .engraved { text-align: left; }
 .regbtns { display: grid; grid-template-columns: repeat(4, auto); gap: 7px 6px; }
@@ -420,6 +440,7 @@ body {
 .throttle { display: flex; align-items: center; gap: 10px; padding: 10px 14px; --u: 12px; }
 .note {
   max-width: 260px;
+  white-space: pre-line;
   padding: 10px 14px 12px;
   background: #fff9c9; color: #3a3226;
   font: 14px/1.35 "Marker Felt", "Segoe Print", "Comic Sans MS", var(--label-font);
@@ -519,7 +540,7 @@ body.offline .console { filter: saturate(.6) brightness(.8); }
     background: var(--enamel-edge); color: var(--engrave);
   }
   .tabs button.on { background: var(--enamel-hi); }
-  #tapeio, #printer, #tapes { grid-area: drawer; }
+  #tapeio, #printer, #tapes, #scope { grid-area: drawer; }
   .dev:not(.shown) { display: none !important; }
   .greenbar { min-height: 240px; font-size: 9px; }
 }

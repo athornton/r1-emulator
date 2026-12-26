@@ -406,21 +406,6 @@ def test_input_without_a_program_halts() -> None:
     assert result.detail == "GENIE: OUTPUT: no program named OUTPUT"
 
 
-def test_accept_and_display_halt() -> None:
-    # Planner's calls 52 and 65: deferred to the console device models.
-    _, result = run("    A = 1.0", "    ACCEPT A")
-    assert result.halt is Halt.HANG
-    assert result.detail == (
-        "GENIE: not implemented yet: ACCEPT (needs the console typewriter"
-        " model)"
-    )
-    _, result = run("    A = 1.0", "    DISPLAY A")
-    assert result.halt is Halt.HANG
-    assert result.detail == (
-        "GENIE: not implemented yet: DISPLAY (needs the storage scope model)"
-    )
-
-
 def test_dpunch_refuses_large_integers() -> None:
     # DATA reads integers below 2^14 (1967 p.38), so DPUNCH, which
     # punches what DATA reads (planner's call 51), stops on a larger one.

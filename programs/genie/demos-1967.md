@@ -214,3 +214,26 @@ The 1967 library's statistics, filters, storage routines, FFT and PLOT
 - `EXECUTE PLOT(Z,A)` plots A against its index on one page: 108
   positions across, 60 lines down, max at the top, a `*` for each point
   and no axes (p.129-130; call 90).
+
+## `demo-1967-console.genie`: CONSL, with `demo-1967-console.typed`
+
+The console devices: the storage scope and the typewriter (1967
+p.40-43).
+
+- `DISPLAY A,N` writes A = 1.5 and N = 2 on the scope, a line each: the
+  name in six columns, then the value, a float in \*120's form
+  `+1.500000000000+00` (reconstruction `display-layout`).
+- `ACCEPT A,N` takes a line typed at the console typewriter (p.43). The
+  `.typed` file holds `2.5, 12`, as `--typewriter` types it; on the web
+  panel, type it when the blue light comes on. With SL14 off, each item
+  prints `ACCEPT name`.
+- `DISPLAY A,N` again: the scope is erased first, so it shows only 2.5
+  and 12.
+- `B = A*N` is 30.0, and `PRINT A,N,B` prints the three.
+
+Run it with
+`r1 genie demo-1967-console.genie --run --typewriter demo-1967-console.typed`,
+which prints DISPLAY's lines as `scope: ...` and the typed line as
+`typed: 2.5, 12` as they come, or on the panel with
+`r1 panel demo-1967-console.genie`. `tests/genie_demo67_test.py` also
+checks those echoed lines.

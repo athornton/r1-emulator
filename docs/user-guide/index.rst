@@ -43,6 +43,38 @@ A ``*n`` after a word repeats it ``n`` (octal) times, which keeps a freshly mark
 The head position is not kept: a mounted tape starts at the load point.
 In Python, ``r1_emulator.tapefile`` reads and writes these files (``load``, ``save``, ``parse``, ``dumps``).
 
+The display scope
+=================
+
+From 1963 the R1 had an oscilloscope at the console, photographed by a 16 mm movie camera; by 1967 it was a storage scope.
+PLT (67000) plots one point, X from U and Y from S, and ADV (67700) advances the film.
+Each coordinate is a fraction from -1 to +1: (0, 0) is the centre of the screen, X runs right and Y up.
+``--scope DIR`` writes each frame of film as a picture in ``DIR`` after the run, ``frame-0001.svg`` and so on: green dots on black.
+ADV ends a frame, and the last frame is written too if it has points.
+``--scope-format`` chooses ``svg`` (the default), ``png``, or ``svg,png`` for both.
+``r1 genie --run`` takes the same two options.
+In 1967 GENIE, DISPLAY erases the scope and writes its scalars there, one line each, and each line is printed on standard output as it is drawn, ``scope: A     +4.690000000000+01``.
+
+.. code-block:: sh
+
+   r1 run plot.oct --scope frames --scope-format svg,png
+
+How PLT's coordinates were worked out from the surviving scope programs is open question 23 in :doc:`/isa`.
+
+The console typewriter
+======================
+
+A 1967 GENIE run can take lines typed at the console typewriter: ACCEPT reads one line per command, through SPIREL's SAMPLE (\*171).
+``--typewriter PATH`` types each line of ``PATH``, then a carriage return.
+Without it, when SAMPLE needs a line and standard input is a terminal, ``r1`` says that the typewriter's blue light is on and reads a line there.
+With neither, the run stops with ``GENIE: SAMPLE: no typed line for ...``.
+SAMPLE edits as the console did: backspace erases the last character, ``?`` the line, and a carriage return or ``;`` ends it.
+Each typed line is shown on standard output as ``typed: <line>`` as it is taken, and drawn on the scope.
+
+.. code-block:: sh
+
+   r1 genie prog.genie --run --typewriter answers.txt --scope frames
+
 Operating the front panel
 =========================
 
@@ -77,6 +109,26 @@ It does nothing while the machine runs, with the power off, or when the primed f
 Turn it by dragging round the knob, with the mouse wheel, or with the arrow keys (Page Up and Page Down turn it ten notches) when it has focus.
 The continue switch is neutral to halt on HTR; up also rings a bell.
 The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
+
+The display scope sits on the desk (a tab of its own on a narrow screen): green dots on black glass that stay until the ERASE button, or a program's DISPLAY, clears them.
+It keeps the last 50,000 dots; older ones fade.
+A machine before 1963 has no scope, and the face says so.
+When SPIREL's SAMPLE wants a line (ACCEPT in 1967 GENIE), the blue light by the typewriter's red read-in light comes on.
+Type on your own keyboard: letters, digits and the signs go to the typewriter, Backspace erases the last character, ``?`` the line, Enter or ``;`` ends it, and the right arrow types ``→``.
+The line shows on the scope as you type, and on the paper in red once it is taken.
+While read-in is on, digits go to read-in as before.
+
+1967 GENIE source runs on the panel too, so that ACCEPT reads its keyboard and DISPLAY draws on its scope:
+
+.. code-block:: sh
+
+   r1 panel ask.genie --typewriter typed.txt
+
+The files are compiled as ``r1 genie`` compiles them, and ``--entry``, ``--data`` and ``--typewriter`` mean what they mean for ``r1 genie --run``.
+The machine starts switched on and stopped, with SPIREL loaded, CC at its reader (21) and the run tape in the reader: press CONTINUE.
+Switching off, or clearing the B registers, loses SPIREL's set-up; start ``r1 panel`` again.
+When the run halts, the desk's note names the reconstructed parts it used, as ``r1 genie`` does on standard error; so does the panel on exit.
+``--era 1963`` (1964 GENIE) is refused.
 
 The throttle on the desk chooses between full speed and the real machine's.
 At real speed an order costs two memory reads and five register accesses of 1 us: a read takes 10 us in the electrostatic memory of the eras before 1966, 2 us in the RCA core memory of 1966 and 1967, and 1 us in the Ampex memory of 1968 and later, which is also the default.
@@ -150,6 +202,6 @@ Compiling GENIE
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
 A 1964 program compiled without ``--era 1963`` is read as 1967 GENIE, where some lines mean something else (``-A^B``, for one).
-ACCEPT and DISPLAY wait for models of the console typewriter and the storage scope, and stop the run if reached.
+DISPLAY draws its lines on the storage scope (see `The display scope`_), and ACCEPT reads a line typed at the console typewriter (see `The console typewriter`_).
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie/index` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

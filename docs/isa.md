@@ -62,7 +62,7 @@ The cycle is FETCH (CC advances), SETU, SETS, OPN, then AUX. BMO VII-1/2.
 | 3 | BMO | No operation. |
 | 4 B/lights/shifts | BMO VII-13..15, AL68 p.10-12 | TSR, set/add B, lights, P2/X/TT/FT, DMR/DML, logical shifts with spill connections, BCT, TFU, ERM. |
 | 5 logic | BMO VII-16..18, AL68 p.13 | OP1–OP4 micro-orders run in sequence. AND = 50314 (complement U and S, OR, complement U). SYD/SYS use extract through R. |
-| 6 I/O | BMO VII-19..21, 1963 supplement (PDF pp. 46-47), AL68 p.15-16 | Paper tape read/punch of triads and hexads, typewriter, line printer, and magnetic tape (write, write marker, read, search, rewind; four units). Tape is an in-memory `MagTape`. No timing. See open questions 12-17. |
+| 6 I/O | BMO VII-19..21, 1963 supplement (PDF pp. 46-47), AL68 p.15-16 | Paper tape read/punch of triads and hexads, typewriter, line printer, magnetic tape (write, write marker, read, search, rewind; four units), and the display scope (PLT 67000 plots (U, S), ADV 67700 advances the film; AL68 p.26, PDF page). Tape is an in-memory `MagTape`, the scope a `Scope` (`scope.py`). No timing. See open questions 12-17, 23 and 24. |
 | 7 analog | AL68 p.17 | Store options only. WAT and the A-D orders have no effect. |
 
 Traps (ML3 with TL1–13, trap addresses 11–17), repeat mode (ML2) and its four
@@ -342,6 +342,36 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    43-56 may be wrong too. The emulator is left as BMO describes it.
    `tests/programs_test.py` has a strict xfail
    (`test_dynamic_memory_migrates`) that records it.
+23. **The scope's coordinates (INFERRED).** AL68 p.26 names PLT 67000,
+   "Plot on oscilloscope or strip chart", and refers to a "Rice Computer
+   Manual" we do not have for the details. Every listing that plots puts X
+   in the prefix register (to U at SETU) and Y in the operand (to S)
+   (CHM 102726235: *120 p.22, *123 p.53, *224 p.67, *245 p.6), so PLT
+   plots (U, S). Which bits it uses is inferred from *120 (p.21-22), which
+   places character cells with fixed-point fractions (ONE =
+   003777777777777777). For each of its five sizes the steps are XINCR =
+   2/XLIM across, YINCR = 2/YLIM down and a dot step of 2/(6 XLIM); the
+   handwritten "1/27" and so on beside them do not match the octal. Column
+   c is at X = c XINCR - ONE and line l at Y = ONE - l YINCR, so the grid
+   runs from -1 at the left to +1 at the right and from +1 at the top to
+   -1 at the bottom. PLT therefore takes each mantissa as a signed
+   ones'-complement fraction with (0, 0) at the centre of the screen.
+   *224's reversed picture, X negated (p.67, `-T7 PLT T4`), is then a
+   mirror image about the centre, and *123's axis from -1 to +1 (p.53)
+   spans the screen. The emulator does that: X runs right and Y up, minus
+   zero is zero, the exponent is ignored, and every word is on the
+   screen. The converters' resolution is not known, so a point keeps all
+   47 bits. The other OP1 = 7 codes are in no source and hang;
+   OP3 and OP4 are ignored. This is reconstruction `scope-coordinates`
+   (`docs/genie/reconstructions.md`).
+24. **The scope's frames and erasing (INFERRED).** No order erases the
+   screen, and no source says how it was erased. In 1963 a 16 mm camera
+   photographed it, with its shutter "open except when the film is being
+   advanced" (CHM 102726235 p.16); by 1967 it was a storage scope (GENIE
+   1967 p.40). `Machine.scope` keeps the screen, every point since the
+   last erase, and the film: ADV closes a frame, empty or not, and an
+   erase (the panel's button, or GENIE's DISPLAY) closes one that has
+   points. This is reconstruction `scope-frames`.
 
 ## Differences in the 1961 programs
 
@@ -384,6 +414,7 @@ where eras conflict it follows BMO. The rules are in
 | 77777 is memory, not FT | before 1962 | 1961 A-gating test 20 |
 | Class 5 immediate takes (M) | before 1962 | 1961 adder test |
 | Magnetic tape orders | from 1963 | BMO Class 6 supplement, July 1963 |
+| Scope orders PLT and ADV | from 1963 | *120, January 29 1963 (CHM 102726235 p.15) |
 | Memory to 17777 (8K) | before 1966 | Iliffe 2017 |
 | Memory to 57777 (24K) | from 1966 | Iliffe 2017; SPIREL 1967-68 |
 
