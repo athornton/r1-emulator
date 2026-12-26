@@ -150,6 +150,13 @@ class Scope:
             self.screen.append(point)
             self._open.append(point)
 
+    def drop_film(self) -> None:
+        """Throw the film away, the open frame too, for a viewer that
+        takes no pictures (the panel), so that it does not grow.
+        """
+        self.film = []
+        self._open = []
+
     def frames(self) -> list[list[Point]]:
         """Return the film's frames, the open one too if it has points."""
         return [*self.film, self._open] if self._open else list(self.film)

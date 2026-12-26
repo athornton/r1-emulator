@@ -383,11 +383,11 @@ library listings).
 
 ### Task 7: The panel: scope face, keyboard and blue light (calls 127, 130)
 
-- [ ] Read the front-panel spec and plan (`docs/superpowers/specs/
+- [x] Read the front-panel spec and plan (`docs/superpowers/specs/
       2026-12-07-front-panel-design.md`, `plans/2026-12-08-front-
       panel.md`) and `panel/state.py`, `runner.py`, `server.py` and
       `static/panel.js`.
-- [ ] State and runner:
+- [x] State and runner:
       - the snapshot carries `blue_light` and the screen's points since
         the last snapshot (new points only, plus an erase count so the
         page knows to clear), capped as paper is (`PAPER_LIMIT`
@@ -399,7 +399,7 @@ library listings).
         applies `TypeKey` with `type_keys`;
       - typed characters appear on the paper in red, from
         `Machine.typed`.
-- [ ] Page:
+- [x] Page:
       - a scope face, a canvas of black glass that draws green dots and
         keeps them until erased, with an erase button;
       - the blue light by the typewriter;
@@ -407,14 +407,27 @@ library listings).
         (printable keys, Backspace, Enter as CR, the right arrow as `→`),
         and the octal read-in keys work as before when it is off;
       - lay the face out where the panel spec left room for the scope.
-- [ ] Tests:
+- [x] Tests:
       - request-level tests for the new POSTs;
       - runner tests: a key resumes TYPEWRITER_WAIT, erase clears, and
         new points reach the snapshot;
       - the page smoke test sees the canvas, the blue light and the
         erase button.
-- [ ] Output check, gate, commit "Show the scope and typewriter input on
+- [x] Output check, gate, commit "Show the scope and typewriter input on
       the panel".
+      (The snapshot carries the dots' count and a generation, not the
+      dots: a stream sends only the latest snapshot, so new points in it
+      would be lost by a slow page, and the whole screen 30 times a second
+      is too much. The page fetches new dots from `GET /scope?generation=
+      G&from=N` (`Runner.scope_dots`); an erase, or the screen trimmed to
+      `SCOPE_POINT_LIMIT`, starts a new generation. The panel throws the
+      film away (`Scope.drop_film`). The blue light is a sampled lamp
+      like the others, so it glows by the fraction of the frame it was
+      on, and the page sends keys while it was lit in the last 1.5 s, as
+      it may go out for a frame between two keys of a line. The scope is
+      on the desk above the reader, or a tab on narrow screens. The docs
+      failures put down to chance in Tasks 4-6 were one warning, an
+      unescaped `*171` in the user guide, fixed here.)
 
 ### Task 8: GENIE on the panel (call 133)
 

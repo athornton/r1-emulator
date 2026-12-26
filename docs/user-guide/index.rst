@@ -64,7 +64,7 @@ How PLT's coordinates were worked out from the surviving scope programs is open 
 The console typewriter
 ======================
 
-A 1967 GENIE run can take lines typed at the console typewriter: ACCEPT reads one line per command, through SPIREL's SAMPLE (*171).
+A 1967 GENIE run can take lines typed at the console typewriter: ACCEPT reads one line per command, through SPIREL's SAMPLE (\*171).
 ``--typewriter PATH`` types each line of ``PATH``, then a carriage return.
 Without it, when SAMPLE needs a line and standard input is a terminal, ``r1`` says that the typewriter's blue light is on and reads a line there.
 With neither, the run stops with ``GENIE: SAMPLE: no typed line for ...``.
@@ -109,6 +109,14 @@ It does nothing while the machine runs, with the power off, or when the primed f
 Turn it by dragging round the knob, with the mouse wheel, or with the arrow keys (Page Up and Page Down turn it ten notches) when it has focus.
 The continue switch is neutral to halt on HTR; up also rings a bell.
 The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
+
+The display scope sits on the desk (a tab of its own on a narrow screen): green dots on black glass that stay until the ERASE button, or a program's DISPLAY, clears them.
+It keeps the last 50,000 dots; older ones fade.
+A machine before 1963 has no scope, and the face says so.
+When SPIREL's SAMPLE wants a line (ACCEPT in 1967 GENIE), the blue light by the typewriter's red read-in light comes on.
+Type on your own keyboard: letters, digits and the signs go to the typewriter, Backspace erases the last character, ``?`` the line, Enter or ``;`` ends it, and the right arrow types ``→``.
+The line shows on the scope as you type, and on the paper in red once it is taken.
+While read-in is on, digits go to read-in as before.
 
 The throttle on the desk chooses between full speed and the real machine's.
 At real speed an order costs two memory reads and five register accesses of 1 us: a read takes 10 us in the electrostatic memory of the eras before 1966, 2 us in the RCA core memory of 1966 and 1967, and 1 us in the Ampex memory of 1968 and later, which is also the default.
