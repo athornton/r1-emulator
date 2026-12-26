@@ -43,6 +43,7 @@ Each coordinate is a fraction from -1 to +1: (0, 0) is the centre of the screen,
 ADV ends a frame, and the last frame is written too if it has points.
 ``--scope-format`` chooses ``svg`` (the default), ``png``, or ``svg,png`` for both.
 ``r1 genie --run`` takes the same two options.
+In 1967 GENIE, DISPLAY erases the scope and writes its scalars there, one line each, and each line is printed on standard output as it is drawn, ``scope: A     +4.690000000000+01``.
 
 .. code-block:: sh
 
@@ -181,6 +182,6 @@ Compiling GENIE
 
 It writes ``FILE.ap1`` and ``FILE.oct`` beside each file and prints the line printer's output.
 A 1964 program compiled without ``--era 1963`` is read as 1967 GENIE, where some lines mean something else (``-A^B``, for one).
-ACCEPT and DISPLAY wait for models of the console typewriter and the storage scope, and stop the run if reached.
+DISPLAY draws its lines on the storage scope (see `The display scope`_), and ACCEPT, for now, stops the run if reached.
 :command:`r1 asm --ap2` assembles AP2, the assembly language of GENIE's embedded lines.
 See :doc:`/genie/index` for the language as spelled in ASCII, the runtime stand-ins and the choices made where the manuals are silent.

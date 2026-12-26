@@ -144,7 +144,8 @@ These are not refused for good: each waits for work outside GENIE, and is refuse
 They compile, as call 52 has them, and halt the run when ←INOU reaches them.
 
 - **ACCEPT** (needs the console typewriter model): 1967 GENIE's typewriter input (1967 p.43; LIB67 p.164 operation 10).
-- **DISPLAY** (needs the storage scope model): 1967 GENIE's display on the storage scope (1967 p.40; LIB67 p.164 operation 7).
+
+DISPLAY, deferred with it until the console-devices project, now runs ([choices](choices.md#display-console-devices-call-128)).
 
 They stay out of milestone 3 because the emulator has neither device; no source we hold describes either device's orders, so a model would be invented; and their natural client is SPIREL's console loop (PAUSE, SAMPLE, CONSOL; LIB67 p.165-171), not GENIE (call 65).
 

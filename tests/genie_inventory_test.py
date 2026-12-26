@@ -53,7 +53,7 @@ def test_refusal_inventory() -> None:
     page = (DOCS / "stand-ins.md").read_text(encoding="utf-8")
     listed = set(_DEFERRED_ENTRY.findall(_section(page, "Deferred")))
     assert listed == deferred
-    assert {c for c, _ in deferred} == {"ACCEPT", "DISPLAY"}
+    assert {c for c, _ in deferred} == {"ACCEPT"}
     for path, text in sources.items():
         assert not re.search(r"not_yet\([^)]*milestone=", text), path
         assert "not_supported" not in text, path

@@ -86,6 +86,7 @@ _SHORT_LOGICAL = frozenset({"SL", "IL"})  # p.21 rule 7
 # "bits are numbered 1 to 15 from left to right" (p.21 rule 7): a constant
 # k outside them is refused.  A variable k is not checked when it runs.
 _LIGHT_BITS = range(1, 16)
+DISPLAY_LINES = 8  # "As many as eight lines" (1967 p.40)
 
 
 # Where each list command's items are described, none a function's block
@@ -867,11 +868,30 @@ class ExpressionAnalyser(ComplexAnalyser):
                 f"{st.verb} {name}: an array; a list holds scalars and "
                 "standard vectors and matrices (1967 p.38)",
             )
+        if st.verb == "DISPLAY" and sym.shape is not Shape.SCALAR:
+            raise self.error(
+                st.line,
+                f"DISPLAY {name}: not a scalar; non-scalars may not be "
+                "displayed (1967 p.40)",
+            )
         if st.verb == "DPUNCH" and sym.storage is not Storage.EXTERNAL:
             raise self.error(
                 st.line,
                 f"DPUNCH {name}: DPUNCH applies only to external variables "
                 "(1967 p.41)",
+            )
+
+    def display_lines(self, st: Io, syms: Sequence[Symbol]) -> None:
+        """Refuse a DISPLAY list needing more than eight lines of the
+        scope, a complex scalar taking two (1967 p.40; planner's call
+        128).
+        """
+        lines = sum(2 if s.type is Type.COMPLEX else 1 for s in syms)
+        if lines > DISPLAY_LINES:
+            raise self.error(
+                st.line,
+                f"DISPLAY: {lines} lines; as many as {DISPLAY_LINES} are "
+                "displayed by a single command (1967 p.40)",
             )
 
     def io_copies(self, body: Sequence[Stmt]) -> list[Symbol]:

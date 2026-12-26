@@ -475,6 +475,17 @@ The milestone-4 research found these already follow the manuals; nothing was cha
 - **A vector passed to a parameter used as a scalar** in a program compiled apart is not checked: 1967 p.15 puts agreement "in number and type" on the programmer, and p.40 and 1964 p.33 say there are "no checks built into the compiler".
 - **`PRINT RESULT`** gets `RESULT may appear only on the left hand side (1967 p.87)` since the RESULT ruling ([Choices made in Task 20](#choices-made-in-task-20)).
 
+## DISPLAY (console devices, call 128)
+
+The console-devices project (planner's call 128) ends DISPLAY's deferral (calls 52 and 65); ACCEPT stays deferred until its own task.
+
+- **The compiler refuses** a non-scalar, `DISPLAY V: not a scalar; non-scalars may not be displayed (1967 p.40)`, and a list needing more than eight lines, a complex scalar counting two: `DISPLAY: 9 lines; as many as 8 are displayed by a single command (1967 p.40)`.
+- **At run time** ←INOU's operation 7 erases the scope, then writes each item on a line of PLOT's grid (8 lines of 27; reconstruction `plot-character`) from the top: the name in six columns, as PRINT's field has it, then the value, a float in \*120's 18-character form `+4.690000000000+01` (102726235 p.16) and an integer as PRINT prints it (`-3`; a Boolean `-0` or `-1`).
+  A complex scalar's imaginary part is on the next line, named `←←←←←` (1967 p.40).
+  Each line also goes to the text echo, `scope: A     +4.690000000000+01` on standard output.
+  This is reconstruction `display-layout`.
+- **The erase** means a second DISPLAY replaces the first, and starts a new frame of the film (call 123); a SAMPLE line typed after it is echoed below it (call 131).
+
 ## Settled after milestone 4
 
 The two items milestone 4 left open (user's rulings, 2026-12-24):

@@ -307,30 +307,35 @@ library listings).
 
 ### Task 5: GENIE DISPLAY (call 128)
 
-- [ ] Read 1967 p.38-40 and LIB67 p.164 again. Remove `_DISPLAY` from
+- [x] Read 1967 p.38-40 and LIB67 p.164 again. Remove `_DISPLAY` from
       `runtime67._DEFERRED` and the matching compile-time refusal
       (planner's calls 52 and 64; find them with `grep -n "DISPLAY"
       src/r1_emulator/genie`).
-- [ ] Compiler: DISPLAY of a non-scalar is refused (1967 p.40: "may not
+- [x] Compiler: DISPLAY of a non-scalar is refused (1967 p.40: "may not
       be displayed"), and so is a list needing more than eight lines
       (complex counts two). Use the message style of the existing
       refusals, citing p.40, in both list paths, as call-16-type checks
       are.
-- [ ] `runtime67`: DISPLAY in `_inou_from`: erase, then for each item a
+- [x] `runtime67`: DISPLAY in `_inou_from`: erase, then for each item a
       line in call 128's form, through `character` on lines 0-7, and
       `Scope.text("scope: ...")`. Put the marker `display-layout` and
       `used(s, "display-layout")` here. A register-named variable is
       labelled by its name (call 117).
-- [ ] `docs/genie/choices.md`: DISPLAY's section.
-- [ ] Tests:
+- [x] `docs/genie/choices.md`: DISPLAY's section.
+- [x] Tests:
       - a program displaying a real, an integer, a Boolean and a complex
         scalar gives the expected `scope:` lines and the right dots on
         lines 0-4;
       - a second DISPLAY erases the first and makes a second frame;
       - a vector and a nine-line list are refused at compile time;
       - the 1964 dialect still refuses DISPLAY as before.
-- [ ] Output check (only programs using DISPLAY may change: list them),
+- [x] Output check (only programs using DISPLAY may change: list them),
       gate, commit "Implement 1967 GENIE's DISPLAY".
+      (No program in `programs/` uses DISPLAY, so the output check shows
+      no difference. There was no compile-time refusal to remove:
+      DISPLAY compiled already and halted in ←INOU. DISPLAY also records
+      `plot-character`, since it draws through PLOT's grid. The 1964
+      refusal is `tests/genie_parse_test.py`'s, unchanged.)
 
 ### Task 6: GENIE ACCEPT (call 129)
 

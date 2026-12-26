@@ -2,7 +2,7 @@
 
 GENIE was the R1's high-level language.
 `r1 genie` compiles GENIE into AP1 assembly and octal, and runs the compiled programs on the emulator.
-It has both dialects: 1964 GENIE and 1967 GENIE (all but ACCEPT and DISPLAY, which wait for devices the emulator does not model).
+It has both dialects: 1964 GENIE and 1967 GENIE (all but ACCEPT, which waits for the console typewriter).
 Page references are PDF pages:
 
 - **1964 p.N** is `sources/102726212.pdf`, *Notes on the Genie compiler* (January 1964).
@@ -50,8 +50,9 @@ There were two GENIE dialects.
 
 1967 GENIE is the default.
 It is implemented in full, complex numbers included: complex scalars, vectors, matrices and ARRAYs (COMPLEX, `+/` and `-/`, `+ - * /`, powers), complex parameters, results and calls, complex input and output, and every routine of the 1967 library vocabulary (LIB67 p.8), the complex ones, the statistics, the filters, the storage routines, the transforms and PLOT among them; INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`).
-ACCEPT and DISPLAY compile but stop the run if reached: they are deferred until the emulator models the console typewriter and the storage scope (planner's calls 52 and 65; [Deferred](stand-ins.md#deferred)).
-Apart from those two, no construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
+ACCEPT compiles but stops the run if reached: it is deferred until the console typewriter is joined to GENIE (planner's calls 52 and 65; [Deferred](stand-ins.md#deferred)).
+DISPLAY draws on the storage scope ([`display-layout`](reconstructions.md)).
+Apart from ACCEPT, no construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex CADD … CMCON) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
 **A 1964 program needs `--era 1963`.**

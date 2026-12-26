@@ -37,8 +37,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ..asm import printer_char
 from ..cpu import SL, Halt, Machine
 from ..devices import flex_frames
+from ..sample import BLANK, key_hexad
+from ..scope import PLOT_COLUMNS, PLOT_LINES, Scope, character
 from ..spirel import DITTO_BITS
 from ..word import float_value, int_to_word, mant_to_int
 from .analyse import FALSE_WORD, TRUE_WORD
@@ -171,7 +174,6 @@ _DPUNCH, _READ, _PRINT, _PUNCH, _DATA = 0, 1, 2, 3, 4
 _INPUT, _OUTPUT, _DISPLAY, _ACCEPT = 5, 6, 7, 0o10
 _DEFERRED = {  # planner's call 65
     _ACCEPT: ("ACCEPT", "the console typewriter model"),
-    _DISPLAY: ("DISPLAY", "the storage scope model"),
 }
 # RECONSTRUCTION inou-matrix-op: how ←INOU is told that DATA, INPUT or
 # OUTPUT names a matrix. Evidence: LIB67 p.164 gives the operations in
@@ -188,6 +190,7 @@ _DATA_MATRICES, _INPUT_MATRICES, _OUTPUT_MATRICES = 0o14, 0o15, 0o16
 _PUNCH_PROGRAM, _READ_PROGRAM = 0o17, 0o20
 _RECONSTRUCTED = {  # what an operation's run uses (planner's call 114)
     _PRINT: "print-layout-1967",
+    _DISPLAY: "display-layout",
     _DATA_MATRICES: "inou-matrix-op",
     _INPUT_MATRICES: "inou-matrix-op",
     _OUTPUT_MATRICES: "inou-matrix-op",
@@ -207,6 +210,7 @@ _VERBS = {
     _DATA: "DATA",
     _INPUT: "INPUT",
     _OUTPUT: "OUTPUT",
+    _DISPLAY: "DISPLAY",
     _DATA_MATRICES: "DATA",
     _INPUT_MATRICES: "INPUT",
     _OUTPUT_MATRICES: "OUTPUT",
@@ -601,6 +605,9 @@ def _inou(s: Spirel1968, m: Machine) -> None:
     if op in (_PUNCH_PROGRAM, _READ_PROGRAM):
         _programs(s, m, op, m.special[4])
         return
+    if op == _DISPLAY:
+        _display(s, m, m.special[4])
+        return
     _inou_from(s, m, op, m.special[4])  # P2: the word after the TRA
 
 
@@ -645,6 +652,69 @@ def _inou_from(s: Spirel1968, m: Machine, op: int, at: int) -> None:
                 (operand.name, Shape.SCALAR, [[m.mem[operand.address]]])
             )
     m.printer.lines.extend(format_print_1967(printed))
+    m.b[0] = at + 1
+
+
+def display_line(parameter: int, word: int) -> tuple[str, list[int]]:
+    """Return DISPLAY's line for the scalar named in the parameter word
+    PARAMETER and holding WORD: its text and its printer hexads
+    (reconstruction display-layout).
+    """
+    name = [parameter >> 24 + 6 * (4 - k) & 0o77 for k in range(5)]
+    while name and name[-1] == BLANK:
+        name.pop()
+    value = format_number(word).replace("e", "")
+    hexads = [*name, *[BLANK] * (6 - len(name))]
+    for c in value:
+        hexad = key_hexad(c)
+        if hexad is None:  # pragma: no cover - digits, sign, point
+            msg = f"no hexad for {c!r}"
+            raise ValueError(msg)
+        hexads.append(hexad)
+    text = "".join(printer_char(h) for h in name).ljust(6) + value
+    return text, hexads
+
+
+def _display(s: Spirel1968, m: Machine, at: int) -> None:
+    """DISPLAY the scalars whose parameter words are at AT on, then
+    return (1967 p.40; planner's call 128).
+
+    RECONSTRUCTION display-layout: DISPLAY's lines on the scope.
+    Evidence: 1967 p.40: DISPLAY gives a "decimal display of named
+    scalars on the storage scope at the console", "labelled by the name
+    given in the argument list"; "As many as eight lines will be
+    displayed by a single command"; a real scalar takes a line, a
+    complex one two, the imaginary part named ditto; "Non-scalars may
+    not be displayed"; LIB67 p.164 makes it ←INOU's operation 7, and
+    says no more. 102726235 p.16: *120's 18-character decimal field is
+    ``±X.XXXXXXXXXXXX±XX`` for a float. SP68 p.95: PLOT's 8 lines of 27
+    characters. Ours: the screen is erased, then each item is a line of
+    PLOT's from the top: the name in six columns, as PRINT's field has
+    it, then a float in *120's form and an integer as PRINT prints it
+    (``±d...``, a Boolean ``-0`` or ``-1``); the ditto line is named
+    ``←←←←←``; each line also goes to the text echo; a list needing
+    more than eight lines, or a non-scalar, is refused when compiled.
+    """
+    used(s, "plot-character")  # its grid and font
+    scope = m.scope if m.rules.has_scope else Scope()
+    scope.erase()
+    line = 0
+    while (word := m.mem[at]) != 0:
+        operand = decode_parameter(m, at)
+        at += 1
+        if operand.kind != "scalar" or line >= PLOT_LINES:
+            why = (
+                "non-scalars may not be displayed"
+                if operand.kind != "scalar"
+                else f"as many as {PLOT_LINES} lines are displayed"
+            )
+            fail(m, f"DISPLAY {operand.name}: {why} (1967 p.40)")
+            return
+        text, hexads = display_line(word, m.mem[operand.address])
+        for k, hexad in enumerate(hexads):
+            character(scope, hexad, line * PLOT_COLUMNS + k)
+        scope.text(f"scope: {text}")
+        line += 1
     m.b[0] = at + 1
 
 
