@@ -163,19 +163,29 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 2: BINDC, *155 (call 137)
 
-- [ ] A stand-in at *155 in both `GenieSpirel1964` and `Spirel1968`,
+- [x] A stand-in at *155 in both `GenieSpirel1964` and `Spirel1968`,
       unless one already has it. (T4) is converted to 18 printer hexads
       in T4, T5. T6, T7 and B1-B3 may change, and the others are kept.
       Fixed point (empty exponent) is blank-filled, a sign, then the
       digits; floating point is call 137's form. Share the decimal
       formatting with PRINT's where the forms agree, and do not change
       PRINT.
-- [ ] Settle call 137 from *120's code (Task 3's reading of SDEC and
+- [x] Settle call 137 from *120's code (Task 3's reading of SDEC and
       LDEC can come first). Add the `bindc-form` marker and its row.
-- [ ] `stand-ins.md`: a row in each table. `stand_in_names()` too.
-- [ ] Tests: integers (0, -0, ±1, 15 digits), floats (±, exponents ±,
+- [x] `stand-ins.md`: a row in each table. `stand_in_names()` too.
+- [x] Tests: integers (0, -0, ±1, 15 digits), floats (±, exponents ±,
       rounding of the 12th digit) and registers kept.
-- [ ] Output check, gate, commit "Stand in for BINDC (*155)".
+- [x] Output check, gate, commit "Stand in for BINDC (*155)".
+- Note: BINDC is `genie/bindc.py`'s `install`, for Task 4's loader to
+  call: a stand-in takes a word of storage, so providing it in every run
+  would move every later block. Call 137 is settled without asking:
+  *120's corrections replace its old SFLPT and LDEC code, which put in
+  the decimal point itself, by code that passes BINDC's T4 and T5 through
+  as they stand (the short form takes T4's first six hexads and T5's last
+  three), and its write-up's field is `±X.XXXXXXXXXXXX±XX`, the
+  `display-layout` form. *120's printed octal (p.23) is of the code
+  before the corrections, and its line numbers differ from the listing's:
+  a matter for Task 3.
 
 ### Task 3: Transcribe *120 FIGDSP (calls 135, 136)
 

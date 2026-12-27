@@ -16,6 +16,7 @@ The routines below are Python, not R1 code.
 | \*135 | TAKE | SP64 p.40 | (B2) words; first address to B1, 0 if no room; replaced by STEX when the run tape activates it |
 | \*136 | SAVE | SP64 p.VII-6 | pushes the registers selected by (R) bits 46-54, then (R), on the B6-list; returns through P2 |
 | \*137 | UNSAVE | SP64 p.VII-6 | restores what SAVE pushed; returns through P2 |
+| \*155 | BINDC | SP64 p.53; call 137 | only in a run that loads SCOPE (call 138); (T4) to 18 printer hexads in T4, T5: a float `+4.690000000000+01`, an integer right-aligned with blanks (reconstruction bindc-form); returns through PF |
 | loader | symbolic load and SXREF \*173 | 1964 p.49-51 | Python, before the run: loads each program by name and links its reference words |
 | \*172 | SMBLZ | 1964 p.53-54 | reads lines `cr sssss tab x tab nnn` until the tape ends and punches each item with its name as PUNCH does: the scalar at nnn (x = 0), or the program, standard vector or matrix whose codeword is at nnn (x = 1); with SL13 on, 10 feed frames between items; a line it cannot read stops the run; returns through PF |
 | \*174 | CNTXT | 1964 p.52, p.54 | punches the context: 117's value, ST's first n words as a correction of \*113, a clearing of \*122's first n (n = (117)); with SL13 off, then every quantity named in ST as SMBLZ punches it; returns through PF |
@@ -66,6 +67,7 @@ Every routine called by TSR returns through PF.
 | \*135 | TAKE, SP68 p.73-74 | as in 1964, until STEX replaces it |
 | \*136 | SAVE, SP68 p.89; call 27 | the fixed frame of call 27 |
 | \*137 | UNSAVE, SP68 p.90; call 27 | restores the frame; returns through P2 |
+| \*155 | BINDC, SP68 p.94; call 137 | as in 1964 |
 | loader | load by name and CHINDX \*141, SP68 p.34, p.48, AL p.38; 1967 p.80; call 95 | Python, before the run: loads each program by name, with its reference words before word 1, and links them; a ditto word links to the entry after its name's |
 | SIN, COS | LIB67 p.4, p.144, p.63 | argument in T7; result in U and T7; the other function in R |
 | SINH | LIB67 p.4, p.145 | as SIN; COSH in R |
