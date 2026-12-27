@@ -347,12 +347,14 @@ body {
 #tapes { grid-area: tapes; }
 #scope { grid-area: scope; }
 
-/* The display scope: black glass that keeps its green dots until erased. */
+/* The display scope: a round tube of black glass that keeps its green dots
+   until erased; PLT's square sits inside the circle (scope-face). */
 .scope-unit { padding: 12px 14px; }
 .scope-face {
   display: block; width: 100%; aspect-ratio: 1; max-width: 520px;
+  margin: 0 auto;
   background: radial-gradient(circle at 45% 40%, #0d140d, #020402 70%);
-  border-radius: 10px;
+  border-radius: 50%;
   box-shadow: inset 0 0 0 3px #222, 0 0 0 4px #3a3a36, inset 0 0 24px rgba(0, 0, 0, .9);
 }
 .scope-btns { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

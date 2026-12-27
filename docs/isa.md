@@ -363,7 +363,10 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    screen. The converters' resolution is not known, so a point keeps all
    47 bits. The other OP1 = 7 codes are in no source and hang;
    OP3 and OP4 are ignored. This is reconstruction `scope-coordinates`
-   (`docs/genie/reconstructions.md`).
+   (`docs/genie/reconstructions.md`). No source gives the tube's shape;
+   since PLT plots on an oscilloscope, the panel draws a round face with
+   the square inscribed in it (reconstruction `scope-face`), and the
+   film's pictures are the square alone.
 24. **The scope's frames and erasing (INFERRED).** No order erases the
    screen, and no source says how it was erased. In 1963 a 16 mm camera
    photographed it, with its shutter "open except when the film is being

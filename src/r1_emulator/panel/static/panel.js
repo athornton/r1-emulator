@@ -478,9 +478,11 @@
 
   function drawDots(dots) {
     const ctx = face.getContext("2d");
-    // The picture stays off the glass's rounded rim.
-    const rim = face.width * 0.04;
-    const k = (face.width - 2 * rim) / SCOPE_GRID;
+    // The tube is round, and the square PLT plots on sits inside it, its
+    // corners just inside the rim (reconstruction scope-face).
+    const side = (face.width * 0.97) / Math.SQRT2;
+    const rim = (face.width - side) / 2;
+    const k = side / SCOPE_GRID;
     ctx.fillStyle = "rgba(150, 255, 140, 0.95)";
     ctx.shadowColor = "rgba(90, 255, 90, 0.8)";
     ctx.shadowBlur = 3;

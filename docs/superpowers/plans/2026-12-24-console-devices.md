@@ -152,6 +152,11 @@ library listings).
      run tape and `--data` in the reader with CC at SPIREL's reader (21),
      halted. START runs it. The reconstruction note shows on the panel
      when the run halts, and goes to stderr on exit.
+134. **The scope's face is round** (the user's ruling, 2026-12-26, after
+     Task 9): PLT is "Plot on oscilloscope or strip chart" (AL68 p.26),
+     and no source gives the tube's shape, so the panel draws a round
+     tube with PLT's square inscribed, its corners just inside the rim
+     (reconstruction `scope-face`). The film's pictures stay square.
 
 ## Tasks
 

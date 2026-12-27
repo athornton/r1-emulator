@@ -105,6 +105,15 @@ MAG_TAPE_LIMIT = 2**21
 SCOPE_POINT_LIMIT = 50_000
 #: The scope face's dots are sent on a grid this many steps across.
 SCOPE_GRID = 4096
+# RECONSTRUCTION scope-face: the shape of the scope's face, and where PLT's
+# square of -1 to +1 sits on it. Evidence: AL68 p.26 (PLT "Plot on
+# oscilloscope or strip chart", so an X-Y oscilloscope); GENIE 1967 p.40 (a
+# "storage scope"); 102726235 p.16 (a 16 mm camera photographed it) and
+# p.21-22 (*120 draws characters dot by dot, out to the corners of the
+# square); no source gives the tube's shape or size. Ours (the user's
+# ruling, 2026-12-26): the panel draws a round tube, with the square
+# inscribed in it, its corners just inside the rim. The film's pictures
+# (`scope.write_frames`) are the square alone.
 #: Desk notes for the panel's own stops and refusals (emulator-only).
 PUNCH_FULL = "the punch is full: tear off the tape"
 READER_FULL = "the reader is full: the tape stays on the punch"
