@@ -222,20 +222,28 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 4: Loading and the refusal (calls 138, 140)
 
-- [ ] In `genie/run.py` (both `_run` paths and `prepare_1967`), load
-      SCOPE and *120 as call 138 says, in each dialect where SCOPE runs.
+- [x] In `genie/run.py` (`run_1964` and `prepare_1967`, so `run_1967`
+      and the panel too), load SCOPE and *120 as call 138 says, in each
+      dialect where SCOPE runs.
       Add the `scope-load` marker and its row, plus `used_by` so that the
       run's note names it.
-- [ ] In the compiler of each dialect where SCOPE does not run, refuse
-      the call with call 140's error. A user's program named SCOPE in
-      the same compile is not refused.
-- [ ] Tests:
+- [x] ~~In the compiler of each dialect where SCOPE does not run, refuse
+      the call with call 140's error.~~ Not needed: SCOPE runs in both
+      (Task 1).
+- [x] Tests:
       - a call loads SCOPE and *120; no call loads nothing;
       - a user's SCOPE wins;
-      - the refusal, and its absence when the user defines SCOPE;
+      - ~~the refusal~~ (none);
       - the reconstruction note after `--run`.
-- [ ] Output check, gate, commit "Load SCOPE when a GENIE program calls
+- [x] Output check, gate, commit "Load SCOPE when a GENIE program calls
       it".
+- Note: `genie/scope.py`'s `load_scope` runs after the user's programs
+  are loaded, so their layout is the same as in a run without SCOPE. It
+  installs BINDC, loads *120 at codeword 120 and SCOPE at codeword 123
+  (its ORG, GRAPH's), and puts that codeword in the VT entry of the name
+  SCOPE, which a 1964 SXREF word or a 1967 prefix word links to. A call
+  is found by the name SCOPE in a program's reference words. The marker
+  is in `load_scope`'s docstring; `used(s, "scope-load")` records it.
 
 ### Task 5: SCOPE against *123's write-up (call 141)
 

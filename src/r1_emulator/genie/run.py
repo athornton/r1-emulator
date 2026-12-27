@@ -6,9 +6,11 @@ load does (planner's call 12), and mounts a run tape that executes the
 entry program (1964 p.57), followed by the data.  `run_1967` does the
 same for 1967 GENIE under the 1968 SPIREL layout, with the library
 entered by name (`runtime67.install67`) and each program loaded with its
-reference words before word 1 (planner's call 43).  `run` picks one by
-dialect.  DATA text is typed as Flexowriter frames; the stand-ins read
-the frames, never the text.
+reference words before word 1 (planner's call 43).  A run whose
+programs call SCOPE gets it, with *120 and BINDC, after its programs
+(`scope.load_scope`; planner's call 138).  `run` picks one by dialect.
+DATA text is typed as Flexowriter frames; the stand-ins read the frames,
+never the text.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from ..spirel import GenieSpirel, GenieSpirel1964, Spirel1968, run_tape
 from .dialect import Dialect
 from .runtime64 import install
 from .runtime67 import install67
+from .scope import load_scope
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -170,6 +173,11 @@ def run_1964(
         except ValueError as exc:
             detail = f"GENIE: loading {p.name}: {exc}"
             return RunResult(Halt.HANG, detail, [], [], s)
+    try:
+        load_scope(s, programs)
+    except (ValueError, MemoryError) as exc:
+        detail = f"GENIE: loading SCOPE: {exc}"
+        return RunResult(Halt.HANG, detail, [], [], s)
     return _run(s, tape, text, data_frames=data_frames, steps=steps)
 
 
@@ -243,6 +251,10 @@ def prepare_1967(
             )
         except ValueError as exc:
             raise LoadError(f"GENIE: loading {p.name}: {exc}", s) from exc
+    try:
+        load_scope(s, programs)
+    except (ValueError, MemoryError) as exc:
+        raise LoadError(f"GENIE: loading SCOPE: {exc}", s) from exc
     return Prepared(s, tape, text, list(data_frames))
 
 

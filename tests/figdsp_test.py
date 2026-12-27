@@ -81,7 +81,7 @@ def model(
     """Return the dots the write-up's rules draw for hexads TEXT."""
     ylim, xlim = SIZES[size]
     dot = 2 / DOTS[size]
-    dots = []
+    dots: list[tuple[float, float]] = []
     if not 1 <= line <= ylim:
         return []
     for k, hexad in enumerate(text):
