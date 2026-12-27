@@ -1,0 +1,161 @@
+# AP1 source for src/r1_emulator/data/spirel-120-figdsp.oct: the listing
+# with its handwritten corrections applied ("corrected" comments; NOP is
+# written WTG, as the 1963 NOP assembles to 20040).  With the character
+# table (data/scope-font-120.txt) in TABLE it assembles to that file
+# word for word (tests/figdsp_test.py).
+#
+# SPIREL system program *120 FIGDSP, "Figurative Display" (JANE,
+# January 29 1963; the listing is dated 2/6/63 by hand).
+# Source: sources/102726235.pdf, PDF pages 15-16 (description), 20-22
+# (assembler listing, with handwritten corrections), 23-26 (symbol table
+# and octal, relative addresses 1-314).  TABLE (160-257) is BSS 100, the
+# character table, which the octal prints as zeros; INPUT1, INPUT2 and
+# YSTO (312-314) are the assembler's pool.
+# Relocatable: internal references are CC-relative (BM 0001), so word 1 is
+# the first word of the block.  Called by TSR *120 with the data in T7,
+# (B1) the mode, (B2) the line, (B3) the position, (B4) the size.
+# See programs/spirel-120-figdsp.md.
+
+120 ORG
+ LDR @747
+ TRA *SAVE
+ B1 IF(NNZ)TRA SOCT
+ TRA CC+B1
+ TRA LOCT
+ T7 TRA HEX
+ TRA FILM
+ T7 TRA LDEC,U->T4
+ T7 TRA CC+77777,U->T4 ; listed SDEC: the 1963 assembler wrote the next word as CC-0
+SDEC B2 RPA CC+1
+ B3 TSR *BINDEC,U->B5
+ B5 SB2 Z,U->B3 ; the printer's U reads as J
+ Z BEU T7
+ IF(NUL)TRA SINTG
+SFLPT LDR T4
+ Z LLS @d36 ; corrected (line 36): Z LLS d12
+ WTG @Z ; corrected (line 37, NOP): LUL 6
+ WTG @Z ; corrected (line 40, NOP): ORU @23
+ WTG @Z ; corrected (line 41, NOP): LLS d18
+ LDR T5
+ LRL @d36,CC+1 ; corrected (line 43): LRL d30,CC+1
+SINTG T4 LDR T5,CC+1
+ LLS d18,CC+1
+ R WTG @Z ; corrected (line 46, R NOP @Z): LRS 6,R->U
+ TRA HEX
+LDEC B2 RPA CC+1
+ B3 TSR *BINDEC,U->B5
+ B5 SB2 Z,U->B3 ; the printer's U reads as J
+ Z BEU T7
+ IF(NUL)TRA LINTG
+ WTG @Z ; corrected (line 60, NOP): LDR T4
+ WTG @Z ; corrected (line 61, NOP): Z LLS d12
+ WTG @Z ; corrected (line 62, NOP): LUL 6
+ WTG @Z ; corrected (line 63, NOP): ORU @23
+ WTG @Z ; corrected (line 64, NOP): LLS d36
+ T4 STO @INPUT1 ; corrected (line 65): STO INPUT1
+ T5 WTG @Z ; corrected (line 66, T5 NOP @Z): T5 LUR 6
+ WTG @Z ; corrected (line 67, NOP): ORU R
+ TRA CC+4 ; rewritten in the margin as it stands (line 70)
+LINTG WTG @Z ; corrected (line 71, LINTG NOP @Z): LINTG LDR @77
+ T5 WTG @Z,U->R ; corrected (line 72, T5 NOP @Z,U->R): T5 XTR @25,U->R
+ T4 WTG @Z ; corrected (line 73, T4 NOP @Z): T4 CRR 6
+ STO INPUT1,R->U
+ STO INPUT2
+ SB5 d18
+ TRA POSITN
+FILM 67700 @EXIT,I->CC
+HEX STO INPUT1
+ SB5 d9
+ TRA POSITN
+LOCT SB5 d18,I->B1
+ T7 LRS 3,U->T7
+ LRR 3,B1-1
+ B1 IF(ZER)TRA CC+3
+ B1 IF(NZE)SKP @d9
+ R STO INPUT2
+ TRA CC-6
+ R STO INPUT1
+ TRA POSITN
+SOCT SB5 5,I->B1
+ TRA LOCT+1
+POSITN CLA XLIM+B4
+ RPA,WTG TXLIM
+ CLA YLIM+B4
+ RPA,WTG TYLIM,B3-1
+ LDR+60 DINCR+B4,B2-1
+ B3 IF(POS)TRA XCALC
+ LDR INPUT2
+ CLA INPUT1
+ 40035 @B5+B3 ; listed SB5,ER4: SB5 with the ER bits (40030)
+ LLS 6,B3+1
+ STO INPUT1
+ R STO INPUT2
+XCALC B3 IF(ZER)TRA CC+3,R->Z
+ MPY XINCR+B4
+ IF(NUL)TRA CC+1
+ R STO T4,CC+1
+ R ADD -ONE,U->T4
+ B2 IF(ZER)TRA CC+3,R->Z
+ MPY YINCR+B4
+ IF(NUL)TRA CC+1
+ -R STO T5,CC+1
+ -R ADD ONE,U->T5
+ STO YSTO,R->Z
+ B2 IF(NNZ)TRA EXIT,B2+1
+ B3 IF(NNZ)TRA EXIT,B3+1
+TYLIM B2 IF(PNZ)SKP @Z,R->B4
+TXLIM B3 IF(NEG)SKP @Z,B4+1
+ TRA EXIT
+ B4 IF(NEG)SKP @B5 ; the printer's B reads as 3: "@35"
+ TRA EXIT
+ B4 IF(ZER)SKP @d10
+ LDR INPUT1,CC+1
+ LDR INPUT2
+ Z LLS 6,U->B1
+ R STO INPUT1,B3+1
+ T4 LDR TABLE+B1,U->T7
+ TRA CC+1
+LOOP -T6 ADD-> T5 ; the printer's 6 reads as 4 or a delta
+ T7 SB1 6,U->T4
+ Z LLS 1
+ IF(NUL)TRA CC+1
+ T4 67000 T5
+ T6 ADD-> T4,B1-1
+ B1 IF(NZE)TRA LOOP+2
+ R IF(NUL)TRA CC+1
+ TRA LOOP
+ LDR+50 YSTO
+ TRA TXLIM
+EXIT TRA *UNSAVE
+ TRA PF
+TABLE BSS 100
+SAVE EQU 136
+UNSAVE EQU 137
+BINDEC EQU 155
+ONE OCT 003777777777777777
+XLIM DEC 9
+ DEC 18
+ DEC 27
+ DEC 36
+ DEC 45
+YLIM DEC 6
+ DEC 12
+ DEC 18
+ DEC 24
+ DEC 30
+XINCR OCT 000707070707070707
+ OCT 000343434343434343
+ OCT 000227550227550227
+ OCT 000161616161616161
+ OCT 000133013301330133
+YINCR OCT 001252525252525252
+ OCT 000525252525252525
+ OCT 000343434343434343
+ OCT 000252525252525252
+ OCT 000210421042104210
+DINCR OCT 000113664113664113
+ OCT 000045732045732045
+ OCT 000031221303746556
+ OCT 000022755022755022
+ OCT 000016161616161616
+ END

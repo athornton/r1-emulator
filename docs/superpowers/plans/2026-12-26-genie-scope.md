@@ -189,16 +189,16 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 3: Transcribe *120 FIGDSP (calls 135, 136)
 
-- [ ] Render p.14-28. Transcribe the octal (p.23-26) and apply the
+- [x] Render p.14-28. Transcribe the octal (p.23-26) and apply the
       handwritten corrections from p.20-22. Each corrected word is
       listed in `programs/spirel-120-figdsp.md`, with the struck line,
       the margin text and the word that results. A struck line with no
       replacement becomes the margin's order (for example `NOP`), as
       written. Where a margin note is illegible or ambiguous, stop and
       ask.
-- [ ] `src/r1_emulator/data/spirel-120-figdsp.oct`. It calls *SAVE (*136)
+- [x] `src/r1_emulator/data/spirel-120-figdsp.oct`. It calls *SAVE (*136)
       and *BINDEC (*155) by number.
-- [ ] Tests (`tests/figdsp_test.py`), each one *120 call under each SPIREL
+- [x] Tests (`tests/figdsp_test.py`), each one *120 call under each SPIREL
       that SCOPE runs in, compared with p.15-16's rules:
       - each mode (<0, 0, 1, 3, 4) and mode 2 (an ADV);
       - each size 0-4 (YLIM, XLIM);
@@ -207,9 +207,18 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
       A drawn character is compared with `scope-font-120.txt`'s glyph, at
       the cell the description gives.
-- [ ] If *120 does not run as written under a SPIREL where SCOPE runs,
+- [x] If *120 does not run as written under a SPIREL where SCOPE runs,
       stop and report.
-- [ ] Output check, gate, commit "Transcribe *120 FIGDSP".
+- [x] Output check, gate, commit "Transcribe *120 FIGDSP".
+- Note: the printed octal is of the code before the corrections, so the
+  printed listing and octal go in `programs/` as a pair that
+  `tests/asm_test.py` checks, and `spirel-120-figdsp-corrected.ap1`
+  assembles, with the character table in TABLE, to the shipped
+  `data/spirel-120-figdsp.oct`. Struck lines with no margin order of
+  their own are NOPs; none can change what is displayed. *120 runs as
+  written under both SPIRELs. The fifth DINCR is 1/288 where the pencil
+  says 1/270, and is run as printed. With line 0 *120 leaves B2 and B3
+  minus zero. All in `programs/spirel-120-figdsp.md`.
 
 ### Task 4: Loading and the refusal (calls 138, 140)
 
