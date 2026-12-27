@@ -4,7 +4,7 @@
   - PDF pages 48-49: the handwritten write-up. SCOPE is "the
     Genie-compatible version of the AP1 subroutine GRAPH, *123". It is
     called as `EXECUTE SCOPE(XVEC,+RxRyPD,+AGLxLy,YVEC,XMIN,XMAX,YMIN,YMAX,i)`,
-    with seven example calls on p.49.
+    with six example calls on p.49 (seven lines, one a LET).
   - Pages 29-31: *123's write-up (Jo Kathryn Mann, April 2 1963), which
     defines the option digits.
   - Pages 50-55: the assembler listing, lines 1-563.
@@ -114,3 +114,68 @@ A scratch run of the same program under `GenieSpirel1964` (era 1963) and
   added 256 points.
 - **The registers.** B1-B6 at the end were the same as in a run without
   the call.
+
+## Against the write-up (planner's call 141)
+
+`tests/genie_scope_test.py` checks SCOPE against a model written from
+*123's write-up (p.30-31) and SCOPE's own (p.48-49), not from the code.
+Every case runs under both GENIE SPIRELs, which agree. Each compiled
+program's points are checked against the model: the data, projections
+and grid where the model puts them, and nothing else but the axes. Each
+of SCOPE's calls of *120 is checked too: its value, mode and place.
+
+The write-up is silent on where a range falls on the screen. The model
+reads p.31's labels, "centered at edges of screen", and its eleven grid
+rows "from one edge of the screen to the other", as the range mapping
+edge to edge onto the −1 to +1 square. The code agrees.
+
+### Where the code agrees
+
+- **Ranges 0-3** are as p.30 gives them. The index runs 1 to n.
+- **Points outside the range** are left out, with their projections.
+- **Projections** are onto the axis: a point's projection along the X
+  axis is (x, 0).
+- **An axis off the screen** is not drawn, and nor are projections along
+  it. An axis at an edge is on the screen: Rx = 0 draws the Y axis at
+  the left edge.
+- **The grid** is rows of points 0.2 apart: eleven from edge to edge
+  with an axis off the screen, and otherwise one row along the axis. A
+  row that falls on an edge is drawn, so an axis at the centre gets
+  eleven rows, where p.31 has "the usual maximum" of ten.
+- **The axes** are dots 1/64 apart, edge to edge (the model asks only
+  for no gap over 1/32).
+- **Labels** go to *120 at size 3, 24 lines by 36 positions. X's are on
+  line 12, at the left edge (position 1) and the right (28); Y's are at
+  position 15, centred, on lines 24 (bottom) and 1 (top). Each shows the
+  range's end.
+- **p.49's six calls** run as written and draw what the write-up says.
+  B6 comes back as it was before the i + 1 arguments were pushed, and
+  T7 as it was at the call.
+
+### Where the write-up is silent: the code's choices
+
+- **Ranges.** Rx or Ry 4-7 grow the range to 1, 2 or 5 times a power of
+  ten, but p.30 does not say where. The code grows it about its middle:
+  0.1-1.3 under 6 becomes −0.3 to 1.7. A range of positive values (4)
+  keeps zero as its minimum, and 5's range stays symmetric.
+- **An index's range** is integers (p.30). When its middle falls on a
+  half-integer, the code moves the minimum up to a whole number (FIXRD).
+  An index of 1-5 under 6 has span 4, which becomes 5, so the range is
+  1-6, not 0.5-5.5.
+
+### Where the code differs: labels
+
+- **Every label is short decimal, *120's mode 4.** p.31 makes two
+  labels short octal: X's labels when Y is plotted against its index,
+  and the minimum, zero, of a range of positive values (Rx or Ry 0 or
+  4). The code passes those as integers, and mode 4 shows an integer's
+  last nine characters in decimal. The zero of range 0 is minus zero,
+  which BINDC's stand-in shows as `-0` (reconstruction `bindc-form`);
+  range 4's zero is plus zero, shown as `0`.
+- **An integer's place.** An integer's field is right-aligned, so the
+  code moves an integer min-X label left to bring its digits to the
+  edge: position −6 for one digit and −5 for two, which *120 cuts to
+  the cells on the screen. Three or more digits are not moved, and they
+  stand a few cells in from the edge. A Y label's field is always
+  centred, so the integer zero of a positive Y range shows right of
+  centre.

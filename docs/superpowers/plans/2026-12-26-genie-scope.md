@@ -247,8 +247,8 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 5: SCOPE against *123's write-up (call 141)
 
-- [ ] The model of call 141 in `tests/genie_scope_test.py`.
-- [ ] Tests, each a compiled GENIE program run with `--scope`, its
+- [x] The model of call 141 in `tests/genie_scope_test.py`.
+- [x] Tests, each a compiled GENIE program run with `--scope`, its
       points compared with the model's:
       - Y against its index, and X against Y;
       - Rx and Ry 0-7, including a "blow-up" with 3 or 7 and points out
@@ -258,11 +258,21 @@ manuals), LIB67, and 102726235 (the scope library listings).
       - G = 1 with ten and with eleven rows;
       - Lx and Ly 0-3, with short decimal labels and with short octal
         labels (Y against its index);
-      - each of p.49's seven example calls, with data, checked to run
-        and to restore B6 and T7.
-- [ ] Record each place where the code differs from the model in
+      - each of p.49's ~~seven~~ six example calls (its seven lines
+        include a LET), with data, checked to run and to restore B6 and
+        T7.
+- [x] Record each place where the code differs from the model in
       `programs/genie/scope.md` (call 141).
-- [ ] Output check, gate, commit "Check SCOPE against GRAPH's write-up".
+- [x] Output check, gate, commit "Check SCOPE against GRAPH's write-up".
+
+- Note: the tests record SCOPE's points and its calls of *120 by
+  wrapping the machine's fetch and the scope's PLT; a point plotted by
+  an order in *120's block is a label's. Labels are checked at the call
+  (value, mode, line, position), since *120's drawing has its own tests.
+  T7 is zero at every compiled call, so the test plants a value at
+  SCOPE's entry. The code agrees with the model except for the labels'
+  mode and place, and two choices where the write-up is silent (range
+  growth, and an index's range kept whole); `scope.md` records them.
 
 ### Task 6: Demo, docs and record
 
