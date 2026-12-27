@@ -128,28 +128,38 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 1: Transcribe SCOPE and find its dialect (calls 135, 136, 139)
 
-- [ ] Rebuild the baseline `rul3` on `main` (see Global Constraints).
-- [ ] Render 102726235 p.50-62. Transcribe the octal (p.57-62, relative
+- [x] Rebuild the baseline `rul3` on `main` (see Global Constraints).
+- [x] Render 102726235 p.50-62. Transcribe the octal (p.57-62, relative
       1-561) into `src/r1_emulator/data/genie-scope.oct`. Check each
       word against p.50-55 with `r1 disasm`: the order, the AUX, and the
       symbol's address from the table on p.56-57.
-- [ ] `programs/genie/scope.md`:
+- [x] `programs/genie/scope.md`:
       - the sources;
       - how the entry (words 1-23) takes the parameters, what i's parity
         selects, and the control word it builds;
       - what GRAPH calls;
       - uncertain digits;
       - the word count.
-- [ ] Run the dialect check (call 139) under `GenieSpirel1964` (era 1963)
+- [x] Run the dialect check (call 139) under `GenieSpirel1964` (era 1963)
       and `Spirel1968`. Load SCOPE by hand in a scratch test, with no
       loader yet, and run it with `labels = 0`, so that *120 is not
       needed. Record what each SPIREL gives, and why.
-- [ ] **Stop and report to the user**: the dialects SCOPE runs in, with
+- [x] **Stop and report to the user**: the dialects SCOPE runs in, with
       the evidence. Do not go on to Task 2 until they have seen it. If
       it runs in neither, the cause goes to the user too.
-- [ ] A test that loads the transcription and checks its length, entry
+- [x] A test that loads the transcription and checks its length, entry
       and a few known words. No dialect test yet.
-- [ ] Output check, gate, commit "Transcribe GENIE's SCOPE".
+- [x] Output check, gate, commit "Transcribe GENIE's SCOPE".
+- Note: SCOPE runs as written under both SPIRELs. GRAPH enters SAVE with
+  SETU −Z, so (R) selects all nine registers, and a full 1964 frame is
+  12 octal words, as the 1968 frame always is (`programs/genie/scope.md`).
+  So call 140's refusal is not needed. The `.ap1` lives in
+  `programs/genie/` (not globbed by `tests/asm_test.py`), and
+  `tests/genie_scope_test.py` reassembles it. SCOPE's ORG is `123 ORG`:
+  it was assembled to load at codeword 123, which bears on call 138.
+  SCOPE's DELTA is 2^41, axis dots 1/64 of the half-width apart, as in
+  *123's own octal; the `scope-face` row's "1/512" is a miscount, raised
+  with the user.
 
 ### Task 2: BINDC, *155 (call 137)
 
