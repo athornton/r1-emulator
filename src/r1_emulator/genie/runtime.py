@@ -79,6 +79,7 @@ __all__ = [
     "cells",
     "create",
     "data_array",
+    "decimal_word",
     "decode_parameter",
     "dimensions",
     "error_line",
@@ -464,14 +465,16 @@ def read_decimal(
         if ch is None or ch not in _NUMBER_CHARS:
             return f"DATA: frame {frame:03o} is not part of a number"
         text += ch
-    return _decimal_word(
-        text, integer_limit=integer_limit, exponents=exponents
-    )
+    return decimal_word(text, integer_limit=integer_limit, exponents=exponents)
 
 
-def _decimal_word(
+def decimal_word(
     text: str, *, integer_limit: int, exponents: str
 ) -> int | str:
+    """Return the word of DATA's number TEXT, read by `read_decimal`'s
+    rules, or an error message.  1967 GENIE's ACCEPT reads typed numbers
+    with it too.
+    """
     if "e" in text and "e" not in exponents:
         return "DATA: the exponent e is 1964 GENIE (1967 p.38 writes *)"
     text = text.replace("*", "e")

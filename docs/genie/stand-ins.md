@@ -140,13 +140,11 @@ Every routine called by TSR returns through PF.
 
 ## Deferred
 
-These are not refused for good: each waits for work outside GENIE, and is refused as `not implemented yet: CONSTRUCT (needs WHAT)` (planner's calls 64 and 65).
-They compile, as call 52 has them, and halt the run when ←INOU reaches them.
+Nothing is deferred.
+A construct waiting for work outside GENIE would be listed here and refused as `not implemented yet: CONSTRUCT (needs WHAT)` (planner's calls 64 and 65).
 
-- **ACCEPT** (needs the console typewriter model): 1967 GENIE's typewriter input (1967 p.43; LIB67 p.164 operation 10).
-- **DISPLAY** (needs the storage scope model): 1967 GENIE's display on the storage scope (1967 p.40; LIB67 p.164 operation 7).
-
-They stay out of milestone 3 because the emulator has neither device; no source we hold describes either device's orders, so a model would be invented; and their natural client is SPIREL's console loop (PAUSE, SAMPLE, CONSOL; LIB67 p.165-171), not GENIE (call 65).
+ACCEPT and DISPLAY were, until the console-devices project modelled the storage scope and SPIREL's SAMPLE: they compiled (call 52) and halted the run when ←INOU reached them.
+They now run: DISPLAY ([choices](choices.md#display-console-devices-call-128)) through PLOT's grid, and ACCEPT ([choices](choices.md#accept-console-devices-call-129)) through SAMPLE.
 
 ## Not modelled
 

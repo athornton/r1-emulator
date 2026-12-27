@@ -15,6 +15,7 @@ from typing import Any
 
 from ..console import KEYBOARD_REGISTERS, REGISTERS, Typewriter
 from ..cpu import Field, Switch
+from ..sample import BACKSPACE, ERASE_LINE, key_hexad
 
 __all__ = [
     "CRANK_NOTCHES",
@@ -28,6 +29,7 @@ __all__ = [
     "ContinueButton",
     "ContinueSwitch",
     "Crank",
+    "EraseScope",
     "FeedTape",
     "FieldButton",
     "FieldSwitch",
@@ -47,6 +49,7 @@ __all__ = [
     "Toggle",
     "TrapButton",
     "TrapSwitch",
+    "TypeKey",
     "parse_action",
 ]
 
@@ -75,6 +78,7 @@ LAMPS: dict[str, int] = {
     "low_paper_tape": 1,
     "read_in": 1,
     "carriage": 19,
+    "blue_light": 1,
 }
 
 LIGHT_REGISTERS = ("SL", "IL", "ML", "TL")
@@ -251,6 +255,25 @@ class Throttle:
     real: bool
 
 
+@dataclass(frozen=True)
+class TypeKey:
+    """Type one key on the console typewriter for SAMPLE (planner's
+    call 127): a character with a printer hexad, backspace, ``?``, ``;``
+    or a carriage return (`TYPEWRITER_CONTROLS`).
+    """
+
+    key: str
+
+
+@dataclass(frozen=True)
+class EraseScope:
+    """Press the display scope's erase button (planner's call 123)."""
+
+
+#: Keys that edit or end SAMPLE's line rather than type a character.
+TYPEWRITER_CONTROLS = frozenset({BACKSPACE, ERASE_LINE, ";", "\n"})
+
+
 Action = (
     Power
     | Toggle
@@ -274,6 +297,8 @@ Action = (
     | Key
     | TearPunch
     | Throttle
+    | TypeKey
+    | EraseScope
 )
 
 
@@ -318,6 +343,14 @@ class _Fields:
         if not isinstance(value, bool):
             raise ValueError(  # noqa: TRY004 the contract is ValueError
                 f"{self.kind}: {name} must be true or false, not {value!r}"
+            )
+        return value
+
+    def text(self, name: str) -> str:
+        value = self._get(name)
+        if not isinstance(value, str):
+            raise ValueError(  # noqa: TRY004 the contract is ValueError
+                f"{self.kind}: {name} must be a string, not {value!r}"
             )
         return value
 
@@ -400,6 +433,15 @@ def _parse(f: _Fields) -> Action:  # noqa: C901, PLR0912, PLR0915
         action = TearPunch(to, frames)
     elif kind == "throttle":
         action = Throttle(f.boolean("real"))
+    elif kind == "type_key":
+        key = f.text("key")
+        if key not in TYPEWRITER_CONTROLS and (
+            len(key) != 1 or key_hexad(key) is None
+        ):
+            raise ValueError(f"type_key: the typewriter has no key {key!r}")
+        action = TypeKey(key)
+    elif kind == "erase_scope":
+        action = EraseScope()
     else:
         raise ValueError(f"unknown action type {kind!r}")
     f.done()

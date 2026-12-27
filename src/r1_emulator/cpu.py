@@ -15,6 +15,7 @@ Where the documents are silent, the behaviour chosen here is marked
 from __future__ import annotations
 
 import contextlib
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, NoReturn
@@ -29,6 +30,7 @@ from .devices import (
     TapeWord,
 )
 from .era import Era, EraRules
+from .scope import Scope
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -123,6 +125,7 @@ class Halt(Enum):
     UNIMPLEMENTED = "unimplemented order"
     STEP_LIMIT = "step limit"
     FIELD_STOP = "stopped at field switch"
+    TYPEWRITER_WAIT = "waiting for the typewriter"
 
 
 class _AbortError(Exception):
@@ -182,6 +185,24 @@ class Machine:
     printer: Printer = field(default_factory=Printer)
     mag_tapes: dict[int, MagTape] = field(default_factory=dict)
     typewriter: list[str] = field(default_factory=list)
+    # Lines typed at the console typewriter, which it prints in red: each
+    # with the number of `typewriter` entries printed before it (planner's
+    # call 131).
+    typed: list[tuple[int, str]] = field(default_factory=list)
+    # Keys typed at the console typewriter, not yet taken by SAMPLE; a
+    # line ends with "\n", the carriage return (planner's call 127).
+    keys: deque[str] = field(default_factory=deque)
+    # The typewriter's blue light: on while SAMPLE is ready for a key
+    # (SP68 p.50, p.96; planner's call 130).
+    blue_light: bool = False
+    # Asked for a line when SAMPLE finds no keys (the terminal); `None`
+    # for none, or if there is no more.
+    typewriter_prompt: Callable[[], str | None] | None = None
+    # With no keys and no line from `typewriter_prompt`, wait for keys
+    # (`Halt.TYPEWRITER_WAIT`, resumed by `type_keys`), as the panel does,
+    # instead of stopping the run.
+    typewriter_waits: bool = False
+    scope: Scope = field(default_factory=Scope)
     steps: int = 0
     trace: list[str] | None = None
     # The machine as it was in this era (see era.py); None is the most
@@ -429,6 +450,17 @@ class Machine:
             return
         self.halt = Halt.RUNNING
         self._finish_order()
+
+    def type_keys(self, text: str) -> None:
+        """Type TEXT at the console typewriter.
+
+        If SAMPLE is waiting for keys (`Halt.TYPEWRITER_WAIT`), the
+        machine runs again from SAMPLE's entry, which CC still holds, as
+        `place_tape` resumes a waiting order.  The caller then runs.
+        """
+        self.keys.extend(text)
+        if self.halt is Halt.TYPEWRITER_WAIT:
+            self.halt = Halt.RUNNING
 
     def start(self, address: int) -> None:
         """Start a new order at ``address``: FETCH is primed."""
@@ -1407,13 +1439,29 @@ class Machine:
         elif f.op1 == 1:
             self.printer.order(self, f.op2, f.op3)
         elif f.op1 == 7:
-            pass  # oscilloscope plot / film advance: no visible effect yet
+            self._scope(f)
         elif f.op1 in (4, 5, 6) and self.rules.has_mag_tape:
             self._mag_tape(f)
         else:
             self.halt = Halt.UNIMPLEMENTED
             self.halt_detail = f"class 6 order {f.op:05o}"
             raise _AbortError
+
+    def _scope(self, f: isa.Fields) -> None:
+        """PLT 67000 plots (U, S); ADV 67700 advances the film (AL68 p.26).
+
+        INFERRED: the other OP2 codes are in no source and hang, as other
+        unassigned Class 6 codes do; OP3 and OP4 are ignored. Before the
+        scope's era nothing happens (docs/isa.md, open question 23).
+        """
+        if not self.rules.has_scope:
+            return
+        if f.op2 == 0:
+            self.scope.plot(self.u, self.s)
+        elif f.op2 == 7:  # ADV
+            self.scope.advance()
+        else:
+            self._hang(f"class 6 OP1=7 OP2={f.op2}")
 
     def mount_mag_tape(self, unit: int, tape: MagTape) -> None:
         self.mag_tapes[unit] = tape

@@ -475,7 +475,9 @@ class _Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------ routing
 
     def do_GET(self) -> None:
-        """Serve pages, the event stream and the punched tape."""
+        """Serve pages, the event stream, the punched tape and the scope's
+        dots.
+        """
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         if not self._authorised(query):
@@ -491,6 +493,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._events()
         elif path == "/punch":
             self._punch()
+        elif path == "/scope":
+            self._scope(query)
         else:
             self._text(HTTPStatus.NOT_FOUND)
 
@@ -609,6 +613,32 @@ class _Handler(BaseHTTPRequestHandler):
         # The page sends this back with tear_punch, so that only the frames
         # it downloaded are thrown away.
         self.send_header("X-Punch-Frames", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _scope(self, query: dict[str, list[str]]) -> None:
+        """Send the scope face's dots from ``from`` on, if ``generation``
+        is the current one, or all of them (`Runner.scope_dots`).
+        """
+        try:
+            generation = int(query.get("generation", ["0"])[0])
+            start = int(query.get("from", ["0"])[0])
+        except ValueError:
+            self._text(
+                HTTPStatus.BAD_REQUEST, "generation and from are numbers"
+            )
+            return
+        generation, start, dots = self.server.runner.scope_dots(
+            generation, start
+        )
+        body = json.dumps(
+            {"generation": generation, "from": start, "dots": dots},
+            separators=(",", ":"),
+        ).encode()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 

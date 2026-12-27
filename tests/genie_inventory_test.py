@@ -10,7 +10,7 @@ from pathlib import Path
 
 from r1_emulator.genie.reconstruction import markers
 from r1_emulator.genie.runtime64 import STAND_INS
-from r1_emulator.genie.runtime67 import _DEFERRED, STAND_INS_67
+from r1_emulator.genie.runtime67 import STAND_INS_67
 
 ROOT = Path(__file__).resolve().parents[1]
 GENIE = ROOT / "src" / "r1_emulator" / "genie"
@@ -49,11 +49,10 @@ def test_refusal_inventory() -> None:
         for text in sources.values()
         for construct, needs in _NEEDS_CALL.findall(text)
     }
-    deferred |= set(_DEFERRED.values())  # ←INOU's run-time halts
     page = (DOCS / "stand-ins.md").read_text(encoding="utf-8")
     listed = set(_DEFERRED_ENTRY.findall(_section(page, "Deferred")))
     assert listed == deferred
-    assert {c for c, _ in deferred} == {"ACCEPT", "DISPLAY"}
+    assert deferred == set()  # ACCEPT and DISPLAY run (console devices)
     for path, text in sources.items():
         assert not re.search(r"not_yet\([^)]*milestone=", text), path
         assert "not_supported" not in text, path
@@ -84,7 +83,8 @@ def test_every_not_yet_is_deferred() -> None:
             calls.append((path.relative_to(SRC), text[m.start() : end + 1]))
     bare = [(p, c) for p, c in calls if "needs=" not in c]
     assert bare == [_PINNED_GUARD]
-    assert len(calls) > len(bare)
+    # Since the console-devices project no ``not_yet`` passes ``needs``
+    # either: nothing is deferred.
 
 
 def test_reconstruction_rows_cite_their_call() -> None:

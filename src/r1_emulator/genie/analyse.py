@@ -829,8 +829,10 @@ class _ProgramAnalyser(LetAnalyser):
         return out
 
     def io(self, st: Io) -> None:
+        syms = []
         for name in st.names:
             sym = self.use(name, st.line)
+            syms.append(sym)
             if self.resolve(_key(name)) == _RESULT:
                 raise self.error(
                     st.line,
@@ -875,6 +877,8 @@ class _ProgramAnalyser(LetAnalyser):
                     f"{st.verb} applies only to names on the symbol table: "
                     f"externals and parameters ({self.cite('32', '39')})",
                 )
+        if self.is_1967 and st.verb == "DISPLAY":
+            self.display_lines(st, syms)
 
     def title(self, st: Title) -> None:
         """TITLE prints its text as it stands (1967 p.42): it compiles as a

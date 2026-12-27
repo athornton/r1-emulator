@@ -118,6 +118,7 @@
     select: (t) => ({ type: "select", reg: t.dataset.reg }),
     keyboard: (t) => ({ type: "keyboard", reg: t.dataset.reg }),
     throttle: () => ({ type: "throttle", real: !(snap && snap.real_speed) }),
+    erase_scope: () => ({ type: "erase_scope" }),
     none: () => null,
   };
   // Sent on release, with how long the switch was held.
@@ -322,11 +323,33 @@
       ? readInPressed
       : !!snap && snap.lamps.read_in[0] > 0.5;
 
+  // The blue light: SAMPLE is ready for a line.  Keys go to it while the
+  // latest snapshot has the light on, or one had it on a moment ago:
+  // between two keys of a line SAMPLE runs, and the light may be off for
+  // a frame.  The latest snapshot counts however old it is, since the
+  // server sends none while a waiting machine stays the same.
+  const BLUE_GRACE_MS = 1500;
+  let blueSeen = 0;
+  const blueLit = () =>
+    (!!snap && !!snap.blue_light) ||
+    performance.now() < blueSeen + BLUE_GRACE_MS;
+  const TYPEWRITER_KEYS = { Enter: "\n", Backspace: "\b", ArrowRight: "→" };
+  const typewriterKey = (ev) =>
+    TYPEWRITER_KEYS[ev.key] ?? (ev.key.length === 1 ? ev.key : null);
+
   document.addEventListener("keydown", (ev) => {
     wakeAudio();
     if (window.R1Memoriam?.isOpen()) return;
-    if (!operator || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!operator || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (ev.target.closest("input, textarea, select")) return;
+    const typed = typewriterKey(ev);
+    const crankKey = ev.target.closest("[data-crank]");
+    if (typed !== null && blueLit() && !readInLit() && !crankKey) {
+      ev.preventDefault();
+      send({ type: "type_key", key: typed });
+      return;
+    }
+    if (ev.repeat) return;
     if (!/^[0-7]$/.test(ev.key) || !readInLit()) return;
     ev.preventDefault();
     flash($(`.tw-keys [data-digit="${ev.key}"]`));
@@ -439,6 +462,86 @@
     );
   }
 
+  // The scope keeps its dots until erased: they are fetched from /scope as
+  // the snapshot's count grows, and drawn once.  A new generation (an
+  // erase, or the oldest dots trimmed) clears the glass first.
+  const face = $("#scope-face");
+  const SCOPE_GRID = 4096;
+  let scopeGeneration = -1;
+  let scopeHave = 0;
+  let scopeFetching = false;
+
+  function clearScope() {
+    face.getContext("2d").clearRect(0, 0, face.width, face.height);
+    scopeHave = 0;
+  }
+
+  // The beam's spot: a bright core in a soft green glow, so that dots
+  // plotted close together run into one another, as a trace on the tube
+  // would.  Its size, a core 1/220 of PLT's square across, is a guess
+  // (reconstruction scope-face).  The spot is drawn once and stamped.
+  const SPOT_CORE = 1 / 220; // of the square's side
+  const spotFor = (side) => {
+    const core = (side * SPOT_CORE) / 2;
+    const r = Math.ceil(core * 2.6);
+    const c = document.createElement("canvas");
+    c.width = c.height = 2 * r;
+    const g = c.getContext("2d");
+    const glow = g.createRadialGradient(r, r, 0, r, r, r);
+    glow.addColorStop(0, "rgba(215, 255, 205, 1)");
+    glow.addColorStop((core * 0.6) / r, "rgba(160, 255, 150, 0.95)");
+    glow.addColorStop(core / r, "rgba(90, 240, 90, 0.55)");
+    glow.addColorStop(1, "rgba(40, 200, 40, 0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 2 * r, 2 * r);
+    return { image: c, r };
+  };
+  let spot = null;
+
+  function drawDots(dots) {
+    const ctx = face.getContext("2d");
+    // The tube is round, and the square PLT plots on sits inside it, its
+    // corners just inside the rim (reconstruction scope-face).
+    const side = (face.width * 0.97) / Math.SQRT2;
+    const rim = (face.width - side) / 2;
+    const k = side / SCOPE_GRID;
+    spot = spot || spotFor(side);
+    const { image, r } = spot;
+    for (let j = 0; j < dots.length; j += 2) {
+      ctx.drawImage(image, rim + dots[j] * k - r, rim + dots[j + 1] * k - r);
+    }
+  }
+
+  function showScope(scope) {
+    const info = $("#scope-info");
+    if (!scope) {
+      info.textContent = "This machine has no display scope.";
+      if (scopeGeneration !== -1) clearScope();
+      scopeGeneration = -1;
+      return;
+    }
+    info.textContent = "";
+    if (scopeFetching) return;
+    if (scope.generation === scopeGeneration && scope.dots <= scopeHave) return;
+    scopeFetching = true;
+    fetch(`/scope?generation=${scopeGeneration}&from=${scopeHave}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (d.generation !== scopeGeneration || d.from === 0) {
+          clearScope();
+          scopeGeneration = d.generation;
+        }
+        drawDots(d.dots);
+        scopeHave = d.from + d.dots.length / 2;
+      })
+      .catch(() => {})
+      .finally(() => {
+        scopeFetching = false;
+        if (snap) setTimeout(() => showScope(snap.scope), 0);
+      });
+  }
+
   // Paper tape runs ten frames to the inch.
   function tapeLength(frames) {
     const inches = frames / 10;
@@ -541,12 +644,14 @@
   function render(s) {
     snap = s;
     setOperator(s.you === "operator", s.control_free);
+    if (s.blue_light) blueSeen = performance.now();
     showLamps(s.lamps);
     showSwitches(s);
     showTypewriter(s.typewriter);
     showPrinter(s.printer);
     showTapes(s);
     showMagTapes(s.mag_tapes);
+    showScope(s.scope);
     showNote();
     window.R1Memoriam?.onSnapshot(s);
     // Ring when the count rises; a lower count is a restarted server.

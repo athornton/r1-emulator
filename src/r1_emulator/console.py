@@ -178,6 +178,12 @@ class Typewriter:
         self.press_read_in()
         self.select(machine, mnemonic)
 
+    def typed_line(self, text: str) -> None:
+        """Print a line typed for SAMPLE in red, as typing puts it on the
+        paper (BMO XII-1; planner's call 131).
+        """
+        self.paper.append(Line(text, red=True))
+
     def program_output(self, text: str) -> None:
         """Print one entry of `Machine.typewriter` in black."""
         self.paper.append(Line(text, red=False))

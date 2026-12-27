@@ -12,7 +12,7 @@ import sys
 import threading
 import webbrowser
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import asm, isa, octfile, tapefile
 from .cpu import Halt, Machine
@@ -21,12 +21,16 @@ from .era import Era
 from .genie import Dialect, GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
 from .genie.reconstruction import note
-from .genie.run import default_entry, entry_name
+from .genie.run import default_entry, entry_name, prepare_1967
 from .genie.run import run as run_genie
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
+from .scope import FORMATS, Scope, write_frames
 from .word import to_octal
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def assemble(
@@ -113,6 +117,40 @@ def parse_mag_tape(spec: str) -> TapeMount:
     return TapeMount(int(unit_text), Path(path_text), read_only)
 
 
+class ScopeOutput(NamedTuple):
+    """Where ``--scope`` writes the scope's frames, and in what formats."""
+
+    directory: Path
+    formats: tuple[str, ...]
+
+
+def parse_scope_formats(spec: str) -> tuple[str, ...]:
+    """Parse ``--scope-format``: ``svg``, ``png`` or both, comma separated.
+
+    Raises
+    ------
+    argparse.ArgumentTypeError
+        If a format is not one of `scope.FORMATS`, or none is given.
+    """
+    kinds = tuple(dict.fromkeys(k.strip() for k in spec.split(",")))
+    if not kinds or any(k not in FORMATS for k in kinds):
+        msg = f"{spec!r}: use svg, png or svg,png"
+        raise argparse.ArgumentTypeError(msg)
+    return kinds
+
+
+def _write_scope(scope: Scope, output: ScopeOutput | None) -> None:
+    """Write the scope's frames for ``--scope``, and say how many."""
+    if output is None:
+        return
+    write_frames(scope, output.directory, output.formats)
+    n = len(scope.frames())
+    print(
+        f"{output.directory}: {n} scope frame{'' if n == 1 else 's'}",
+        file=sys.stderr,
+    )
+
+
 def _mount_tapes(m: Machine, mounts: list[TapeMount]) -> None:
     """Mount each tape file on its unit; a missing file is a blank tape."""
     for mount in mounts:
@@ -142,6 +180,7 @@ def run(
     trace: bool,
     era: Era | None = None,
     mag_tapes: list[TapeMount] | None = None,
+    scope: ScopeOutput | None = None,
 ) -> int:
     """Load a listing, run it, and print the final state and output.
 
@@ -163,6 +202,9 @@ def run(
     mag_tapes
         Tape files to mount. A missing file mounts a blank tape. After the
         run each tape not mounted read-only is written back to its file.
+    scope
+        Where to write the scope's frames after the run (``--scope``);
+        `None` to write none.
 
     Returns
     -------
@@ -192,6 +234,7 @@ def run(
         print(f"typewriter: {line}")
     for line in m.printer.lines:
         print(f"printer: {line}")
+    _write_scope(m.scope, scope)
     return 0
 
 
@@ -203,6 +246,8 @@ def genie(
     entry: str | None,
     data: str | None,
     steps: int,
+    scope: ScopeOutput | None = None,
+    typewriter: str | None = None,
 ) -> int:
     """Compile GENIE files and, with RUN, run them.
 
@@ -228,6 +273,13 @@ def genie(
         for DATA; `None` for none.
     steps
         Maximum number of orders to obey.
+    scope
+        Where to write the scope's frames after the run (``--scope``);
+        `None` to write none.
+    typewriter
+        File whose lines are typed at the console typewriter, each ended
+        by a carriage return (``--typewriter``); `None` to ask at the
+        terminal, if standard input is one (planner's call 127).
 
     Returns
     -------
@@ -237,19 +289,46 @@ def genie(
     """
     try:
         dialect = dialect_for_era(era)
-    except GenieError as exc:
+        programs = _compile_genie(paths, dialect)
+    except ValueError as exc:  # GenieError is a ValueError
         print(exc, file=sys.stderr)
         return 1
+    if not run:
+        return 0
+    return _genie_run(
+        programs,
+        entry,
+        data,
+        steps,
+        dialect=dialect,
+        era=era,
+        scope=scope,
+        typewriter=typewriter,
+    )
+
+
+def _compile_genie(
+    paths: Sequence[str], dialect: Dialect
+) -> list[objfile.CompiledProgram]:
+    """Compile each of PATHS on its own, writing ``.ap1`` and ``.oct``
+    files beside it and the comments to standard error, for ``r1 genie``
+    and ``r1 panel``; return the programs of all of them.
+
+    Raises
+    ------
+    ValueError
+        At the first file that cannot be read or compiled, with the
+        message to print: the path, then the error (a `GenieError` with
+        no line is about no one file and has no path).
+    """
     programs: list[objfile.CompiledProgram] = []
     for path in paths:
         try:
             compiled = compile_file(path, dialect)
         except (ValueError, OSError) as exc:  # GenieError is a ValueError
             if isinstance(exc, GenieError) and not exc.line:
-                print(exc, file=sys.stderr)
-            else:
-                print(f"{path}: {exc}", file=sys.stderr)
-            return 1
+                raise ValueError(str(exc)) from exc
+            raise ValueError(f"{path}: {exc}") from exc
         for comment in compiled.comments:
             print(f"{path}: {comment}", file=sys.stderr)
         Path(path).with_suffix(".ap1").write_text(compiled.ap1)
@@ -257,9 +336,36 @@ def genie(
             objfile.dumps(compiled.programs)
         )
         programs += compiled.programs
-    if not run:
-        return 0
-    return _genie_run(programs, entry, data, steps, dialect=dialect, era=era)
+    return programs
+
+
+def _typewriter_keys(path: str | None) -> str:
+    """Return the keys ``--typewriter PATH`` types: each line, then a
+    carriage return (planner's call 127).
+    """
+    if path is None:
+        return ""
+    return "".join(f"{line}\n" for line in Path(path).read_text().splitlines())
+
+
+def _terminal_prompt() -> str | None:
+    """Ask at the terminal for a line SAMPLE waits for; `None` if standard
+    input is not a terminal or has ended (planner's call 130).
+    """
+    if not sys.stdin.isatty():
+        return None
+    print(
+        "r1: the typewriter's blue light is on; type a line", file=sys.stderr
+    )
+    try:
+        return input()
+    except EOFError:
+        return None
+
+
+def _echo(line: str) -> None:
+    """Print a line shown on the scope or typed, as it comes (call 132)."""
+    print(line, flush=True)
 
 
 def _genie_run(
@@ -270,6 +376,8 @@ def _genie_run(
     *,
     dialect: Dialect,
     era: Era | None,
+    scope: ScopeOutput | None = None,
+    typewriter: str | None = None,
 ) -> int:
     """Run compiled PROGRAMS for ``r1 genie``; return the exit status.
 
@@ -293,15 +401,29 @@ def _genie_run(
         print(f"{label}{exc}", file=sys.stderr)
         return 1
     try:
+        keys = _typewriter_keys(typewriter)
+    except OSError as exc:
+        print(f"{typewriter}: {exc}", file=sys.stderr)
+        return 1
+    try:
         text = "" if data is None else Path(data).read_text()
         result = run_genie(
-            programs, dialect, entry=name, data=text, steps=steps, era=era
+            programs,
+            dialect,
+            entry=name,
+            data=text,
+            steps=steps,
+            era=era,
+            keys=keys,
+            prompt=_terminal_prompt if typewriter is None else None,
+            on_text=_echo,
         )
     except (OSError, ValueError) as exc:  # only the data can fail here
         print(f"{data}: {exc}", file=sys.stderr)
         return 1
     for line in result.printer:
         print(line)
+    _write_scope(result.spirel.machine.scope, scope)
     status = 0
     if result.halt is not Halt.HTR or result.detail:
         print(
@@ -339,7 +461,7 @@ def parse_listen(spec: str) -> tuple[str, int]:
 
 
 def build_panel(
-    path: str | None,
+    path: str | Sequence[str] | None,
     *,
     era: Era | None = None,
     mag_tapes: list[TapeMount] | None = None,
@@ -347,18 +469,31 @@ def build_panel(
     certfile: str | None = None,
     keyfile: str | None = None,
     access_key: str | None = None,
+    entry: str | None = None,
+    data: str | None = None,
+    typewriter: str | None = None,
 ) -> tuple[Runner, PanelServer]:
     """Build the machine, its runner and the bound server for ``r1 panel``.
 
     Nothing is started. The machine is off, any mag tapes are mounted and
     the listing, if one is given, waits in the reader (it is not loaded).
 
+    GENIE source (``.genie`` files) is compiled as ``r1 genie`` compiles
+    it, and the programs are loaded under the 1968 SPIREL
+    (`genie.run.prepare_1967`).  The machine is then on and stopped, with
+    CC at SPIREL's reader (21) and the run tape and DATA in the reader, so
+    CONTINUE runs the program (planner's call 133).  It starts on, since
+    switching on clears the registers SPIREL set up.
+
     Parameters
     ----------
     path
-        Listing (``.oct``) to place in the reader, or `None`.
+        Listing (``.oct``) to place in the reader, GENIE source files, or
+        `None`.  One path is one file.
     era
-        Era whose machine to emulate; `None` for the superset.
+        Era whose machine to emulate; `None` for the superset.  GENIE
+        source is 1967 GENIE, so not 1963 (1964 GENIE has no ACCEPT or
+        DISPLAY), 1961 or 1962.
     mag_tapes
         Tape files to mount, as for `run`.
     listen
@@ -367,17 +502,40 @@ def build_panel(
         PEM files to serve HTTPS, both or neither.
     access_key
         Key that requests must carry, or `None` for open access.
+    entry, data, typewriter
+        For GENIE source, as for ``r1 genie --run``: the program to run,
+        a file of text for DATA and a file of lines typed ahead at the
+        typewriter.
 
     Returns
     -------
     tuple
         The runner (not started) and the server (not serving).
+
+    Raises
+    ------
+    ValueError
+        If a file cannot be read or compiled, the era has no 1967 GENIE,
+        or ENTRY, DATA or TYPEWRITER are given without GENIE source.
     """
-    m = Machine(era=era)
-    _mount_tapes(m, mag_tapes or [])
-    runner = Runner(m, PanelState())
-    if path is not None:
-        runner.place_tape(tape_from_listing(Path(path).read_text()))
+    paths = [path] if isinstance(path, str) else list(path or [])
+    if paths and all(p.endswith(".genie") for p in paths):
+        runner = _genie_panel(
+            paths, era=era, entry=entry, data=data, typewriter=typewriter
+        )
+        _mount_tapes(runner.machine, mag_tapes or [])
+    else:
+        if len(paths) > 1 or any(p.endswith(".genie") for p in paths):
+            msg = "give one listing (.oct), or GENIE source (.genie) only"
+            raise ValueError(msg)
+        if (entry, data, typewriter) != (None, None, None):
+            msg = "--entry, --data and --typewriter are for GENIE source"
+            raise ValueError(msg)
+        m = Machine(era=era)
+        _mount_tapes(m, mag_tapes or [])
+        runner = Runner(m, PanelState())
+        if paths:
+            runner.place_tape(tape_from_listing(Path(paths[0]).read_text()))
     server = serve(
         runner,
         *listen,
@@ -388,8 +546,50 @@ def build_panel(
     return runner, server
 
 
+def _genie_panel(
+    paths: list[str],
+    *,
+    era: Era | None,
+    entry: str | None,
+    data: str | None,
+    typewriter: str | None,
+) -> Runner:
+    """Compile and load GENIE PATHS for `build_panel`; return the runner.
+
+    The runner keeps the layout alive, and its stop note is the
+    reconstruction note of the run so far (planner's calls 114 and 133).
+    """
+    if era == Era.Y1963:
+        msg = (
+            "--era 1963: the panel runs 1967 GENIE, and 1964 GENIE has no "
+            "ACCEPT or DISPLAY; run it with r1 genie --run"
+        )
+        raise ValueError(msg)
+    programs = _compile_genie(paths, dialect_for_era(era))
+    name = None if entry is None else entry_name(programs, entry)
+    prepared = prepare_1967(
+        programs,
+        entry=name,
+        data="" if data is None else Path(data).read_text(),
+        era=era,
+        keys=_typewriter_keys(typewriter),
+    )
+    s = prepared.spirel
+
+    def stop_note() -> str:
+        used = s.reconstructions_used
+        return note(used) if used else ""
+
+    m = s.machine
+    runner = Runner(m, PanelState(power=True), stop_note=stop_note)
+    m.reset()  # stopped, FETCH primed: CONTINUE starts at CC
+    m.b[0] = s.reader
+    runner.place_tape(prepared.frames)
+    return runner
+
+
 def panel(
-    path: str | None,
+    path: str | Sequence[str] | None,
     *,
     era: Era | None = None,
     mag_tapes: list[TapeMount] | None = None,
@@ -399,12 +599,17 @@ def panel(
     access_key: str | None = None,
     open_browser: bool = True,
     stop: threading.Event | None = None,
+    entry: str | None = None,
+    data: str | None = None,
+    typewriter: str | None = None,
 ) -> int:
     """Serve the front panel until stopped, then save the mag tapes.
 
     Parameters
     ----------
     path, era, mag_tapes, listen, certfile, keyfile, access_key
+        As for `build_panel`.
+    entry, data, typewriter
         As for `build_panel`.
     open_browser
         Whether to open the URL in the default browser.
@@ -415,7 +620,8 @@ def panel(
     Returns
     -------
     int
-        Exit status: 1 if the listing or server could not be set up.
+        Exit status: 1 if the listing, the GENIE source or the server
+        could not be set up.
     """
     stop = threading.Event() if stop is None else stop
     mounts = mag_tapes or []
@@ -428,6 +634,9 @@ def panel(
             certfile=certfile,
             keyfile=keyfile,
             access_key=access_key,
+            entry=entry,
+            data=data,
+            typewriter=typewriter,
         )
     except (OSError, ValueError, QueueFull) as exc:
         print(f"r1 panel: {exc}", file=sys.stderr)
@@ -465,7 +674,151 @@ def panel(
         _save_tapes(runner.machine, mounts)
         if on_main:
             signal.signal(signal.SIGTERM, previous)
+    line = runner.stop_note() if runner.stop_note is not None else ""
+    if line:  # planner's calls 114 and 133
+        print(line, file=sys.stderr)
     return 0
+
+
+def _add_scope_options(parser: argparse.ArgumentParser) -> None:
+    """Add ``--scope`` and ``--scope-format`` to PARSER."""
+    parser.add_argument(
+        "--scope",
+        metavar="DIR",
+        help="write each frame the display scope shows (PLT, ADV) as a "
+        "picture in DIR: frame-0001.svg and so on",
+    )
+    parser.add_argument(
+        "--scope-format",
+        type=parse_scope_formats,
+        default=("svg",),
+        metavar="FORMATS",
+        help="picture formats for --scope: svg (the default), png, or svg,png",
+    )
+
+
+def _add_typewriter_option(parser: argparse.ArgumentParser) -> None:
+    """Add ``--typewriter`` to PARSER."""
+    parser.add_argument(
+        "--typewriter",
+        metavar="PATH",
+        help="lines typed at the console typewriter for SAMPLE and ACCEPT, "
+        "each ended by a carriage return; default: ask at the terminal",
+    )
+
+
+def _check_typewriter(
+    p: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Exit if ``r1 genie``'s ``--typewriter`` is given without ``--run``."""
+    if args.cmd == "genie" and args.typewriter is not None and not args.run:
+        p.error("--typewriter needs --run")
+
+
+def _scope_output(
+    p: argparse.ArgumentParser, args: argparse.Namespace
+) -> ScopeOutput | None:
+    """Return ``--scope``'s output, or `None`; exit if it, or
+    ``--typewriter``, cannot be used.
+    """
+    _check_typewriter(p, args)
+    if getattr(args, "scope", None) is None:
+        return None
+    if args.cmd == "genie" and not args.run:
+        p.error("--scope needs --run")
+    return ScopeOutput(Path(args.scope), args.scope_format)
+
+
+def _add_panel_parser(sub: Any) -> None:
+    """Add ``r1 panel`` and its options to the subparsers SUB."""
+    pn = sub.add_parser("panel", help="operate the R1 from a web browser")
+    pn.add_argument(
+        "file",
+        nargs="*",
+        help="listing (.oct) to put in the reader, or 1967 GENIE source "
+        "(.genie) to compile and load under SPIREL, ready to run",
+    )
+    pn.add_argument(
+        "--era",
+        type=int,
+        choices=[int(e) for e in Era],
+        metavar="YEAR",
+        help="emulate the machine as it was in YEAR (as for r1 run)",
+    )
+    pn.add_argument(
+        "--mag-tape",
+        type=parse_mag_tape,
+        action="append",
+        default=[],
+        metavar="UNIT=PATH[:ro]",
+        help="mount a tape file on unit 0-3 (as for r1 run); saved on exit "
+        "unless :ro",
+    )
+    pn.add_argument(
+        "--listen",
+        type=parse_listen,
+        default=("127.0.0.1", 0),
+        metavar="HOST:PORT",
+        help="address to serve on (default 127.0.0.1:0, a free port); "
+        ":PORT means 127.0.0.1",
+    )
+    pn.add_argument("--tls-cert", metavar="PEM", help="serve HTTPS")
+    pn.add_argument("--tls-key", metavar="PEM", help="key for --tls-cert")
+    pn.add_argument(
+        "--access-key",
+        action="store_true",
+        help="require a random key, which is put in the printed URL",
+    )
+    pn.add_argument(
+        "--no-browser", action="store_true", help="do not open a browser"
+    )
+    pn.add_argument(
+        "--entry",
+        metavar="NAME",
+        help="for GENIE source: the program to run (as for r1 genie)",
+    )
+    pn.add_argument(
+        "--data",
+        metavar="PATH",
+        help="for GENIE source: text for DATA, after the run tape",
+    )
+    pn.add_argument(
+        "--typewriter",
+        metavar="PATH",
+        help="for GENIE source: lines typed ahead at the console "
+        "typewriter for ACCEPT; default: type them in the browser",
+    )
+
+
+def _panel_command(
+    p: argparse.ArgumentParser, args: argparse.Namespace
+) -> int:
+    """Check ``r1 panel``'s arguments, exiting on a misuse, and serve."""
+    if (args.tls_cert is None) != (args.tls_key is None):
+        p.error("--tls-cert and --tls-key go together")
+    units = [mount.unit for mount in args.mag_tape]
+    if len(units) != len(set(units)):
+        p.error("--mag-tape: each unit can be mounted once")
+    genie_files = [f for f in args.file if f.endswith(".genie")]
+    if genie_files and len(genie_files) != len(args.file):
+        p.error("give one listing (.oct), or GENIE source (.genie) only")
+    if not genie_files and len(args.file) > 1:
+        p.error("give one listing (.oct) at a time")
+    if not genie_files and (args.entry or args.data or args.typewriter):
+        p.error("--entry, --data and --typewriter are for GENIE source")
+    return panel(
+        args.file,
+        era=None if args.era is None else Era(args.era),
+        mag_tapes=args.mag_tape,
+        listen=args.listen,
+        certfile=args.tls_cert,
+        keyfile=args.tls_key,
+        access_key=secrets.token_urlsafe(16) if args.access_key else None,
+        open_browser=not args.no_browser,
+        entry=args.entry,
+        data=args.data,
+        typewriter=args.typewriter,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -526,44 +879,8 @@ def main(argv: list[str] | None = None) -> int:
         "missing file is a blank tape; the tape is saved back after the "
         "run unless :ro (NOT WRITE)",
     )
-    pn = sub.add_parser("panel", help="operate the R1 from a web browser")
-    pn.add_argument(
-        "file", nargs="?", help="listing (.oct) to put in the reader"
-    )
-    pn.add_argument(
-        "--era",
-        type=int,
-        choices=[int(e) for e in Era],
-        metavar="YEAR",
-        help="emulate the machine as it was in YEAR (as for r1 run)",
-    )
-    pn.add_argument(
-        "--mag-tape",
-        type=parse_mag_tape,
-        action="append",
-        default=[],
-        metavar="UNIT=PATH[:ro]",
-        help="mount a tape file on unit 0-3 (as for r1 run); saved on exit "
-        "unless :ro",
-    )
-    pn.add_argument(
-        "--listen",
-        type=parse_listen,
-        default=("127.0.0.1", 0),
-        metavar="HOST:PORT",
-        help="address to serve on (default 127.0.0.1:0, a free port); "
-        ":PORT means 127.0.0.1",
-    )
-    pn.add_argument("--tls-cert", metavar="PEM", help="serve HTTPS")
-    pn.add_argument("--tls-key", metavar="PEM", help="key for --tls-cert")
-    pn.add_argument(
-        "--access-key",
-        action="store_true",
-        help="require a random key, which is put in the printed URL",
-    )
-    pn.add_argument(
-        "--no-browser", action="store_true", help="do not open a browser"
-    )
+    _add_scope_options(r)
+    _add_panel_parser(sub)
     g = sub.add_parser(
         "genie", help="compile GENIE source into AP1 and octal, and run it"
     )
@@ -593,7 +910,10 @@ def main(argv: list[str] | None = None) -> int:
         "tape reader",
     )
     g.add_argument("--steps", type=int, default=5_000_000)
+    _add_scope_options(g)
+    _add_typewriter_option(g)
     args = p.parse_args(argv)
+    scope = _scope_output(p, args)
     if args.cmd == "genie":
         return genie(
             args.file,
@@ -602,23 +922,11 @@ def main(argv: list[str] | None = None) -> int:
             entry=args.entry,
             data=args.data,
             steps=args.steps,
+            scope=scope,
+            typewriter=args.typewriter,
         )
     if args.cmd == "panel":
-        if (args.tls_cert is None) != (args.tls_key is None):
-            p.error("--tls-cert and --tls-key go together")
-        units = [mount.unit for mount in args.mag_tape]
-        if len(units) != len(set(units)):
-            p.error("--mag-tape: each unit can be mounted once")
-        return panel(
-            args.file,
-            era=None if args.era is None else Era(args.era),
-            mag_tapes=args.mag_tape,
-            listen=args.listen,
-            certfile=args.tls_cert,
-            keyfile=args.tls_key,
-            access_key=secrets.token_urlsafe(16) if args.access_key else None,
-            open_browser=not args.no_browser,
-        )
+        return _panel_command(p, args)
     if args.cmd == "asm":
         return assemble(
             args.file, args.output, symbols=args.symbols, ap2=args.ap2
@@ -635,6 +943,7 @@ def main(argv: list[str] | None = None) -> int:
         trace=args.trace,
         era=None if args.era is None else Era(args.era),
         mag_tapes=args.mag_tape,
+        scope=scope,
     )
 
 
