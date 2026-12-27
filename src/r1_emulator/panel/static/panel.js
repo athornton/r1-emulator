@@ -476,6 +476,28 @@
     scopeHave = 0;
   }
 
+  // The beam's spot: a bright core in a soft green glow, so that dots
+  // plotted close together run into one another, as a trace on the tube
+  // would.  Its size, a core 1/220 of PLT's square across, is a guess
+  // (reconstruction scope-face).  The spot is drawn once and stamped.
+  const SPOT_CORE = 1 / 220; // of the square's side
+  const spotFor = (side) => {
+    const core = (side * SPOT_CORE) / 2;
+    const r = Math.ceil(core * 2.6);
+    const c = document.createElement("canvas");
+    c.width = c.height = 2 * r;
+    const g = c.getContext("2d");
+    const glow = g.createRadialGradient(r, r, 0, r, r, r);
+    glow.addColorStop(0, "rgba(215, 255, 205, 1)");
+    glow.addColorStop((core * 0.6) / r, "rgba(160, 255, 150, 0.95)");
+    glow.addColorStop(core / r, "rgba(90, 240, 90, 0.55)");
+    glow.addColorStop(1, "rgba(40, 200, 40, 0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 2 * r, 2 * r);
+    return { image: c, r };
+  };
+  let spot = null;
+
   function drawDots(dots) {
     const ctx = face.getContext("2d");
     // The tube is round, and the square PLT plots on sits inside it, its
@@ -483,13 +505,10 @@
     const side = (face.width * 0.97) / Math.SQRT2;
     const rim = (face.width - side) / 2;
     const k = side / SCOPE_GRID;
-    ctx.fillStyle = "rgba(150, 255, 140, 0.95)";
-    ctx.shadowColor = "rgba(90, 255, 90, 0.8)";
-    ctx.shadowBlur = 3;
+    spot = spot || spotFor(side);
+    const { image, r } = spot;
     for (let j = 0; j < dots.length; j += 2) {
-      ctx.beginPath();
-      ctx.arc(rim + dots[j] * k, rim + dots[j + 1] * k, 1.4, 0, 2 * Math.PI);
-      ctx.fill();
+      ctx.drawImage(image, rim + dots[j] * k - r, rim + dots[j + 1] * k - r);
     }
   }
 

@@ -111,7 +111,7 @@ The continue switch is neutral to halt on HTR; up also rings a bell.
 The trap switch is down to make traps at once; neutral or up halts at the trap with the trapping light on, and the TRAP button carries on.
 
 The display scope sits on the desk (a tab of its own on a narrow screen): green dots on a round tube of black glass that stay until the ERASE button, or a program's DISPLAY, clears them.
-PLT's square of -1 to +1 sits inside the circle; no source gives the tube's shape, so this is a reconstruction, ``scope-face``.
+PLT's square of -1 to +1 sits inside the circle, and each dot is a soft spot, so that dots plotted close together run into a line; no source gives the tube's shape or the spot's size, so both are a reconstruction, ``scope-face``.
 It keeps the last 50,000 dots; older ones fade.
 A machine before 1963 has no scope, and the face says so.
 When SPIREL's SAMPLE wants a line (ACCEPT in 1967 GENIE), the blue light by the typewriter's red read-in light comes on.

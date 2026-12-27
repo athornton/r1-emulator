@@ -112,8 +112,11 @@ SCOPE_GRID = 4096
 # p.21-22 (*120 draws characters dot by dot, out to the corners of the
 # square); no source gives the tube's shape or size. Ours (the user's
 # ruling, 2026-12-26): the panel draws a round tube, with the square
-# inscribed in it, its corners just inside the rim. The film's pictures
-# (`scope.write_frames`) are the square alone.
+# inscribed in it, its corners just inside the rim. No source gives the
+# spot's size either: the page draws a bright core 1/220 of the square
+# across in a soft glow, so dots plotted close together (*123's axes, 1/512
+# apart) run into a trace and *120's characters (1/81 apart) stay dot
+# matrices. The film's pictures (`scope.write_frames`) are the square alone.
 #: Desk notes for the panel's own stops and refusals (emulator-only).
 PUNCH_FULL = "the punch is full: tear off the tape"
 READER_FULL = "the reader is full: the tape stays on the punch"
