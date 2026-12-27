@@ -1,6 +1,6 @@
 # GENIE's SCOPE: the oscilloscope plotter: design
 
-Date: 2026-12-26. Status: draft, for the user's review.
+Date: 2026-12-26. Status: questions answered by the user (2026-12-26).
 
 ## Intent
 
@@ -98,7 +98,7 @@ addresses, which is why SCOPE's GRAPH reads through `*`.
    assembly listing's fields, and any uncertain digit is noted.
 2. **Transcribe *120 FIGDSP** into `programs/spirel-120-figdsp.oct`, with
    its `.md`. The handwritten corrections are applied: they are what
-   ran (to be confirmed by the user). The printed octal is checked against
+   ran. The printed octal is checked against
    the uncorrected lines, and each correction becomes a noted word change.
 3. **A BINDC (*155) stand-in** in both GENIE SPIRELs, from SP64 p.53 and
    SP68 p.94: Python, with the registers as documented. It sits in
@@ -162,11 +162,11 @@ addresses, which is why SCOPE's GRAPH reads through `*`.
   whether to let the panel run 1964 GENIE is a separate question for the
   user.
 
-## Questions for the user
+## Decided by the user (2026-12-26)
 
-1. Apply *120's handwritten corrections (proposed), or transcribe the
-   printed octal as it is?
-2. Load SCOPE and *120 automatically when a program calls SCOPE
-   (proposed), or only when their files are named on the command line?
-3. If SCOPE runs under only one SPIREL, offer it in that dialect only
-   (proposed, per the no-blending rule)?
+1. *120 is transcribed with its handwritten corrections applied.
+2. SCOPE and *120 are loaded automatically when a program calls SCOPE
+   and no program given defines it.
+3. If SCOPE runs as written under only one SPIREL, it is offered in that
+   dialect only; a call from the other is a compile error naming the
+   reason. Its code is not changed.
