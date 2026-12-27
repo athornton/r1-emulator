@@ -18,7 +18,15 @@ from r1_emulator.genie.run import RunResult, run_1964
 from .support.genie import assert_printout
 
 PROGRAMS = Path(__file__).resolve().parents[1] / "programs" / "genie"
-DEMOS = ("arith", "functions", "control", "booleans", "io", "matrices")
+DEMOS = (
+    "arith",
+    "functions",
+    "control",
+    "booleans",
+    "io",
+    "matrices",
+    "scope",
+)
 
 
 def run_demo(name: str, data_frames: tuple[int, ...] = ()) -> RunResult:
@@ -55,3 +63,11 @@ def test_demo_io_read() -> None:
     assert result.halt is Halt.HTR, result.detail
     assert result.detail == ""
     assert_printout(result.printer, expected("io-read"))
+
+
+def test_demo_scope_draws_one_frame() -> None:
+    # Sine against XS and cosine against its index, on one picture:
+    # 65 + 65 data points, an 11 x 11 grid, two axes of 128 dots and 454
+    # dots of label (demos-1964.md).
+    frames = run_demo("scope").spirel.machine.scope.frames()
+    assert [len(f) for f in frames] == [65 + 65 + 121 + 2 * 128 + 454]

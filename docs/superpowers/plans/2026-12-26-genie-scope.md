@@ -276,25 +276,25 @@ manuals), LIB67, and 102726235 (the scope library listings).
 
 ### Task 6: Demo, docs and record
 
-- [ ] A demo in each dialect SCOPE runs in (for 1964,
+- [x] A demo in each dialect SCOPE runs in (for 1964,
       `programs/genie/demo-1964-scope.genie`): a sine curve against X
       with axes, grid and labels, and a vector against its index. It
       gets an `.expected.txt` if it prints anything, an entry in the
       demos page, and a check in the demo tests of its frames' point
       counts.
-- [ ] Docs:
+- [x] Docs:
       - `docs/genie/index.md`: SCOPE, the call, the options in a table
         from p.29-31, and that it is loaded automatically;
       - the user guide: `--scope` with SCOPE;
       - `stand-ins.md` and `reconstructions.md` final;
       - the two transcription `.md`s linked from wherever the other
         transcriptions are listed.
-- [ ] Review the panel's spot size (reconstruction `scope-face`) with
+- [x] Review the panel's spot size (reconstruction `scope-face`) with
       SCOPE's axes and grid on the panel, and show the user (user's
       request, 2026-12-26): its axis dots are 1/128 of the square apart,
       not the 1/512 the console-devices work assumed.
-- [ ] README feature line; changelog fragment (`uv run scriv create`):
+- [x] README feature line; changelog fragment (`uv run scriv create`):
       SCOPE in GENIE, *120 FIGDSP, BINDC.
-- [ ] Final output check against `rul3`: only the new demo differs. Full
+- [x] Final output check against `rul3`: only the new demo differs. Full
       gate. Commit "Record GENIE's SCOPE".
-- [ ] Update memory (`genie-scope.md`).
+- [x] Update memory (`genie-scope.md`).
