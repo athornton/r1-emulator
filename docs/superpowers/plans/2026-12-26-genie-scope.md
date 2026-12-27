@@ -252,6 +252,10 @@ manuals), LIB67, and 102726235 (the scope library listings).
       - `stand-ins.md` and `reconstructions.md` final;
       - the two transcription `.md`s linked from wherever the other
         transcriptions are listed.
+- [ ] Review the panel's spot size (reconstruction `scope-face`) with
+      SCOPE's axes and grid on the panel, and show the user (user's
+      request, 2026-12-26): its axis dots are 1/128 of the square apart,
+      not the 1/512 the console-devices work assumed.
 - [ ] README feature line; changelog fragment (`uv run scriv create`):
       SCOPE in GENIE, *120 FIGDSP, BINDC.
 - [ ] Final output check against `rul3`: only the new demo differs. Full
