@@ -32,29 +32,29 @@ in its height; the round P11 scope in 1963 and 1966; the faint graticule).
 
 ### Task 1: era and stamps
 
-- [ ] `era.py`: `STORAGE_SCOPE_YEAR = Era.Y1968` with its source, and
+- [x] `era.py`: `STORAGE_SCOPE_YEAR = Era.Y1968` with its source, and
       `EraRules.storage_scope`.
-- [ ] `Scope.plot` takes the step; `Scope.steps` parallels `screen`;
+- [x] `Scope.plot` takes the step; `Scope.steps` parallels `screen`;
       `cpu.py` passes `self.steps`.
-- [ ] Tests in `tests/era_test.py` and `tests/scope_test.py`.
+- [x] Tests in `tests/era_test.py` and `tests/scope_test.py`.
 
 ### Task 2: the runner and server
 
-- [ ] The fade clock (call 149) and the lab feed (call 150); the
+- [x] The fade clock (call 149) and the lab feed (call 150); the
       snapshot's `scope` gains `tube` ("611" or "lab"), `erasures` and,
       for the lab scope, `now`.
-- [ ] `/scope` returns stamps for the lab scope.
-- [ ] Tests in `tests/panel_console_devices_test.py`.
+- [x] `/scope` returns stamps for the lab scope.
+- [x] Tests in `tests/panel_console_devices_test.py`.
 
 ### Task 3: the page
 
-- [ ] The 611 face: shape, glow, dot size, erase flash.
-- [ ] The lab face: round, graticule, P11 fading, no ERASE.
-- [ ] Look at both in a browser.
+- [x] The 611 face: shape, glow, dot size, erase flash.
+- [x] The lab face: round, graticule, P11 fading, no ERASE.
+- [x] Look at both in a browser.
 
 ### Task 4: docs and record
 
-- [ ] Reconstructions `scope-face`, `scope-frames`, new `scope-phosphor`;
+- [x] Reconstructions `scope-face`, `scope-frames`, new `scope-phosphor`;
       `docs/isa.md` questions 23-24, the era table and the sources; the
       README if it describes the scope; a changelog fragment.
-- [ ] Output check, gate, commit "Draw the two display scopes"; memory.
+- [x] Output check, gate, commit "Draw the two display scopes"; memory.

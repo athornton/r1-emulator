@@ -1,0 +1,3 @@
+### New features
+
+- The panel draws the display scope of the machine's era, as the project's final report (CHM 102726204, now in `scripts/fetch_sources.sh`) gives them. In 1963 and 1966 it is "an ordinary laboratory oscilloscope": a round tube with a faint graticule, whose blue P11 glow fades in about 50 ms, in machine time while the machine runs and in wall time while it is stopped. From 1968, and in the superset, it is a Tektronix 611 storage scope: a 21 x 16.3 cm screen that keeps its green dots until erased, with PLT's square filling its height. The tubes are reconstructions `scope-face` and `scope-phosphor`, and the film's pictures are unchanged.

@@ -112,7 +112,10 @@ class Point:
 class Scope:
     """The display scope and its camera (planner's call 123).
 
-    ``screen`` is what the storage tube shows; ``film`` holds the frames
+    ``screen`` holds every point plotted since the last erase (what the
+    611 storage scope shows), and ``steps`` the order
+    count (from ``clock``, `Machine.steps`) at which each of its points
+    was plotted, for the lab scope's fading; ``film`` holds the frames
     the camera has finished. ``erasures`` counts erases, so that a viewer
     that has seen the screen can tell it was cleared. ``on_text``, if
     set, is called with each line of text a stand-in shows on the scope
@@ -120,16 +123,25 @@ class Scope:
     """
 
     screen: list[Point] = field(default_factory=list)
+    steps: list[int] = field(default_factory=list)
     film: list[list[Point]] = field(default_factory=list)
     erasures: int = 0
     on_text: Callable[[str], None] | None = None
+    clock: Callable[[], int] | None = field(
+        default=None, repr=False, compare=False
+    )
     _open: list[Point] = field(default_factory=list)
 
     def plot(self, u: int, s: int) -> None:
         """PLT: plot the point X = U, Y = S."""
         point = Point(coordinate(u), coordinate(s))
         self.screen.append(point)
+        self.steps.append(self._step())
         self._open.append(point)
+
+    def _step(self) -> int:
+        """Return the machine's order count, from `clock`, or 0."""
+        return self.clock() if self.clock is not None else 0
 
     def advance(self) -> None:
         """ADV: advance the film, closing the open frame."""
@@ -139,6 +151,7 @@ class Scope:
     def erase(self) -> None:
         """Erase the screen, closing the open frame if it has points."""
         self.screen = []
+        self.steps = []
         self.erasures += 1
         if self._open:
             self.film.append(self._open)
@@ -146,8 +159,10 @@ class Scope:
 
     def replot(self, points: Iterable[Point]) -> None:
         """Plot POINTS again, as a program that drew them would."""
+        step = self._step()
         for point in points:
             self.screen.append(point)
+            self.steps.append(step)
             self._open.append(point)
 
     def drop_film(self) -> None:

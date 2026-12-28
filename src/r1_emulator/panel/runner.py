@@ -11,6 +11,8 @@ are taken only between orders (or fields), never inside the CPU.
 
 from __future__ import annotations
 
+import bisect
+import math
 import random
 import sys
 import threading
@@ -69,6 +71,8 @@ __all__ = [
     "PAPER_LIMIT",
     "POWER_ON_SECONDS",
     "SAMPLE_EVERY",
+    "SCOPE_FADE_SECONDS",
+    "SCOPE_GLOW_SECONDS",
     "SCOPE_GRID",
     "SCOPE_POINT_LIMIT",
     "TAPE_BACKLOG_LIMIT",
@@ -105,19 +109,38 @@ MAG_TAPE_LIMIT = 2**21
 SCOPE_POINT_LIMIT = 50_000
 #: The scope face's dots are sent on a grid this many steps across.
 SCOPE_GRID = 4096
-# RECONSTRUCTION scope-face: the shape of the scope's face, and where PLT's
-# square of -1 to +1 sits on it. Evidence: AL68 p.26 (PLT "Plot on
-# oscilloscope or strip chart", so an X-Y oscilloscope); GENIE 1967 p.40 (a
-# "storage scope"); 102726235 p.16 (a 16 mm camera photographed it) and
-# p.21-22 (*120 draws characters dot by dot, out to the corners of the
-# square); no source gives the tube's shape or size. Ours (the user's
-# ruling, 2026-12-26): the panel draws a round tube, with the square
-# inscribed in it, its corners just inside the rim. No source gives the
-# spot's size either: the page draws a bright core 1/220 of the square
-# across in a soft glow, so dots plotted close together run into a trace
-# and *120's characters (1/81 apart) stay dot matrices. *123's axes (DELTA
-# 2^41, 1/128 of the square apart) touch in the glow, not in the core.
-# The film's pictures (`scope.write_frames`) are the square alone.
+# RECONSTRUCTION scope-phosphor: how each scope's picture lasts.
+# Evidence: 102726204 p.3-4 (a lab scope, photographed); HP Application
+# Note 25 (P11 is the blue phosphor for photographing); phosphor tables
+# (P11 falls fast, then a long low tail, about 1% at 50 ms); Service Scope
+# 47 (the 611 stores "without flicker or fade", erased in 0.5 s). Ours
+# (the user's ruling, 2026-12-27; planner's calls 147, 149-151): the lab
+# scope is P11, each dot at exp(-age / SCOPE_FADE_SECONDS), dropped after
+# SCOPE_GLOW_SECONDS, its age on a fade clock that runs in machine time
+# while orders run and in wall time otherwise; the 611 keeps its dots, and
+# its erase flashes (the page's).
+#: The lab scope's P11 glow falls as exp(-age / SCOPE_FADE_SECONDS): to 1% in
+#: 50 ms.
+SCOPE_FADE_SECONDS = 0.05 / math.log(100)
+#: Dots older than this on the fade clock are dark and dropped (planner's
+#: call 150).
+SCOPE_GLOW_SECONDS = 5 * SCOPE_FADE_SECONDS
+# RECONSTRUCTION scope-face: the shape of each scope's face, where PLT's
+# square of -1 to +1 sits on it, and the spot. Evidence: 102726204 p.3-4
+# (from mid-1963 "An ordinary laboratory oscilloscope" with a "small
+# screen", photographed by a 16 mm camera) and p.12 (a "Tektronix 611
+# display storage scope" added in 1967-68, "writing the 1024 x 1024 dot
+# raster"); Service Scope 47 (December 1967) p.6 (the 611's "21-cm x
+# 16.3-cm display screen", gains set to 1 volt full screen, with
+# "provision for other less-sensitive deflection factors"); the T5360 data
+# sheet (a 5-inch tube, 4.5-inch useful screen, 10 x 10 divisions of 8 mm);
+# 102726235 p.67 (*225: "The boundary of plots ... are square"). Ours (the
+# user's rulings, 2026-12-26 and 2026-12-27; planner's calls 146-148): in
+# 1963 and 1966 a round lab scope, the square inscribed, a faint 10 x 10
+# graticule, a spot with a bright core 1/220 of the square across, and no
+# ERASE button; from 1968 and in the superset the 611, its square filling
+# the screen's height, centred, dots about 1/600 of the height across. The
+# film's pictures (`scope.write_frames`) are the square alone.
 #: Desk notes for the panel's own stops and refusals (emulator-only).
 PUNCH_FULL = "the punch is full: tear off the tape"
 READER_FULL = "the reader is full: the tape stays on the punch"
@@ -286,6 +309,12 @@ class Runner(threading.Thread):
         self._scope_dots: list[int] = []
         self._scope_erasures = machine.scope.erasures
         self._scope_taken = 0
+        # The lab scope's glow (planner's calls 149-150): the fade clock's
+        # wall seconds spent stopped, the wall time of the last pass, and
+        # the glowing dots' stamps on the fade clock, oldest first.
+        self._fade_stopped = 0.0
+        self._fade_wall = clock()
+        self._scope_stamps: list[float] = []
         self._follow_scope()
         self.publish()
 
@@ -293,19 +322,31 @@ class Runner(threading.Thread):
 
     def scope_dots(
         self, generation: int, start: int
-    ) -> tuple[int, int, list[int]]:
+    ) -> tuple[int, int, list[int], list[float] | None]:
         """Return the scope face's dots from dot START on, as flat x, y
         pairs on `SCOPE_GRID` from the top left; any thread.
 
         If GENERATION is not the current one (the screen was erased or
-        trimmed since), the dots are all of them, from 0.  Returns the
-        current generation, the first dot returned and the dots.
+        trimmed since, or on the lab scope the glow changed), the dots
+        are all of them, from 0.  Returns the current generation, the
+        first dot returned, the dots and, for the lab scope, each dot's
+        stamp on the fade clock (else None).
         """
         with self._scope_lock:
             if generation != self._scope_generation:
                 start = 0
             start = max(0, min(start, len(self._scope_dots) // 2))
-            return self._scope_generation, start, self._scope_dots[2 * start :]
+            stamps = (
+                None
+                if self.machine.rules.storage_scope
+                else self._scope_stamps[start:]
+            )
+            return (
+                self._scope_generation,
+                start,
+                self._scope_dots[2 * start :],
+                stamps,
+            )
 
     def submit(self, action: Action) -> None:
         """Queue an operator action; safe from any thread."""
@@ -395,6 +436,7 @@ class Runner(threading.Thread):
         self._turn_crank()
         ahead = self._ahead() if st.real_speed and self._was_running else 0.0
         running = self._advance(ahead)
+        self._tick_fade()
         self._settle_crank()
         self._account(pace=running and st.real_speed)
         now = self._clock()
@@ -609,14 +651,36 @@ class Runner(threading.Thread):
             + punched * t.punch_frame_seconds
         )
 
+    def _tick_fade(self) -> None:
+        """Add the wall time since the last pass to the fade clock if the
+        machine was not running orders: stopped, waiting or off
+        (planner's call 149).
+        """
+        wall = self._clock()
+        if self.machine.halt is not Halt.RUNNING or not self.state.power:
+            self._fade_stopped += wall - self._fade_wall
+        self._fade_wall = wall
+
+    def _fade_now(self, steps: int | None = None) -> float:
+        """Return the fade clock at order count STEPS (default now): the
+        machine time of the orders run, plus the wall time stopped.
+        """
+        if steps is None:
+            steps = self.machine.steps
+        return steps * self.timing.order_seconds + self._fade_stopped
+
     def _follow_scope(self) -> None:
         """Bring the scope face's dots up to the machine's screen.
 
         The panel takes no pictures, so the film is thrown away; a screen
-        past `SCOPE_POINT_LIMIT` points loses its oldest.
+        past `SCOPE_POINT_LIMIT` points loses its oldest.  The lab scope
+        (before 1968) keeps only its glowing dots (`_follow_glow`).
         """
         scope = self.machine.scope
         scope.drop_film()
+        if not self.machine.rules.storage_scope:
+            self._follow_glow()
+            return
         screen = scope.screen
         fresh = (
             scope.erasures != self._scope_erasures
@@ -624,6 +688,7 @@ class Runner(threading.Thread):
         )
         if len(screen) > SCOPE_POINT_LIMIT:
             del screen[: len(screen) - SCOPE_POINT_LIMIT]
+            del scope.steps[: len(scope.steps) - SCOPE_POINT_LIMIT]
             fresh = True
         if not fresh and len(screen) == self._scope_taken:
             return
@@ -642,6 +707,53 @@ class Runner(threading.Thread):
                 self._scope_dots.extend(dots)
         self._scope_erasures = scope.erasures
         self._scope_taken = len(screen)
+
+    def _follow_glow(self) -> None:
+        """Bring the lab scope's glow up to date (planner's call 150).
+
+        Each new point is stamped on the fade clock; dots older than
+        `SCOPE_GLOW_SECONDS` are dropped, and at most `SCOPE_POINT_LIMIT`
+        kept.  Any change is a new generation, sent whole.  An erase
+        clears the machine's screen but not the glow, which fades.
+        """
+        scope = self.machine.scope
+        screen = scope.screen
+        if scope.erasures != self._scope_erasures or len(screen) < (
+            self._scope_taken
+        ):
+            self._scope_taken = 0
+        new = screen[self._scope_taken :]
+        dots: list[int] = []
+        stamps: list[float] = []
+        half = SCOPE_GRID / 2
+        for point, step in zip(
+            new, scope.steps[self._scope_taken :], strict=True
+        ):
+            x, y = point.unit()
+            dots.append(round((1 + x) * half))
+            dots.append(round((1 - y) * half))
+            stamps.append(self._fade_now(step))
+        # The screen is only a feed here: keep it short.
+        del screen[:]
+        del scope.steps[:]
+        self._scope_erasures = scope.erasures
+        self._scope_taken = 0
+        with self._scope_lock:
+            old = self._scope_stamps
+            keep = bisect.bisect_left(
+                old, self._fade_now() - SCOPE_GLOW_SECONDS
+            )
+            if not new and keep == 0:
+                return
+            all_dots = self._scope_dots[2 * keep :] + dots
+            all_stamps = old[keep:] + stamps
+            if len(all_stamps) > SCOPE_POINT_LIMIT:
+                cut = len(all_stamps) - SCOPE_POINT_LIMIT
+                all_dots = all_dots[2 * cut :]
+                all_stamps = all_stamps[cut:]
+            self._scope_generation += 1
+            self._scope_dots = all_dots
+            self._scope_stamps = all_stamps
 
     def _limit(self) -> None:
         """Keep device output bounded (the panel only; ``r1 run`` has its
@@ -992,8 +1104,15 @@ class Runner(threading.Thread):
             "blue_light": m.blue_light,
             "scope": (
                 {
+                    "tube": "611" if m.rules.storage_scope else "lab",
                     "generation": self._scope_generation,
                     "dots": len(self._scope_dots) // 2,
+                    "erasures": m.scope.erasures,
+                    "now": (
+                        round(self._fade_now(), 6)
+                        if self._scope_stamps and not m.rules.storage_scope
+                        else None
+                    ),
                 }
                 if m.rules.has_scope
                 else None

@@ -227,6 +227,7 @@ class Machine:
     def __post_init__(self) -> None:
         if self.era is not None:
             self.era = Era(self.era)  # ValueError for a year with no era
+        self.scope.clock = lambda: self.steps
 
     @property
     def rules(self) -> EraRules:

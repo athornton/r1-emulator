@@ -76,7 +76,7 @@ These are binding, and the planner's calls start at 146.
     pairs (a core 1/600 of the height); a faint glow over the whole
     screen; ERASE flashes the screen and clears it over 0.5 s.
   - the lab scope: the round face as now, with a faint graticule and no
-    ERASE button. Each dot is drawn at brightness exp(−age/τ), τ = 21.7 ms
+    ERASE button. Each dot is drawn at brightness exp(−age/τ), τ = 10.9 ms
     (1% at 50 ms), in P11's blue, where age is measured on a fade clock:
     machine time while the machine runs, wall time while it is stopped.
     Dots plotted again add up to full brightness.

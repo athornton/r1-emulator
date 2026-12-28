@@ -462,78 +462,202 @@
     );
   }
 
-  // The scope keeps its dots until erased: they are fetched from /scope as
-  // the snapshot's count grows, and drawn once.  A new generation (an
-  // erase, or the oldest dots trimmed) clears the glass first.
+  // The display scope is one of two tubes, by era (planner's calls
+  // 146-148).  From 1968 a Tektronix 611 storage scope keeps its dots until
+  // erased: they are fetched from /scope as the snapshot's count grows, and
+  // drawn once, and a new generation (an erase, or the oldest dots
+  // trimmed) clears the glass first.  Before then a lab scope's P11
+  // phosphor glows and fades: its glowing dots come whole, with their
+  // stamps on the fade clock, and the face is redrawn at each snapshot's
+  // "now" (reconstructions scope-face and scope-phosphor).
   const face = $("#scope-face");
+  const unit = face.closest(".scope-unit");
   const SCOPE_GRID = 4096;
+  const FADE = 0.05 / Math.log(100); // seconds: P11 to 1% in 50 ms
+  let tube = null;
   let scopeGeneration = -1;
   let scopeHave = 0;
   let scopeFetching = false;
+  let scopeErasures = null;
+  let glow = { dots: [], stamps: [] };
+
+  // Where PLT's square sits on the face, in canvas pixels.
+  const square = () => {
+    if (tube === "611") {
+      // The 611's screen is 21 x 16.3 cm; the square fills its height,
+      // centred, the X gain set down so that plots stay square.
+      const side = face.height * 0.98;
+      return { left: (face.width - side) / 2, top: (face.height - side) / 2, side };
+    }
+    // The lab scope's tube is round, the square inscribed in the useful
+    // circle, as the T5360's 8 x 8 cm graticule is in its 4.5 inches.
+    const side = (face.width * 0.97) / Math.SQRT2;
+    const rim = (face.width - side) / 2;
+    return { left: rim, top: rim, side };
+  };
+
+  // The beam's spot, drawn once and stamped.  The 611 stores a dot of
+  // even brightness, about 1/600 of the screen's height across (its 300
+  // stored line pairs); the lab scope's P11 spot is a bright core 1/220
+  // of the square across in a blue glow, so that close dots run into a
+  // trace (reconstruction scope-face).
+  const spotFor = (side) => {
+    const c = document.createElement("canvas");
+    let r;
+    if (tube === "611") {
+      const core = Math.max(0.9, (face.height / 600) * 0.75);
+      r = Math.ceil(core * 1.8);
+      c.width = c.height = 2 * r;
+      const g = c.getContext("2d");
+      const dot = g.createRadialGradient(r, r, 0, r, r, r);
+      dot.addColorStop(0, "rgba(190, 255, 170, 1)");
+      dot.addColorStop(core / r, "rgba(140, 240, 120, 0.9)");
+      dot.addColorStop(1, "rgba(90, 200, 80, 0)");
+      g.fillStyle = dot;
+      g.fillRect(0, 0, 2 * r, 2 * r);
+    } else {
+      const core = (side / 220) / 2;
+      r = Math.ceil(core * 2.6);
+      c.width = c.height = 2 * r;
+      const g = c.getContext("2d");
+      const dot = g.createRadialGradient(r, r, 0, r, r, r);
+      dot.addColorStop(0, "rgba(225, 235, 255, 1)");
+      dot.addColorStop((core * 0.6) / r, "rgba(150, 180, 255, 0.95)");
+      dot.addColorStop(core / r, "rgba(80, 120, 255, 0.55)");
+      dot.addColorStop(1, "rgba(40, 70, 230, 0)");
+      g.fillStyle = dot;
+      g.fillRect(0, 0, 2 * r, 2 * r);
+    }
+    return { image: c, r };
+  };
+  let spot = null;
 
   function clearScope() {
     face.getContext("2d").clearRect(0, 0, face.width, face.height);
     scopeHave = 0;
   }
 
-  // The beam's spot: a bright core in a soft green glow, so that dots
-  // plotted close together run into one another, as a trace on the tube
-  // would.  Its size, a core 1/220 of PLT's square across, is a guess
-  // (reconstruction scope-face).  The spot is drawn once and stamped.
-  const SPOT_CORE = 1 / 220; // of the square's side
-  const spotFor = (side) => {
-    const core = (side * SPOT_CORE) / 2;
-    const r = Math.ceil(core * 2.6);
-    const c = document.createElement("canvas");
-    c.width = c.height = 2 * r;
-    const g = c.getContext("2d");
-    const glow = g.createRadialGradient(r, r, 0, r, r, r);
-    glow.addColorStop(0, "rgba(215, 255, 205, 1)");
-    glow.addColorStop((core * 0.6) / r, "rgba(160, 255, 150, 0.95)");
-    glow.addColorStop(core / r, "rgba(90, 240, 90, 0.55)");
-    glow.addColorStop(1, "rgba(40, 200, 40, 0)");
-    g.fillStyle = glow;
-    g.fillRect(0, 0, 2 * r, 2 * r);
-    return { image: c, r };
-  };
-  let spot = null;
+  // Put in the tube for this era: its face's shape and size, its spot, and
+  // the ERASE button, which only the storage scope has.
+  function setTube(t) {
+    if (t === tube) return;
+    tube = t;
+    unit.dataset.tube = t || "";
+    if (t === "611") {
+      face.width = 840;
+      face.height = 652;
+    } else {
+      face.width = face.height = 648;
+    }
+    spot = null;
+    scopeGeneration = -1;
+    scopeErasures = null;
+    glow = { dots: [], stamps: [] };
+    clearScope();
+  }
 
   function drawDots(dots) {
     const ctx = face.getContext("2d");
-    // The tube is round, and the square PLT plots on sits inside it, its
-    // corners just inside the rim (reconstruction scope-face).
-    const side = (face.width * 0.97) / Math.SQRT2;
-    const rim = (face.width - side) / 2;
+    const { left, top, side } = square();
     const k = side / SCOPE_GRID;
     spot = spot || spotFor(side);
     const { image, r } = spot;
     for (let j = 0; j < dots.length; j += 2) {
-      ctx.drawImage(image, rim + dots[j] * k - r, rim + dots[j + 1] * k - r);
+      ctx.drawImage(image, left + dots[j] * k - r, top + dots[j + 1] * k - r);
     }
+  }
+
+  // A faint 10 x 10 graticule over the lab scope's square, as on a lab
+  // scope of the day (planner's call 148; ours, not the sources').
+  function drawGraticule(ctx) {
+    const { left, top, side } = square();
+    ctx.save();
+    // About one screen pixel wide, however much the canvas is scaled.
+    const shown = face.getBoundingClientRect().width || face.width;
+    ctx.strokeStyle = "rgba(150, 175, 210, 0.16)";
+    ctx.lineWidth = Math.max(1, face.width / shown);
+    ctx.beginPath();
+    for (let i = 0; i <= 10; i++) {
+      const p = left + (side * i) / 10;
+      const q = top + (side * i) / 10;
+      ctx.moveTo(p, top);
+      ctx.lineTo(p, top + side);
+      ctx.moveTo(left, q);
+      ctx.lineTo(left + side, q);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Redraw the lab scope at fade-clock time NOW: each dot at exp(-age /
+  // FADE), dots plotted again adding up.
+  function drawGlow(now) {
+    const ctx = face.getContext("2d");
+    ctx.clearRect(0, 0, face.width, face.height);
+    drawGraticule(ctx);
+    if (now == null) return;
+    const { left, top, side } = square();
+    const k = side / SCOPE_GRID;
+    spot = spot || spotFor(side);
+    const { image, r } = spot;
+    const { dots, stamps } = glow;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let j = 0; j < stamps.length; j++) {
+      const b = Math.exp(-(now - stamps[j]) / FADE);
+      if (b < 0.01) continue;
+      ctx.globalAlpha = Math.min(1, b);
+      ctx.drawImage(image, left + dots[2 * j] * k - r, top + dots[2 * j + 1] * k - r);
+    }
+    ctx.restore();
+  }
+
+  // The 611's erase: the whole screen flashes, and is ready again in half
+  // a second (Service Scope 47, 1967).
+  function flash() {
+    unit.classList.remove("erasing");
+    void unit.offsetWidth; // restart the animation
+    unit.classList.add("erasing");
   }
 
   function showScope(scope) {
     const info = $("#scope-info");
     if (!scope) {
       info.textContent = "This machine has no display scope.";
-      if (scopeGeneration !== -1) clearScope();
-      scopeGeneration = -1;
+      setTube(null);
       return;
     }
-    info.textContent = "";
+    setTube(scope.tube);
+    info.textContent = scope.tube === "611" ? "Tektronix 611" : "";
+    if (tube === "611") {
+      if (scopeErasures !== null && scope.erasures > scopeErasures) flash();
+      scopeErasures = scope.erasures;
+    } else {
+      drawGlow(scope.now);
+    }
     if (scopeFetching) return;
     if (scope.generation === scopeGeneration && scope.dots <= scopeHave) return;
     scopeFetching = true;
-    fetch(`/scope?generation=${scopeGeneration}&from=${scopeHave}`)
+    const wanted = tube;
+    const from = tube === "611" ? scopeHave : 0;
+    const generation = tube === "611" ? scopeGeneration : -1;
+    fetch(`/scope?generation=${generation}&from=${from}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!d) return;
-        if (d.generation !== scopeGeneration || d.from === 0) {
-          clearScope();
+        if (!d || wanted !== tube) return;
+        if (tube === "611") {
+          if (d.generation !== scopeGeneration || d.from === 0) {
+            clearScope();
+            scopeGeneration = d.generation;
+          }
+          drawDots(d.dots);
+          scopeHave = d.from + d.dots.length / 2;
+        } else {
+          glow = { dots: d.dots, stamps: d.stamps || [] };
           scopeGeneration = d.generation;
+          scopeHave = d.dots.length / 2;
+          if (snap && snap.scope) drawGlow(snap.scope.now);
         }
-        drawDots(d.dots);
-        scopeHave = d.from + d.dots.length / 2;
       })
       .catch(() => {})
       .finally(() => {

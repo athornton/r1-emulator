@@ -628,13 +628,17 @@ class _Handler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST, "generation and from are numbers"
             )
             return
-        generation, start, dots = self.server.runner.scope_dots(
+        generation, start, dots, stamps = self.server.runner.scope_dots(
             generation, start
         )
-        body = json.dumps(
-            {"generation": generation, "from": start, "dots": dots},
-            separators=(",", ":"),
-        ).encode()
+        reply: dict[str, object] = {
+            "generation": generation,
+            "from": start,
+            "dots": dots,
+        }
+        if stamps is not None:
+            reply["stamps"] = [round(t, 6) for t in stamps]
+        body = json.dumps(reply, separators=(",", ":")).encode()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
