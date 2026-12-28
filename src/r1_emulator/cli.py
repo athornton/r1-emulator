@@ -20,13 +20,15 @@ from .devices import MagTape, self_loading_tape
 from .era import Era
 from .genie import Dialect, GenieError, dialect_for_era, objfile
 from .genie.compiler import compile_file
-from .genie.reconstruction import note
+from .genie.reconstruction import DOCS_PAGE, note
 from .genie.run import default_entry, entry_name, prepare_1967
 from .genie.run import run as run_genie
 from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
 from .scope import FORMATS, Scope, write_frames
+from .spirel import Spirel
+from .stereo import prepare_demo
 from .word import to_octal
 
 if TYPE_CHECKING:
@@ -472,6 +474,7 @@ def build_panel(
     entry: str | None = None,
     data: str | None = None,
     typewriter: str | None = None,
+    demo: str | None = None,
 ) -> tuple[Runner, PanelServer]:
     """Build the machine, its runner and the bound server for ``r1 panel``.
 
@@ -506,6 +509,10 @@ def build_panel(
         For GENIE source, as for ``r1 genie --run``: the program to run,
         a file of text for DATA and a file of lines typed ahead at the
         typewriter.
+    demo
+        A prepared machine to start instead of a file, one of `DEMOS`
+        (planner's call 153): on and stopped, with CC at its driver, so
+        CONTINUE runs it.
 
     Returns
     -------
@@ -519,7 +526,13 @@ def build_panel(
         or ENTRY, DATA or TYPEWRITER are given without GENIE source.
     """
     paths = [path] if isinstance(path, str) else list(path or [])
-    if paths and all(p.endswith(".genie") for p in paths):
+    if demo is not None:
+        if paths or (entry, data, typewriter) != (None, None, None):
+            msg = "--demo takes no files, --entry, --data or --typewriter"
+            raise ValueError(msg)
+        runner = _demo_panel(demo, era=era)
+        _mount_tapes(runner.machine, mag_tapes or [])
+    elif paths and all(p.endswith(".genie") for p in paths):
         runner = _genie_panel(
             paths, era=era, entry=entry, data=data, typewriter=typewriter
         )
@@ -544,6 +557,40 @@ def build_panel(
         access_key=access_key,
     )
     return runner, server
+
+
+DEMOS = ("stereo",)
+"""The prepared machines ``r1 panel --demo`` starts."""
+
+
+def _demo_panel(demo: str, *, era: Era | None) -> Runner:
+    """Prepare DEMO for `build_panel`; return the runner.
+
+    stereo: *224 STEREO PLOT on `stereo.demo_rows`, under the library
+    harness (planner's calls 153 and 157).  The machine is on and
+    stopped, FETCH primed, CC at the driver's ``TSR *224``.
+    """
+    if demo not in DEMOS:
+        msg = f"unknown demo {demo!r}: choose from {', '.join(DEMOS)}"
+        raise ValueError(msg)
+    m = Machine(era=era)
+    if not m.rules.has_scope:
+        msg = f"--era {int(era or 0)}: the machine had no scope before 1963"
+        raise ValueError(msg)
+    s = Spirel(m)
+    start = prepare_demo(s)
+
+    def stop_note() -> str:
+        names = ", ".join(sorted(s.reconstructions_used))
+        return (
+            f"r1 panel --demo {demo}: this run used reconstructed parts: "
+            f"{names} (see {DOCS_PAGE})"
+        )
+
+    runner = Runner(m, PanelState(power=True), stop_note=stop_note)
+    m.reset()  # stopped, FETCH primed: CONTINUE starts at CC
+    m.b[0] = start
+    return runner
 
 
 def _genie_panel(
@@ -602,6 +649,7 @@ def panel(
     entry: str | None = None,
     data: str | None = None,
     typewriter: str | None = None,
+    demo: str | None = None,
 ) -> int:
     """Serve the front panel until stopped, then save the mag tapes.
 
@@ -609,7 +657,7 @@ def panel(
     ----------
     path, era, mag_tapes, listen, certfile, keyfile, access_key
         As for `build_panel`.
-    entry, data, typewriter
+    entry, data, typewriter, demo
         As for `build_panel`.
     open_browser
         Whether to open the URL in the default browser.
@@ -637,6 +685,7 @@ def panel(
             entry=entry,
             data=data,
             typewriter=typewriter,
+            demo=demo,
         )
     except (OSError, ValueError, QueueFull) as exc:
         print(f"r1 panel: {exc}", file=sys.stderr)
@@ -788,6 +837,13 @@ def _add_panel_parser(sub: Any) -> None:
         help="for GENIE source: lines typed ahead at the console "
         "typewriter for ACCEPT; default: type them in the browser",
     )
+    pn.add_argument(
+        "--demo",
+        choices=DEMOS,
+        help="start a prepared machine, stopped, ready for CONTINUE: "
+        "stereo is *224 STEREO PLOT drawing a surface from the right, "
+        "then, after CONTINUE, from the left",
+    )
 
 
 def _panel_command(
@@ -806,6 +862,8 @@ def _panel_command(
         p.error("give one listing (.oct) at a time")
     if not genie_files and (args.entry or args.data or args.typewriter):
         p.error("--entry, --data and --typewriter are for GENIE source")
+    if args.demo is not None and args.file:
+        p.error("--demo takes no files")
     return panel(
         args.file,
         era=None if args.era is None else Era(args.era),
@@ -818,6 +876,7 @@ def _panel_command(
         entry=args.entry,
         data=args.data,
         typewriter=args.typewriter,
+        demo=args.demo,
     )
 
 

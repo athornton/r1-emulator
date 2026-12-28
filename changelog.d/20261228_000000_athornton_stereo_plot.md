@@ -1,0 +1,3 @@
+### New features
+
+- \*224 STEREO PLOT (Gary Sitton, September 1964) runs as transcribed from its listing and octal (102726235). It draws a surface, a SPIREL matrix, as two perspective views on the scope, the view from the right and the view from the left, with a stop between them for the camera. `programs/spirel-224-stereo-plot.md` shows the two views as a stereo pair and as a red-cyan anaglyph, which is ours, and `r1 panel --demo stereo` runs it on the panel. The octal calls the sine-cosine routine through codeword 330, though the source says \*230, so the loader runs it as \*230 (reconstruction `stereo-sine-call`). Turning the pictures for viewing is reconstruction `stereo-viewing`.

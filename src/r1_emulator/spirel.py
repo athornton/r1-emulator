@@ -504,6 +504,17 @@ class Spirel:
         """Return two words for the calling sequence of `call`."""
         return self.take(2)
 
+    def driver(self, number: int) -> int:
+        """Load ``TSR *number`` and an HTR to itself; return the TSR's
+        address.  Started there, the machine runs the program and stops
+        at the HTR when it returns.
+        """
+        start = self._call_stub()
+        tsr = isa.encode(setu=0, op=0o40000, aux=0, im=0, ia=1, bm=0, m=number)
+        htr = isa.encode(setu=0, op=0, aux=0, im=0, ia=0, bm=0, m=start + 1)
+        self.machine.load_words(start, [tsr, htr])
+        return start
+
     def call(self, number: int, steps: int = 100_000) -> Halt:
         """Run ``TSR *number`` and stop when the program returns.
 
@@ -515,10 +526,7 @@ class Spirel:
             `Halt.HTR` when the program returned normally.
         """
         m = self.machine
-        start = self._call_stub()
-        tsr = isa.encode(setu=0, op=0o40000, aux=0, im=0, ia=1, bm=0, m=number)
-        htr = isa.encode(setu=0, op=0, aux=0, im=0, ia=0, bm=0, m=start + 1)
-        m.load_words(start, [tsr, htr])
+        start = self.driver(number)
         m.start(start)
         halt = m.run(steps)
         if halt is Halt.HTR and m.cc != start + 2:

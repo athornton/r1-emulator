@@ -476,7 +476,10 @@ The printer routines *211 DEC PRINT, *231 EXACT INTEGER PRINT and *252
 PRINTER GENERAL PLOT are checked in `tests/printer_library_test.py`
 against models of their write-ups; each `.md` shows a sample printout and
 where the code and the write-up differ. *216 and *230 are lost
-(`programs/spirel-lost-printer-routines.md`).
+(`programs/spirel-lost-printer-routines.md`). *224 STEREO PLOT draws two
+perspective views of a surface on the scope, with an HTR between them for
+the camera; `tests/stereo_plot_test.py` checks it, and
+`programs/spirel-224-stereo-plot.md` shows the pair.
 *237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example
