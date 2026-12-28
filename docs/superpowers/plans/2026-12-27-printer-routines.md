@@ -128,9 +128,9 @@ source is named.
 
 ### Task 4: Docs and record
 
-- [ ] Record *230 and *216 as lost: say what survives (p.108, p.140-141)
+- [x] Record *230 and *216 as lost: say what survives (p.108, p.140-141)
       in a `programs/` note that the README links to.
-- [ ] README: the library list and the programs paragraph.
+- [x] README: the library list and the programs paragraph.
       `docs/isa.md`: the library paragraph. A changelog fragment.
-- [ ] Output check, gate, commit "Record the printer routines".
-- [ ] Update memory.
+- [x] Output check, gate, commit "Record the printer routines".
+- [x] Update memory.
