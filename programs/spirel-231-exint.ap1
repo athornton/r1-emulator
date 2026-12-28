@@ -1,0 +1,60 @@
+# *231 EXACT INTEGER PRINT, "EXINT" (E. E. Sibert, June 1963).  Source:
+# sources/102726235.pdf, PDF pages 143 (the write-up), 144 (the assembler
+# listing, lines 1-66) and 145-146 (the symbol table and the octal,
+# relative addresses 1-74).  The octal is spirel-231-exint.oct; `r1 asm`
+# turns this source into it word for word (tests/printer_library_test.py).
+# See spirel-231-exint.md for the calling sequence and the notes.
+#
+# The listing's "a" is AP1's @, and its "=" in an AUX (B1=1) is a minus.
+231 ORG
+EXINT -Z TRA *136,U->R
+CONVRT T7 IF(POS)TRA CHECKS,R->Z
+ SLN @00001,CC+1
+CHECKS SLF @00001
+ |T7| SB5 @*116,U->T7
+ 45026 @6
+ R IF(NNZ)SKP @40
+ Z 50140 @LEAVE,I->CC
+ Z DIV @6,U->B4
+ LRL @3,R->B2
+ T7 BEU @Z,U->R
+ Z DML @B4+B2
+ STO @B4+A1
+ R STO @B4+A1-1
+ ILF @04000
+ CLA PTWD
+ ORU-> B5+47
+ Z LDR+70 MASK,U->T6
+ CLA @C1-1
+ RPA CLR1
+CLRC |Z| SB2,ERM @6,U->B1
+CLR1 Z STO @B1,B2-1 ; the listing has B1+(C1-1), assembled as @B1 with address 0 (octal p.145); RPA CLR1 sets the address
+ Z SB1 @B4,U->T4
+DLOOP T4 LDR B1+A1
+ DIV @12,R->T4
+ STO B1+C1,B1-1
+ B1 IF(POS)TRA DLOOP
+ T4 LUL @1,U->B3
+TNULL Z STO T4,U->PF
+NLOOP T4 ORU PF+C1,U->T4
+ S STO PF+A1
+ PF IF(ZER)SKP @B4
+ TRA NLOOP,PF+1
+ T6 ORU-> B5+B3
+ T7 ORU-> B5+B3+1
+ T6 LDR T7
+ LLS @1,U->T6
+ T4 IF(NUL)TRA SIGN,R->T7
+ TRA CLRC
+SIGN IF(SLN)SKP @00001
+ TRA LEAVE
+ T6 ORU-> B5+42
+ T7 ORU-> B5+43
+LEAVE TRA *137
+ PF SLF @00001,U->CC
+PTWD OCT 000000000000100000
+MASK OCT 000000000000200000
+GARBGE OCT 0
+A1 BSS 6
+C1 BSS 6
+ END

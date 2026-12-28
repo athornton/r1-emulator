@@ -451,10 +451,16 @@ SPIREL library programs (`programs/spirel-NNN-*.oct`, from CHM 102726230
 and 102726235) are subroutines of the SPIREL system. They are
 relocatable, numbered from word 1, and called by `TSR *NNN` through a
 codeword. `r1_emulator.spirel.Spirel` provides the SPIREL conventions they
-need (codewords, the B6-list, TAKE, SAVE, UNSAVE, the vector-creating
-XCWD control word) and Python stand-ins for the square root, logarithm and
-sine/cosine programs, whose code is not in the scans.
+need (codewords, the B6-list, TAKE, SAVE, UNSAVE, the print matrix *116,
+XCWD's vector and matrix control words) and Python stand-ins for the
+square root, logarithm and sine/cosine programs, and for SETPM, PWRTN and
+BINDC, whose code is not in the scans (`docs/genie/stand-ins.md`).
 `tests/library_test.py` checks each one against values computed in Python.
+The printer routines *211 DEC PRINT, *231 EXACT INTEGER PRINT and *252
+PRINTER GENERAL PLOT are checked in `tests/printer_library_test.py`
+against models of their write-ups; each `.md` shows a sample printout and
+where the code and the write-up differ. *216 and *230 are lost
+(`programs/spirel-lost-printer-routines.md`).
 *237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example

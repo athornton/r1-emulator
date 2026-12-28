@@ -1,0 +1,122 @@
+# *211 DEC PRINT, "DECPRN" (Peter A. Freeman, July 20 1962; the numerical
+# conversion by J. E. Kilpatrick).  Source: sources/102726235.pdf, PDF pages
+# 133-134 (the write-up), 135-136 (the assembler listing, lines 1-163, dated
+# 4/01/64) and 137-139 (the octal and the symbol table, relative addresses
+# 1-156).  The octal is spirel-211-decprn.oct; `r1 asm` turns this source
+# into it word for word (tests/printer_library_test.py).  See
+# spirel-211-decprn.md for the calling sequence and the notes.
+#
+# The listing's "a" is AP1's @.
+211 ORG
+ REM DECPRN
+ -Z TRA @*136,U->R
+ Z STO SAVWD,R->Z
+ BAU+2 77770,R->B2
+MORE CLA PF+B2,B2+1
+ IF(NUL)TRA @JUMP
+ TRA @MORE
+JUMP B2 RPA ENDD,B6+1
+ T7 RPA DATA
+ T7 LUR @d39,U->T5
+ IDV @B3,U->B2
+ T5 RPA ENDTST
+ R IF(ZER)SKP @Z
+ AB2 @1
+ B2 STO ROW
+ Z IF(SLF)SKP @1,U->B1
+ PAG @Z
+ CLA 116,R->Z
+ RPA SETPM,R->B5
+ SUB @1
+ RPA ZSTO1
+ RPA ZSTO2
+ |Z| IF(SLF)SKP @2,U->B2
+ TRA @NOCLR
+ Z SB4,ERM @200,I->B3
+ZSTO1 STO B2+Z,B4-1
+ B3 TRA @CC+1
+START CLA @50
+ RPA CLEAR
+NOCLR CLA SAVWD
+ IF(NUL)TRA @CC-1,CC+1
+ CLA PF+B2-1,B2+1
+ IF(NUL)TRA @FINISH,U->R
+ Z LLS @6
+ ADD @B5,U->B5
+ Z LLS @3,U->B3
+ R STO SAVWD,B1+1
+ENDTST B1 IF(NEG)SKP @Z ; the listing has @(Z): RPA ENDTST sets the address
+ TRA @FINISH
+ B3 LT4 *DATA,U->B4
+ T4 SLF @14,U->R
+ IF(PSN)TRA @POSINT
+ |T4| IF(ZER)TRA @POSINT,U->T4
+ SLN @10
+POSINT Z LLS @6
+ IF(NZE)TRA @NONZER
+ SLN @4
+ TRA @ZERO
+NONZER LT7 HALF
+TEST B3 IF(ZER)TRA @SKIP
+ T7 FMP TENTH,U->T7
+ TRA @TEST,B3-1
+SKIP SB3 @B4
+ T7 FAD-> T4,U->R
+ Z LLS @6
+ LUL @3,U->B4
+ SUB @400
+ IF(POS)TRA @LEAP
+ Z LLS @B4+1,U->T4
+ LRR @7,R->T5
+ TRA @ZERO
+LEAP B4 LUL @6,U->B4
+ -B4 LUR @6,U->B4
+ Z LRR @B4-1,U->T4 ; line 102 is cut off the top of p.136; read from the octal (word 77)
+ZERO |Z| LT5 R,U->R
+ Z CRR @B5+1,R->T7
+ STO T6
+STOLP T4 IDV @12,U->T4
+ LRL @1,R->B4
+ T6 ORU-> *SETPM,B4+1
+ T7 ORU-> *SETPM
+ LDR T7
+ T6 LLS @1,U->T6
+ T4 IF(NZE)TRA @STOLP,R->T7
+ IF(SLN)SKP @10
+ TRA @NONEG
+ SB4 @42
+ T6 ORU-> *SETPM,B4+1
+ T7 ORU-> *SETPM
+NONEG IF(SLF)SKP @4
+ TRA @NOCLR
+ |Z| SB4 @46,U->R
+ Z CRR @B5+2,U->T6
+ ORU-> *SETPM,B4+1
+ R ORU-> *SETPM,R->T7
+AGAIN B3 IF(ZER)TRA @NOCLR
+ T5 MPY @12,R->T5
+ LUL @1,U->B4
+ T6 LDR T7,B3-1
+ LRS @1,U->T6
+ ORU-> *SETPM,B4+1
+ R ORU-> *SETPM,R->T7
+ TRA @AGAIN
+FINISH B2 IF(SLF)SKP @2,U->T7
+ TRA @LEAVE
+ |Z| 61110 *116,U->B2 ; PRN *116: the 1964 assembler did not set the "@" AL68 gives PRN (octal word 137)
+CLEAR Z SB4,ERM @Z,U->B5 ; the listing has @(Z): RPA CLEAR sets the address
+ZSTO2 STO B2+Z,B4-1
+ -|Z| ADD-> ROW
+ SLF @14
+ IF(PNZ)TRA @START
+LEAVE SLF @77777
+ SLN @*B6-1,B6-1
+ TRA @*137
+ENDD TRA @PF+Z
+HALF DEC 0.5
+TENTH DEC 0.1
+SETPM OCT 2000000
+DATA OCT 200000
+ROW OCT 0
+SAVWD OCT 0
+ END
