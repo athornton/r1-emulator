@@ -14,7 +14,7 @@ import pytest
 from r1_emulator.cpu import Halt, Machine
 from r1_emulator.era import Era
 from r1_emulator.panel import runner as runner_module
-from r1_emulator.panel.runner import SCOPE_GRID, Runner
+from r1_emulator.panel.runner import SCOPE_GLOW_SECONDS, SCOPE_GRID, Runner
 from r1_emulator.panel.state import (
     EraseScope,
     PanelState,
@@ -32,8 +32,10 @@ HALF = SCOPE_GRID // 2
 RIGHT = MAG_MASK  # +ONE: the right or top edge
 
 
-def make(m: Machine | None = None) -> tuple[Runner, Machine]:
-    clock = FakeClock()
+def make(
+    m: Machine | None = None, clock: FakeClock | None = None
+) -> tuple[Runner, Machine]:
+    clock = FakeClock() if clock is None else clock
     m = Machine() if m is None else m
     return Runner(m, PanelState(), clock=clock, sleep=clock.sleep), m
 
@@ -105,18 +107,29 @@ def test_new_dots_reach_the_snapshot_and_erase_clears() -> None:
     m.scope.plot(0, 0)
     m.scope.plot(RIGHT, RIGHT)
     runner.pump(1)
-    generation, start, dots = runner.scope_dots(-1, 0)
-    assert (start, dots) == (0, [HALF, HALF, SCOPE_GRID, 0])
+    generation, start, dots, stamps = runner.scope_dots(-1, 0)
+    assert (start, dots, stamps) == (0, [HALF, HALF, SCOPE_GRID, 0], None)
     runner.publish()
     snapshot = runner.state.snapshot()
-    assert snapshot["scope"] == {"generation": generation, "dots": 2}
+    assert snapshot["scope"] == {
+        "tube": "611",
+        "generation": generation,
+        "dots": 2,
+        "erasures": 0,
+        "now": None,
+    }
     m.scope.plot(0, RIGHT)
     runner.pump(1)
-    assert runner.scope_dots(generation, 2) == (generation, 2, [HALF, 0])
+    assert runner.scope_dots(generation, 2) == (
+        generation,
+        2,
+        [HALF, 0],
+        None,
+    )
     act(runner, type="erase_scope")
     runner.pump(1)
     assert m.scope.screen == []
-    again, start, dots = runner.scope_dots(generation, 3)
+    again, start, dots, _ = runner.scope_dots(generation, 3)
     assert again != generation
     assert (start, dots) == (0, [])
     assert m.scope.film == []  # the panel takes no pictures
@@ -127,19 +140,70 @@ def test_a_full_screen_loses_its_oldest_dots(
 ) -> None:
     monkeypatch.setattr(runner_module, "SCOPE_POINT_LIMIT", 2)
     runner, m = make()
-    generation, _, _ = runner.scope_dots(-1, 0)
+    generation, _, _, _ = runner.scope_dots(-1, 0)
     for k in range(3):
         m.scope.plot(k * (FULL_SCALE // 4), 0)
     runner.pump(1)
-    trimmed, start, dots = runner.scope_dots(generation, 0)
+    trimmed, start, dots, _ = runner.scope_dots(generation, 0)
     assert trimmed != generation
-    assert len(m.scope.screen) == 2
+    assert len(m.scope.screen) == len(m.scope.steps) == 2
     assert (start, len(dots)) == (0, 4)
 
 
 def test_no_scope_before_1963() -> None:
     runner, _ = make(Machine(era=Era.Y1962))
     assert runner.state.snapshot()["scope"] is None
+
+
+def test_the_lab_scope_glows_and_fades() -> None:
+    # 1963 and 1966: the lab scope, whose P11 glow fades on the fade
+    # clock, machine time while running and wall time while stopped
+    # (planner's calls 147, 149-150).
+    clock = FakeClock()
+    runner, m = make(Machine(era=Era.Y1966), clock=clock)
+    power_up(runner)
+    m.steps = 1000
+    m.scope.plot(0, 0)
+    runner.pump(1)
+    generation, start, dots, stamps = runner.scope_dots(-1, 0)
+    order = runner.timing.order_seconds
+    assert (start, dots) == (0, [HALF, HALF])
+    assert stamps is not None
+    assert stamps[0] == pytest.approx(1000 * order + runner._fade_stopped)
+    assert m.scope.screen == []  # only a feed on the lab scope
+    runner.publish()
+    scope = runner.state.snapshot()["scope"]
+    assert scope["tube"] == "lab"
+    assert scope["now"] == pytest.approx(stamps[0], abs=1e-6)
+    m.scope.erase()  # an erase does not put out the glow
+    runner.pump(1)
+    assert runner.scope_dots(generation, 1)[2] == []
+    clock.now += SCOPE_GLOW_SECONDS + 0.01  # stopped: wall time fades it
+    runner.pump(1)
+    dark, start, dots, stamps = runner.scope_dots(generation, 1)
+    assert dark != generation
+    assert (start, dots, stamps) == (0, [], [])
+    runner.publish()
+    assert runner.state.snapshot()["scope"]["now"] is None
+
+
+def test_running_orders_fade_the_lab_scope_in_machine_time() -> None:
+    runner, m = make(Machine(era=Era.Y1963))
+    power_up(runner)
+    m.scope.plot(0, 0)
+    runner.pump(1)
+    order = runner.timing.order_seconds
+    m.halt = Halt.RUNNING  # orders run: no wall time is added
+    m.steps += int(SCOPE_GLOW_SECONDS / order) + 1
+    runner._tick_fade()
+    runner._follow_scope()
+    assert runner.scope_dots(-1, 0)[2] == []
+
+
+def test_only_the_storage_scope_from_1968() -> None:
+    assert not Machine(era=Era.Y1966).rules.storage_scope
+    assert Machine(era=Era.Y1968).rules.storage_scope
+    assert Machine().rules.storage_scope
 
 
 # --------------------------------------------------------------- server
@@ -159,6 +223,7 @@ def test_scope_dots_served(site: Site) -> None:
     got = json.loads(body)
     assert got["from"] == 0
     assert got["dots"] == [HALF, HALF]
+    assert "stamps" not in got  # the 611 stores; nothing fades
     query = f"/scope?generation={got['generation']}&from=1"
     assert json.loads(site.request("GET", query)[1])["dots"] == []
     assert site.request("GET", "/scope?from=x")[0] == 400

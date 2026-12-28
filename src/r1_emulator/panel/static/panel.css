@@ -347,15 +347,35 @@ body {
 #tapes { grid-area: tapes; }
 #scope { grid-area: scope; }
 
-/* The display scope: a round tube of black glass that keeps its green dots
-   until erased; PLT's square sits inside the circle (scope-face). */
+/* The display scope, by era (scope-face).  Before 1968 a lab scope: a
+   round tube of black glass whose blue P11 glow fades, with a faint
+   graticule.  From 1968 a Tektronix 611: a 21 x 16.3 cm storage screen,
+   its flood guns lighting the whole of it faintly, that keeps its green
+   dots until erased; an erase flashes it. */
 .scope-unit { padding: 12px 14px; }
 .scope-face {
   display: block; width: 100%; aspect-ratio: 1; max-width: 520px;
   margin: 0 auto;
-  background: radial-gradient(circle at 45% 40%, #0d140d, #020402 70%);
+  background: radial-gradient(circle at 45% 40%, #0d0f16, #020204 70%);
   border-radius: 50%;
   box-shadow: inset 0 0 0 3px #222, 0 0 0 4px #3a3a36, inset 0 0 24px rgba(0, 0, 0, .9);
+}
+.scope-unit[data-tube="611"] .scope-face {
+  aspect-ratio: 21 / 16.3; max-width: 640px;
+  border-radius: 14px / 18px;
+  background: radial-gradient(ellipse at 50% 45%, #1a2a1c, #0f1a11 75%);
+  box-shadow: inset 0 0 0 3px #1c1c1a, 0 0 0 5px #3a3a36, inset 0 0 30px rgba(0, 0, 0, .75);
+}
+.scope-unit[data-tube="lab"] [data-press="erase_scope"],
+.scope-unit[data-tube="lab"] [data-press="erase_scope"] + .engraved { display: none; }
+.scope-unit.erasing .scope-face { animation: scope-erase .5s ease-out; }
+@keyframes scope-erase {
+  0% { filter: brightness(1); }
+  12% { filter: brightness(4) saturate(.6); }
+  100% { filter: brightness(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scope-unit.erasing .scope-face { animation: none; }
 }
 .scope-btns { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .scope-btns .dev-info { margin: 0 0 0 8px; }

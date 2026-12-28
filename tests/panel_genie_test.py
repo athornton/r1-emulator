@@ -89,7 +89,7 @@ def test_display_then_accept_from_the_panels_keys(tmp_path: Path) -> None:
     run_to_stop(runner)
     assert m.halt is Halt.TYPEWRITER_WAIT
     assert m.blue_light
-    first, start, dots = runner.scope_dots(0, 0)
+    first, start, dots, _ = runner.scope_dots(0, 0)
     assert dots  # DISPLAY K drew on the scope
     assert runner.state.note == ""  # waiting is not an end
     for key in "46.9, -3\n":
@@ -104,7 +104,7 @@ def test_display_then_accept_from_the_panels_keys(tmp_path: Path) -> None:
     assert [line.text for line in runner.state.typewriter.paper] == [
         "46.9, -3"
     ]
-    generation, _, again = runner.scope_dots(first, start)
+    generation, _, again, _ = runner.scope_dots(first, start)
     assert generation != first  # the second DISPLAY erased the screen
     assert again
     assert runner.state.note.startswith("r1 genie: this run used")

@@ -13,6 +13,10 @@ guessed. Sources:
 - **MT listing**: *Magnetic tape system design notes and program listing*
   (AP1 source and octal of MAIN, CALL, MARK and BOOT, 1966-68), CHM 102726236.
 - **Iliffe 2017**: *Rice Computer Project: Technical Guide*.
+- **Final report**: Walter Orvedahl, *Rice University Computer Project:
+  Final Technical Report* (AEC report ORO-2572-27, June 1970), CHM
+  102726204. It has the project's history by contract year, including its
+  two display scopes.
 
 Run `scripts/fetch_sources.sh` to download these into `sources/` (not committed).
 
@@ -363,10 +367,19 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    screen. The converters' resolution is not known, so a point keeps all
    47 bits. The other OP1 = 7 codes are in no source and hang;
    OP3 and OP4 are ignored. This is reconstruction `scope-coordinates`
-   (`docs/genie/reconstructions.md`). No source gives the tube's shape;
-   since PLT plots on an oscilloscope, the panel draws a round face with
-   the square inscribed in it (reconstruction `scope-face`), and the
-   film's pictures are the square alone.
+   (`docs/genie/reconstructions.md`). The final report (CHM 102726204)
+   gives the display scopes. From mid-1963 the display was "An ordinary
+   laboratory oscilloscope", with a "small screen" and a 16 mm camera,
+   writing "a 512 x 512 dot raster" (p.3-4). In 1967-68 it became a
+   "Tektronix 611 display storage scope" writing "the 1024 x 1024 dot
+   raster" (p.12). The report never names the lab scope, so the panel
+   draws a round lab-scope face in 1963 and 1966, with the square
+   inscribed and a faint graticule. From 1968, and in the superset, it
+   draws the 611's 21 x 16.3 cm screen with the square filling its height
+   (`EraRules.storage_scope`; reconstruction `scope-face`). The film's
+   pictures are the square alone on either scope. The two rasters suggest
+   10-bit converters in 1968 and 9-bit ones before, but PLT still keeps
+   every bit.
 24. **The scope's frames and erasing (INFERRED).** No order erases the
    screen, and no source says how it was erased. In 1963 a 16 mm camera
    photographed it, with its shutter "open except when the film is being
@@ -374,7 +387,9 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    1967 p.40). `Machine.scope` keeps the screen, every point since the
    last erase, and the film: ADV closes a frame, empty or not, and an
    erase (the panel's button, or GENIE's DISPLAY) closes one that has
-   points. This is reconstruction `scope-frames`.
+   points. This is reconstruction `scope-frames`. On the panel, the lab
+   scope's P11 glow fades in about 50 ms of machine time, and the 611
+   keeps its picture until erased (reconstruction `scope-phosphor`).
 
 ## Differences in the 1961 programs
 
@@ -418,6 +433,7 @@ where eras conflict it follows BMO. The rules are in
 | Class 5 immediate takes (M) | before 1962 | 1961 adder test |
 | Magnetic tape orders | from 1963 | BMO Class 6 supplement, July 1963 |
 | Scope orders PLT and ADV | from 1963 | *120, January 29 1963 (CHM 102726235 p.15) |
+| The scope is the Tektronix 611 | from 1968 | Final report, contract year 1967-68 (CHM 102726204 p.12) |
 | Memory to 17777 (8K) | before 1966 | Iliffe 2017 |
 | Memory to 57777 (24K) | from 1966 | Iliffe 2017; SPIREL 1967-68 |
 

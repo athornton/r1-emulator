@@ -47,6 +47,9 @@ CORE_MEMORY_YEAR = Era.Y1966
 #: *120, Figurative Display, January 29 1963: the oscilloscope and its
 #: camera (CHM 102726235 p.15).
 SCOPE_YEAR = Era.Y1963
+#: The Tektronix 611 storage scope, added in the contract year October 1967
+#: to September 1968 (CHM 102726204, the project's final report, p.12).
+STORAGE_SCOPE_YEAR = Era.Y1968
 
 _TOP_8K = 0o17777
 _TOP_24K = 0o57777
@@ -126,3 +129,15 @@ class EraRules:
         obeyed and nothing happens, as before the scope was modelled.
         """
         return not self._before(SCOPE_YEAR)
+
+    @property
+    def storage_scope(self) -> bool:
+        """Whether the display scope is the Tektronix 611 storage scope.
+
+        From 1968, and in the superset: the project's final report (CHM
+        102726204, p.12) has "Tektronix 611 display storage scope" added
+        in the contract year October 1967 to September 1968.  Before
+        then, from 1963, it was "an ordinary laboratory oscilloscope"
+        (p.3-4), whose picture fades (planner's calls 146-147).
+        """
+        return self.era is None or self.era >= STORAGE_SCOPE_YEAR

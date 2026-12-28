@@ -485,3 +485,16 @@ def test_r1_genie_scope_writes_plot_s_frame(
     err = capsys.readouterr().err
     assert f"{out}: 1 scope frame\n" in err
     assert "plot-character" in err
+
+
+def test_points_carry_the_machines_order_count() -> None:
+    m = Machine()
+    m.steps = 7
+    m.scope.plot(0, 0)
+    m.steps = 9
+    m.scope.replot([Point(1, 1)])
+    assert m.scope.steps == [7, 9]
+    m.scope.erase()
+    assert m.scope.steps == []
+    assert Scope().steps == []
+    Scope().plot(0, 0)  # no clock: step 0
