@@ -358,6 +358,10 @@ def console() -> list[str]:
     ]
 
 
+def scope() -> list[str]:
+    return ["DATA XS"]  # it draws, and prints nothing (demos-1967.md)
+
+
 DEMOS: dict[str, Callable[[], list[str]]] = {
     "arith": arith,
     "types": types,
@@ -368,6 +372,7 @@ DEMOS: dict[str, Callable[[], list[str]]] = {
     "complex": complex_,
     "library": library,
     "console": console,
+    "scope": scope,
 }
 
 
@@ -418,3 +423,11 @@ def test_demo_console_shows_and_takes_lines() -> None:
         "scope: N     +12",
     ]
     assert result.spirel.machine.scope.erasures == 2  # one per DISPLAY
+
+
+def test_demo_scope_draws_one_frame() -> None:
+    # Sine against XS and cosine against its index, on one picture:
+    # 65 + 65 data points, an 11 x 11 grid, two axes of 128 dots and 454
+    # dots of label (demos-1967.md).
+    frames = run_demo("scope").spirel.machine.scope.frames()
+    assert [len(f) for f in frames] == [65 + 65 + 121 + 2 * 128 + 454]

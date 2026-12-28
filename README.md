@@ -25,6 +25,7 @@ The emulator is built from the documents in the Computer History Museum's
 - `r1 panel [FILE]` serves a virtual operator's station, the console and the desk below it, to a web browser; see the user guide.
 - The display scope (PLT and ADV) and SPIREL's PLOT and SAMPLE: `--scope DIR` writes the scope's frames as SVG or PNG pictures.
 - `r1 genie FILE --run` compiles and runs GENIE, the R1's algebraic language, in its 1964 and 1967 dialects; 1967 GENIE's DISPLAY draws on the scope and ACCEPT reads the console typewriter, from `--typewriter PATH` or the terminal. `r1 panel FILE.genie` loads 1967 GENIE on the web panel, with a scope face and typing from the browser.
+- GENIE's SCOPE plots vectors on the scope with axes, a grid and labels: the library's own plotter and \*120 FIGDSP, transcribed and loaded with any run that calls SCOPE.
 - SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge and histogram), run with a stand-in for the parts of the SPIREL system they call.
 
 The analog orders are not done.
@@ -50,6 +51,7 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 `programs/*.ap1` are AP1 sources: for listings that show their source lines, the source as transcribed, which `tests/asm_test.py` reassembles and compares with the `.oct` word for word.
 `programs/spirel-237-log2.ap1` (log2 x) survives only as source and is assembled when it is tested.
 `programs/spirel-154-stex.ap1` is STEX, SPIREL's dynamic storage allocator, from the coding example in the *Assembly Language* manual; it is tested allocating, freeing and reorganizing storage.
+`programs/spirel-120-figdsp.*` is \*120 FIGDSP, which draws numbers and characters on the scope, and `programs/genie/scope.*` is SCOPE, GENIE's plotter; GENIE runs load both when a program calls SCOPE.
 
 `programs/mt-*.ap1` and `programs/mt-*.oct` are the Magnetic Tape System (BOOT, CALL, MAIN and MARK) from the 1966–68 listing; each `.ap1` reassembles to its `.oct`.
 `tests/mt_system_test.py` self-loads them, marks a tape, and does programmed and manual writes and reads on it. `tests/magtape_test.py` tests the tape orders themselves.

@@ -54,6 +54,12 @@ ADV ends a frame, and the last frame is written too if it has points.
 ``--scope-format`` chooses ``svg`` (the default), ``png``, or ``svg,png`` for both.
 ``r1 genie --run`` takes the same two options.
 In 1967 GENIE, DISPLAY erases the scope and writes its scalars there, one line each, and each line is printed on standard output as it is drawn, ``scope: A     +4.690000000000+01``.
+In either dialect, ``EXECUTE SCOPE(...)`` plots vectors with axes, a grid and labels; the run loads SCOPE, the library's transcribed plotter, by itself (see :doc:`/genie/index`):
+
+.. code-block:: sh
+
+   r1 genie programs/genie/demo-1964-scope.genie --era 1963 --run \
+       --data programs/genie/demo-1964-scope.data --scope frames
 
 .. code-block:: sh
 

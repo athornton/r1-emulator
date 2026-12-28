@@ -459,7 +459,11 @@ sine/cosine programs, whose code is not in the scans.
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example
 in the *Assembly Language* manual; its test sets up a STEX domain and checks
-allocation, freeing and reorganization.
+allocation, freeing and reorganization. *120 (FIGDSP, characters on the
+scope) is the listing with its handwritten corrections applied
+(`programs/spirel-120-figdsp.md`); it is checked against its write-up in
+`tests/figdsp_test.py`. GENIE's SCOPE plotter, a version of *123 GRAPH, is
+`programs/genie/scope.ap1` (`programs/genie/scope.md`).
 
 Programs whose listings show their source lines also have an AP1 source,
 `programs/<name>.ap1`, that `r1 asm` reassembles to the transcribed octal

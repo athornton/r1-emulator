@@ -124,3 +124,29 @@ Vectors and matrices (1964 p.14, p.21-24, p.55-56, p.78, p.82-83).
 - `F = TWICE(A)` calls a `MATRIX FUNCTION` program whose
   `RESULT = ARG + ARG` is left in U\* (1964 p.78), where the caller
   takes it: (2 4 / 6 8).
+
+## `demo-1964-scope.genie`: PLOTS, with `demo-1964-scope.data`
+
+SCOPE, the oscilloscope plotter (102726235 p.48-49, with \*123's options
+p.30-31), loaded with the run because PLOTS calls it.
+
+- `DATA XS` reads 65 values, −4 to 4 in steps of 0.125, which are exact
+  in binary, so the labels show `-4.000+00` and `+4.000+00`. `YS = XS`
+  and `CS = XS` make two vectors of the same length, and the loop fills
+  them with SIN and COS.
+- `EXECUTE SCOPE(XS,+2501,+3133,YS,4)` plots YS against XS. Rx = 2 takes
+  X from its minimum to its maximum, and Ry = 5 makes Y's range ±1, the
+  symmetric range rounded to 2. A = 3, G = 1 and Lx = Ly = 3 draw both
+  axes, the grid and all four labels.
+- `EXECUTE SCOPE(+2501,+0000,CS,3)` plots CS against its index on the
+  same picture, data only. Rx = 2 maps the index 1-65 onto the same
+  width as XS, so the cosine lines up with the sine. 1964 GENIE has no
+  way to erase the screen or advance the film, so the two plots share
+  it.
+
+The run prints only `DATA XS`. The picture is one frame of 961 points:
+65 + 65 data points, an 11 × 11 grid, two axes of 128 dots and 454 dots
+of label. Run it with
+`r1 genie demo-1964-scope.genie --era 1963 --run --data demo-1964-scope.data --scope DIR`,
+which writes the frame to DIR. The panel runs only 1967 GENIE, so
+`demo-1967-scope.genie` is the one to watch there.

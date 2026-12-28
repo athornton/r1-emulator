@@ -50,7 +50,7 @@ There were two GENIE dialects.
 
 1967 GENIE is the default.
 It is implemented in full, complex numbers included: complex scalars, vectors, matrices and ARRAYs (COMPLEX, `+/` and `-/`, `+ - * /`, powers), complex parameters, results and calls, complex input and output, and every routine of the 1967 library vocabulary (LIB67 p.8), the complex ones, the statistics, the filters, the storage routines, the transforms and PLOT among them; INVERT runs (1967 p.75-81; `programs/genie/1967-invert.md`).
-DISPLAY draws on the storage scope ([`display-layout`](reconstructions.md)), and ACCEPT reads a line typed at the console typewriter ([`accept-errors`](reconstructions.md)).
+DISPLAY draws on the storage scope ([`display-layout`](reconstructions.md)), SCOPE plots on it in either dialect ([Plotting with SCOPE](#plotting-with-scope)), and ACCEPT reads a line typed at the console typewriter ([`accept-errors`](reconstructions.md)).
 No construct is refused with `not implemented yet: ...` (user's rulings, 2026-12-23; [choices](choices.md#the-users-rulings-of-2026-12-23)): a store into SL or IL sets the lights exactly ([`light-store`](reconstructions.md)), a 1964 scalar may be subscripted (1964 p.22 rule 9; [`scalar-subscript-1964`](reconstructions.md)), and `LET #G=+n` of a complex external puts its imaginary part at n+1.
 LIB67's routines for special execution (MADD, MSUB, MMPY, MCOPY, MFLT, SMMPY, SMDIV, MPOWE, FXEXP, FLEX, and the complex CADD … CMCON) and CALL are errors when a program names them (LIB67 p.18; planner's call 79).
 
@@ -280,6 +280,50 @@ An error found by a runtime routine that stops the run has a detail that starts 
 A run that used reconstructed parts, behaviour built where no source says what the original did, ends with a line on standard error naming them, after everything else: `r1 genie: this run used reconstructed parts: print-layout-1964 (see docs/genie/reconstructions.md)`.
 See [Reconstructions](reconstructions.md).
 In 1964 GENIE, so does a load that would make more than 64 external names, the size of the Symbol Table (1964 p.38): `GENIE: loading P64: more than 64 external names (1964 p.38)`, before any program runs.
+
+### Plotting with SCOPE
+
+SCOPE, the oscilloscope plotter, is "the Genie-compatible version of the AP1 subroutine GRAPH, \*123" (102726235 p.48).
+Its code survives (p.50-62) and runs as transcribed, under both dialects (`programs/genie/scope.md`).
+A program calls it by name:
+
+```
+    FUNCTION SCOPE
+    ...
+    EXECUTE SCOPE(XVEC,+RxRyPD,+AGLxLy,YVEC,XMIN,XMAX,YMIN,YMAX,i)
+```
+
+- XVEC is the X vector; leave it out to plot YVEC against its index, 1 to n.
+- `+RxRyPD` and `+AGLxLy` are two 4-digit octal numbers of options, given as constants or as names set by `LET`.
+- XMIN and XMAX are given only when Rx is 3 or 7, as integers when XVEC is left out; YMIN and YMAX only when Ry is 3 or 7.
+- i is the number of parameters before it, 3 to 8.
+
+The options are \*123's (p.30-31):
+
+| Digit | Value | Meaning |
+|---|---|---|
+| Rx, Ry | 0 | zero to the maximum |
+| | 1 | −max\|v\| to +max\|v\| |
+| | 2 | the minimum to the maximum |
+| | 3 | XMIN to XMAX, or YMIN to YMAX, as given |
+| | 4-7 | as 0-3, with the range grown to 1, 2 or 5 times a power of ten |
+| P | 0-3 | projections of the data onto no axis, the X axis, the Y axis, both |
+| D | 0, 1 | plot the data points or not |
+| A | 0-3 | draw no axis, the X axis, the Y axis, both |
+| G | 0, 1 | draw the grid or not |
+| Lx, Ly | 0-3 | label no end of the range, its minimum, its maximum, both |
+
+The range runs from edge to edge of the screen, and points outside it are left out, with their projections.
+An axis off the screen is not drawn, and neither are projections onto it.
+The grid is rows of points a tenth of the screen apart, one row along each axis that is on the screen.
+The labels are drawn by \*120 FIGDSP, centred on the edges of the screen.
+SCOPE differs from the write-up in its labels, and chooses where the write-up is silent: `programs/genie/scope.md` gives both.
+
+A run whose programs call SCOPE, none of them named SCOPE, gets it loaded, with \*120 (`programs/spirel-120-figdsp.md`) and BINDC (\*155), which \*120 calls and whose code is lost ([`scope-load`](reconstructions.md), [`bindc-form`](reconstructions.md); [stand-ins](stand-ins.md)).
+A program of your own named SCOPE is called instead.
+The picture stays on the scope: no GENIE statement advances the film, and only 1967's DISPLAY erases the screen.
+`--scope DIR` writes it, and `r1 panel` shows it.
+`demo-1964-scope.genie` and `demo-1967-scope.genie` plot a sine curve and a cosine (`programs/genie/demos-1964.md`, `demos-1967.md`).
 
 ### The `.ap1` and `.oct` files
 
