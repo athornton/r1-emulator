@@ -147,6 +147,11 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
 8. **Printer**:
    - Several Table 2 glyphs are illegible in the scan (marked `?` in
      `devices.py`).
+   - The comma is code 37, which Table 2 leaves unread, as well as 32,
+     where Table 2 seems to put it: *120's font draws 37 as a comma, and
+     the 1964 and 1968 assemblers coded the comma in BCD text as 37
+     (*225 and *226, `programs/spirel-225-contour-plot.md`; the user's
+     ruling, 2026-12-28). Text is turned into hexads with 37.
    - Print orders overprint one line buffer. Each spacing order (OP3 ≠ 0)
      emits it as one line, whatever the number of lines it spaces. A page
      skip (OP3 = 7) with nothing printed emits nothing.
@@ -479,7 +484,10 @@ where the code and the write-up differ. *216 and *230 are lost
 (`programs/spirel-lost-printer-routines.md`). *224 STEREO PLOT draws two
 perspective views of a surface on the scope, with an HTR between them for
 the camera; `tests/stereo_plot_test.py` checks it, and
-`programs/spirel-224-stereo-plot.md` shows the pair.
+`programs/spirel-224-stereo-plot.md` shows the pair. *225 and *226 plot the
+level curves of a surface on the scope and on the printer;
+`tests/contour_plot_test.py` checks them, and
+`programs/spirel-225-contour-plot.md` shows both.
 *237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example

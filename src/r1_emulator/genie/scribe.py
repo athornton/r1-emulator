@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Literal
 
-from ..devices import PRINTER_CHARS
+from ..devices import PRINTER_CHARS, PRINTER_COMMA
 from ..word import SHORT_MASK, float_value, int_to_word, mant_to_int
 from .forms import standard
 from .reconstruction import used
@@ -89,6 +89,7 @@ _CODES = {
     if ch != "?"
 }
 _CODES[" "] = _BLANK
+_CODES[","] = PRINTER_COMMA
 _CHARS = dict(enumerate(PRINTER_CHARS)) | {_BLANK: " "}
 
 

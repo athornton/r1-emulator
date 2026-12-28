@@ -69,7 +69,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import isa
-from .devices import PRINTER_CHARS
+from .devices import PRINTER_CHARS, PRINTER_COMMA
 from .word import (
     SHORT_MASK,
     WORD_MASK,
@@ -211,6 +211,7 @@ def _printer_codes() -> dict[str, int]:
         if char != "?" and char not in codes:
             codes[char] = code
     codes[" "] = _BCD_BLANK
+    codes[","] = PRINTER_COMMA
     return codes
 
 
