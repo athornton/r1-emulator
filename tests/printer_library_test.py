@@ -766,9 +766,25 @@ def test_setpm_sets_up_hexads_and_prints() -> None:
     assert m.printer.lines == ["ABC 12" + " " * 99 + "ABC"]
     assert m.b[3] == 1
     assert s.print_matrix_line() == ""
-    m.b[1] = 3
+    m.b[1] = 4  # short decimal integer: no caller yet
     with pytest.raises(NotImplementedError):
         s.call(0o127)
+
+
+def test_setpm_mode_3_sets_up_decimal() -> None:
+    # (B1) = 3: "general long decimal format of (T7) in 18-position field
+    # at print position (B3), and increment (B3) by 18" (SP68 p.III-6),
+    # through BINDC; *225 and *226 print their limits this way.
+    s = Spirel()
+    s.use_printer_stand_ins()
+    s.print_matrix()
+    m = s.machine
+    m.a[7] = float_word(-2.5)
+    m.b[1], m.b[3] = 3, 2
+    s.call(0o127)
+    assert m.b[3] == 20
+    assert s.print_matrix_line() == " -2.500000000000+00"
+    assert "bindc-form" in s.reconstructions_used
 
 
 @pytest.mark.parametrize(

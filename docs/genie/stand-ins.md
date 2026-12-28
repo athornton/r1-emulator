@@ -147,12 +147,12 @@ Every routine called by TSR returns through PF.
 
 | Number | Name | Source | Registers and behaviour |
 |---|---|---|---|
-| \*126 | XCWD | SPIREL IV.4; SP64 p.20-21; SP68 p.21 | control word in T7: `nnnnn 02yz 0000 fffff` (y = 2) makes a vector of n zeros with tag z; `nnnnn 04yz irrr fffff` (y = 2) a standard matrix of n rows of r zeros (call 145); `nnnnn 4010 0000 fffff` prints n words as hexads; anything else raises |
+| \*126 | XCWD | SPIREL IV.4; SP64 p.20-21; SP68 p.21 | control word in T7: `nnnnn 02yz 0000 fffff` (y = 2) makes a vector of n zeros with tag z; `nnnnn 04yz irrr fffff` (y = 2) a standard matrix of n rows of r zeros (call 145); `nnnnn 4010 0000 fffff` prints n words as hexads; `nnnnn 4410 rrrr fffff` prints the lowest-level blocks of the array at f as hexads, a nonzero n the first n of them (SP64 p.III-7, SP68 p.14; for \*226, reconstruction xcwd-print-rows); anything else raises |
 | \*135 | TAKE | SPIREL VII-5 | (B2) words; first address to B1, 0 if no room |
 | \*136 | SAVE | SPIREL VII-6 | pushes the registers selected by (R) bits 46-54, then (R); returns through P2 |
 | \*137 | UNSAVE | SPIREL VII-6 | restores what SAVE pushed; returns through P2 |
 | \*202, \*204, \*230 | SQRT, LN, SIN COS | CHM 102726230 p.9 | after `use_math_stand_ins()`: argument and result in T6 (and T7) |
-| \*127 | SETPM | SP68 p.84-87 | after `use_printer_stand_ins()` (call 145): (B1) = 1 sets (T7) up as 9 hexads at print position (B3), ORed, the blank (25) setting no bit, positions outside 1-108 lost, and adds 9 to (B3); (B1) = 2 prints and clears the print matrix and sets (B3) to 1; T7 is left as it was (SP68 does not preserve it); other modes raise |
+| \*127 | SETPM | SP68 p.84-87 | after `use_printer_stand_ins()` (call 145): (B1) = 1 sets (T7) up as 9 hexads at print position (B3), ORed, the blank (25) setting no bit, positions outside 1-108 lost, and adds 9 to (B3); (B1) = 2 prints and clears the print matrix and sets (B3) to 1; (B1) = 3 (\*225 and \*226) sets (T7) up in 18 positions as BINDC's 18 hexads (SP68 p.III-6; reconstruction bindc-form) and adds 18 to (B3); T7 is left as it was (SP68 does not preserve it); other modes raise |
 | \*152 | PWRTN | SP68 p.93 | after `use_printer_stand_ins()`: (T5) × 10^(B2), (B2) in ones' complement, rounded to the nearest float; PF 0, or (T5) = 0 and PF 1 if \|(B2)\| ≥ 75 |
 | \*155 | BINDC | SP68 p.94; call 137 | after `use_printer_stand_ins()`: as the 1964 layout's (reconstruction bindc-form) |
 
