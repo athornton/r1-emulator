@@ -304,20 +304,25 @@ class Spirel:
         *252 PRINTER GENERAL PLOT calls all three (planner's call 145).
         Their code is lost in both SPIRELs: SP68 gives only their
         write-ups (SETPM p.84-87, PWRTN p.93, BINDC p.94).  SETPM does
-        only the two modes *252 uses; BINDC is GENIE's stand-in, whose
-        output form is reconstruction ``bindc-form``.
+        modes 1 and 2, which *252 uses, and 3, which *225 and *226 use
+        to print their limits; BINDC is GENIE's stand-in, whose output
+        form is reconstruction ``bindc-form``.
         """
         self.native(0o127, self._setpm)
         self.native(0o152, _pwrtn)
         self.native(0o155, self._bindc)
 
     def _setpm(self, m: Machine) -> None:
-        """*127 SETPM, entered at its first word, modes (B1) = 1 and 2.
+        """*127 SETPM, entered at its first word, modes (B1) = 1, 2 and 3.
 
         SP68 p.84-87: (B1) = 1 sets (T7) up as 9 hexads in the print
         matrix at print position (B3), 1-108, and adds 9 to (B3);
         positions below 1 (allowed) or above 108 are not set up.
         (B1) = 2 prints and clears the print matrix and sets (B3) to 1.
+        (B1) = 3 sets (T7) up in "general long decimal format" in 18
+        positions and adds 18 to (B3), through *155 BINDC (SP64 III-4,
+        SP68 p.III-6): the 18 hexads of the BINDC stand-in (reconstruction
+        ``bindc-form``), set up as mode 1 sets up two words.
         Hexads are ORed into the matrix; code 25, the blank, sets no bit,
         so that blanks print as blanks (the code the assembler and
         `print_hexads` take as the blank).  SP68 does not preserve T7;
@@ -326,19 +331,13 @@ class Spirel:
         mode = m.b[1]
         base = m.mem[PRINT_MATRIX] & SHORT_MASK
         if mode == 1:
-            position = m.b[3]
-            if position >> 14:  # ones' complement: 77775 is -2
-                position = -(position ^ SHORT_MASK)
-            for k in range(9):
-                code = m.a[7] >> (48 - 6 * k) & 0o77
-                column = position + k - 1
-                if code == _BLANK_HEXAD or not 0 <= column < 108:
-                    continue
-                bit = 107 - column
-                word = base + 2 * code + (0 if bit >= 54 else 1)
-                m.mem[word] |= 1 << (bit % 54)
-            after = position + 9
-            m.b[3] = after if after >= 0 else -after ^ SHORT_MASK
+            _set_up_hexads(m, base, m.a[7])
+        elif mode == 3:
+            from .genie.bindc import bindc_hexads  # noqa: PLC0415 - import cycle
+
+            self.reconstructions_used.add("bindc-form")
+            for word in bindc_hexads(m.a[7]):
+                _set_up_hexads(m, base, word)
         elif mode == 2:
             line = [" "] * 108
             matrix_chars(m, base, 0o100, line)
@@ -435,12 +434,30 @@ class Spirel:
         ``nnnnn 04yz irrr fffff`` with y = 2 creates a standard matrix of
         n rows and r columns of zeros with tag z, its primary codeword at
         f (SP68 p.21), laid out as `matrix` lays it out.  *252 uses it
-        (planner's call 145).  Anything else raises.
+        (planner's call 145).
+
+        ``nnnnn 4410 rrrr fffff`` prints "all of the lowest level blocks
+        in the array labelled by codeword at F" as hexads, each block
+        from a new line (SP64 p.III-7, SP68 p.14).
+
+        RECONSTRUCTION xcwd-print-rows: what N means in that form.
+        Evidence: SP64 p.III-7 and SP68 p.14 give it as ``00000 44yz 0000
+        fffff``; *226 (102726235 p.75-79, lines 304-310) sends a count
+        there, B1 from LENGTH, with R = 14: for the demo its counts over
+        eight bands are 12, 12, 13, 12, 12, 13, 12 and 14, which make the
+        "100 x 100 resolution" of the write-up (p.74).  Ours: a nonzero N
+        prints only the first N lowest-level blocks; R is ignored.
+        Anything else raises.
         """
         cw = m.a[7]
         n, wxyz, rest, f = _control_fields(cw)
         if wxyz == 0o4010 and not rest:
             self.print_hexads(n, f)
+            _return_via_pf(m)
+            return
+        if wxyz == 0o4410:
+            self.reconstructions_used.add("xcwd-print-rows")
+            self._print_blocks(f, n or None)
             _return_via_pf(m)
             return
         if wxyz >> 3 == 0o42 and not rest >> 9:
@@ -478,6 +495,25 @@ class Spirel:
         line = [" "] * 108
         matrix_chars(m, m.mem[PRINT_MATRIX] & SHORT_MASK, 0o100, line)
         return "".join(line).rstrip()
+
+    def _print_blocks(self, number: int, limit: int | None = None) -> None:
+        """Print the lowest-level blocks under the codeword at NUMBER as
+        hexads (`print_hexads`), the first LIMIT of them if LIMIT is
+        given, descending through blocks of codewords (the a-bit).
+        """
+        blocks: list[tuple[int, int]] = []
+
+        def walk(cw: int) -> None:
+            first, length = self.block(cw)
+            if self.machine.mem[cw] >> 26 & 1:  # the a-bit
+                for k in range(length):
+                    walk(first + k)
+            else:
+                blocks.append((first, length))
+
+        walk(number)
+        for first, length in blocks[:limit]:
+            self.print_hexads(length, first)
 
     def print_hexads(self, n: int, first: int) -> None:
         """Print ``n`` words from ``first`` as hexads on the line printer.
@@ -1904,3 +1940,23 @@ class Spirel1968(GenieSpirel):
 
         length = self.block(f)[1]
         self.call_stex(self._scratch, length + n, made)
+
+
+def _set_up_hexads(m: Machine, base: int, word: int) -> None:
+    """SETPM's mode 1: WORD's 9 hexads into the print matrix at BASE, at
+    print position (B3), 1-108; add 9 to (B3).  The blank, 25, sets no
+    bit, and positions outside 1-108 are lost (SP68 p.84-87).
+    """
+    position = m.b[3]
+    if position >> 14:  # ones' complement: 77775 is -2
+        position = -(position ^ SHORT_MASK)
+    for k in range(9):
+        code = word >> (48 - 6 * k) & 0o77
+        column = position + k - 1
+        if code == _BLANK_HEXAD or not 0 <= column < 108:
+            continue
+        bit = 107 - column
+        address = base + 2 * code + (0 if bit >= 54 else 1)
+        m.mem[address] |= 1 << (bit % 54)
+    after = position + 9
+    m.b[3] = after if after >= 0 else -after ^ SHORT_MASK

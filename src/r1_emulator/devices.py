@@ -53,12 +53,21 @@ _FLEX_CASE_FREE = {" ": FLEX_SPACE, "\n": FLEX_CR, "\t": FLEX_TAB}
 # the scan are given as "?".  75 is the left arrow (BMO p.51, Table 2
 # cont'd, VII-25); so EXAMPLE3's reference word for ←INOU is
 # 755055566440000000 (1967 p.70), and "ditto" prints as ←←←←← (1967 p.39).
+#
+# The comma is 37 as well as 32: *120's scope font draws 37 as a comma
+# (102726235 p.18), and the assemblers of 1964 and 1968 coded the comma in
+# BCD text as 37 (*225 words 273 and 275, p.92; *226 words 342 and 344,
+# p.83; the user's ruling, 2026-12-28).  Text is turned into hexads with
+# 37 (`PRINTER_COMMA`); 32, Table 2's reading, still prints as a comma.
 PRINTER_CHARS = (
     "0123456789abcdef"  # 00-17
-    "+-/.?×?*Δ*,()×=?"  # 20-37 (several uncertain)
+    "+-/.?×?*Δ*,()×=,"  # 20-37 (several uncertain)
     "ABCDEFGHIJKLMNOP"  # 40-57
     "QRSTUVWXYZ<>↑←+'"  # 60-77 (several uncertain)
 )
+
+PRINTER_COMMA = 0o37
+"""The comma's printer code when text is turned into hexads (see above)."""
 
 
 @dataclass

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import asm, isa, octfile, tapefile
+from .contour import prepare_demo as prepare_contour_demo
 from .cpu import Halt, Machine
 from .devices import MagTape, self_loading_tape
 from .era import Era
@@ -559,7 +560,7 @@ def build_panel(
     return runner, server
 
 
-DEMOS = ("stereo",)
+DEMOS = ("stereo", "contour")
 """The prepared machines ``r1 panel --demo`` starts."""
 
 
@@ -567,8 +568,9 @@ def _demo_panel(demo: str, *, era: Era | None) -> Runner:
     """Prepare DEMO for `build_panel`; return the runner.
 
     stereo: *224 STEREO PLOT on `stereo.demo_rows`, under the library
-    harness (planner's calls 153 and 157).  The machine is on and
-    stopped, FETCH primed, CC at the driver's ``TSR *224``.
+    harness (planner's calls 153 and 157).  contour: *225 SCOPE CONTOUR
+    PLOT on the same surface (planner's call 162).  The machine is on and
+    stopped, FETCH primed, CC at the driver's ``TSR``.
     """
     if demo not in DEMOS:
         msg = f"unknown demo {demo!r}: choose from {', '.join(DEMOS)}"
@@ -578,9 +580,11 @@ def _demo_panel(demo: str, *, era: Era | None) -> Runner:
         msg = f"--era {int(era or 0)}: the machine had no scope before 1963"
         raise ValueError(msg)
     s = Spirel(m)
-    start = prepare_demo(s)
+    start = (prepare_demo if demo == "stereo" else prepare_contour_demo)(s)
 
     def stop_note() -> str:
+        if not s.reconstructions_used:
+            return ""
         names = ", ".join(sorted(s.reconstructions_used))
         return (
             f"r1 panel --demo {demo}: this run used reconstructed parts: "
@@ -842,7 +846,8 @@ def _add_panel_parser(sub: Any) -> None:
         choices=DEMOS,
         help="start a prepared machine, stopped, ready for CONTINUE: "
         "stereo is *224 STEREO PLOT drawing a surface from the right, "
-        "then, after CONTINUE, from the left",
+        "then, after CONTINUE, from the left; contour is *225 drawing "
+        "the same surface's level curves",
     )
 
 
