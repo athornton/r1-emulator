@@ -32,13 +32,14 @@ its notes, and make it runnable on the panel.
      can't be *230's codeword.
 2. **Orientation.** *224 plots `-T7 PLT T4`: T7 is the projected height
    (vertical) and T4 the projected column (horizontal).
-   - Under `scope-coordinates` (X from U, Y from S, which *120's upright
-     characters support), the picture comes out turned a quarter turn
-     counterclockwise. It is rotated, not mirrored.
-   - Turned a quarter turn clockwise for viewing, it is upright.
-   - The first view's horizontal is x + 0.05(depth − x)/1.05, which moves
-     far points right, so it is the right eye's view, as the write-up
-     says.
+   - Under `scope-coordinates` (X from U, Y from S), the surface on the
+     scope lies on its side.
+   - Turned a quarter turn clockwise, it stands up. But a spike at each
+     matrix corner shows the columns running right to left, a mirror
+     image, with the first view at the left eye.
+   - Mirrored as well, the view is right-handed, and the first view is
+     the right eye's, as p.64 says. That matches film seen from its back,
+     which fits *244's separate "reversed for poloroid" display.
 
 ## Decided by the user (2026-12-28)
 
@@ -62,8 +63,8 @@ These are binding, and the planner's calls start at 152.
      film frame at *224's HTR and continues. On the panel the HTR is a
      real stop, and the operator presses CONTINUE.
 156. **Viewing.** The sample turns each frame a quarter turn clockwise
-     before pairing it. This is reconstruction `stereo-viewing`, and our
-     guess at how Rice viewed the film. The scope and the film's pictures
+     and mirrors it left to right before pairing it. This is
+     reconstruction `stereo-viewing`. The scope and the film's pictures
      stay as plotted.
 157. **The demo.** A 9 × 9 Gaussian bump, B2 = 16 (129 points each way, in
      the write-up's advised 50-200) and B3 = 30. The era is the panel's
