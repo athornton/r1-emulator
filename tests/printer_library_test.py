@@ -8,7 +8,9 @@ programs/spirel-231-exint.md and the other ``.md`` files for the pages.
 
 from __future__ import annotations
 
+import math
 import random
+import re
 from fractions import Fraction
 from pathlib import Path
 
@@ -443,3 +445,355 @@ def test_decprn_restores_the_other_registers() -> None:
     assert decprn(s, floats(1.5, 2.5), [(4, 1), (4, 1)]) is Halt.HTR
     assert m.a[4:7] == [11, 22, 33]
     assert [m.b[1], m.b[2], m.b[4], m.b[5]] == [1, 2, 4, 5]
+
+
+# --- *252 PRINTER GENERAL PLOT (p.94-107) -----------------------------------
+
+AXES, OPEN_GRID, CLOSED_GRID, BORDER, NO_TITLE, Y_RANGE, X_RANGE = (
+    0o40000 >> k for k in range(7)
+)
+"""Sense lights 1-7, *252's options (p.94)."""
+
+FIELD = 101
+"""Plot lines and plot columns: 100 x 100 at a resolution of 2 (p.94)."""
+
+TITLE = " " * 54 + "Y VS X"
+"""The title SETPM sets up at print position 55 (listing lines 210-212)."""
+
+
+def plotter(
+    *,
+    values: list[float] | None = None,
+    rows: list[list[float]] | None = None,
+    lights: int = 0,
+    ranges: tuple[float, float, float, float] | None = None,
+) -> tuple[Spirel, list[str]]:
+    """Plot a vector (against its index) or a two-row matrix with *252.
+
+    ``ranges`` is (T4, T5, T6, T7): Y max and min, X max and min, used with
+    SL6 and SL7.  Returns the machine and the printed lines.
+    """
+    s = spirel_with(0o252, "plotter")
+    s.use_printer_stand_ins()
+    if rows is not None:
+        s.matrix(0o250, [[float_word(v) for v in row] for row in rows])
+    else:
+        assert values is not None
+        s.vector(0o250, [float_word(v) for v in values])
+    m = s.machine
+    m.b[1] = 0o250
+    m.set_lights(SL, lights)
+    if ranges is not None:
+        m.a[4:8] = [float_word(v) for v in ranges]
+    assert s.call(0o252, 5_000_000) is Halt.HTR, m.halt_detail
+    return s, m.printer.lines
+
+
+def plot_field(lines: list[str], *, title: bool = True) -> list[str]:
+    """Return the 101 lines of the plot itself, padded to 108 positions."""
+    start = 1 if title else 0
+    return [line.ljust(WIDTH) for line in lines[start : start + FIELD]]
+
+
+def plotted(field: list[str]) -> set[tuple[int, int]]:
+    """Return the (line, column) of every point, counted from 0."""
+    return {
+        (row, col)
+        for row, line in enumerate(field)
+        for col, ch in enumerate(line[7:], start=7)
+        if ch == "*"
+    }
+
+
+def plot_step(v: float, lo: float, hi: float) -> int:
+    """Where *252 puts V between LO and HI: 0-100 (listing lines 157-200).
+
+    It scales to 1-201 and halves, dropping the fraction: a resolution
+    of 2 (p.94).
+    """
+    return int(((v - lo) / (hi - lo) * 200 + 1) / 2)
+
+
+def plot_model(
+    xs: list[float],
+    ys: list[float],
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+) -> set[tuple[int, int]]:
+    """Return the points of p.94: Y up the page, X across from column 8."""
+    return {
+        (100 - plot_step(y, *y_range), 7 + plot_step(x, *x_range))
+        for x, y in zip(xs, ys, strict=True)
+    }
+
+
+def scale_factor(top: float) -> float:
+    """Return the power of ten that brings |TOP| into [1, 9.9995)."""
+    q = math.floor(math.log10(abs(top)))
+    if abs(top) / 10.0**q >= 9.9995:  # TENSCL's bound
+        q += 1
+    return 10.0**q
+
+
+def factors(lines: list[str]) -> tuple[float, float]:
+    """Return the vertical and horizontal scale factors printed last.
+
+    Their digits are BINDC's, a stand-in (reconstruction bindc-form), so
+    only their values are checked.
+    """
+    found = re.fullmatch(
+        r" {9}MULTIPLY VERTICAL SCALE BY (\S{18}) {7}"
+        r"MULTIPLY HORIZONTAL SCALE BY (\S{18})",
+        lines[-1],
+    )
+    assert found, lines[-1]
+    return tuple(  # type: ignore[return-value]
+        float(text[:-3] + "e" + text[-3:]) for text in found.groups()
+    )
+
+
+def test_plotter_octal_matches_its_source() -> None:
+    octal_matches_source("252-plotter")
+
+
+def test_plotter_plots_a_vector_against_its_index() -> None:
+    ys = [3.0, -1.5, 7.25, 4.0, 0.5, 9.0, 2.0, -2.0, 6.5, 5.0, 8.0, 1.0]
+    xs = [float(k) for k in range(1, len(ys) + 1)]
+    _, lines = plotter(values=ys)
+    assert lines[0] == TITLE
+    field = plot_field(lines)
+    assert plotted(field) == plot_model(xs, ys, (1, 12), (-2, 9))
+
+
+def test_plotter_plots_the_rows_of_a_matrix_against_each_other() -> None:
+    xs = [0.3, 2.9, 1.7, -0.8, 4.4, 3.6, 1.1]
+    ys = [12.5, -3.0, 40.0, 7.5, 22.0, 31.0, 0.0]
+    _, lines = plotter(rows=[xs, ys])
+    field = plot_field(lines)
+    assert plotted(field) == plot_model(xs, ys, (-0.8, 4.4), (-3, 40))
+
+
+def test_plotter_labels_ten_intervals_with_scaled_values() -> None:
+    ys = [float(k) for k in range(1, 11)]
+    _, lines = plotter(values=ys)
+    field = plot_field(lines)
+    labels = [field[row][:6] for row in range(0, FIELD, 10)]
+    assert labels == [f"{(10 - 0.9 * j) / 10:+.3f}" for j in range(11)]
+    assert all(field[row][:7].isspace() for row in range(FIELD) if row % 10)
+    xs = [(1 + 0.9 * j) / 10 for j in range(11)]
+    assert lines[-3] == "".join(f"  {x:+.3f}  " for x in xs).rstrip()
+    assert factors(lines) == (10.0, 10.0)
+
+
+@pytest.mark.parametrize(
+    ("top", "bottom"),
+    [(100.0, 1.0), (0.04, 0.003), (-250.0, -7.0), (9.9999, 0)],
+)
+def test_plotter_scale_factors(top: float, bottom: float) -> None:
+    ys = [bottom, (top + bottom) / 2, top]
+    _, lines = plotter(values=ys)
+    big = max(abs(top), abs(bottom))
+    assert factors(lines) == pytest.approx((scale_factor(big), 1.0))
+
+
+def test_plotter_the_title_is_left_to_the_caller_with_sl5() -> None:
+    _, lines = plotter(values=[1.0, 2.0, 3.0], lights=NO_TITLE)
+    assert TITLE not in lines
+    assert len(lines) == FIELD + 4  # field, blank, X labels, blank, factors
+    assert lines[0].startswith("+3.000")
+
+
+def test_plotter_axes_within_the_range_of_the_data() -> None:
+    xs = [float(x) for x in range(-5, 6)]
+    ys = [2 * x + 1 for x in xs]
+    _, lines = plotter(rows=[xs, ys], lights=AXES)
+    field = plot_field(lines)
+    # ZTEST and YZTEST step a tenth of a scale division at a time and stop
+    # within half a step of zero (listing lines 236-264).
+    zero_row = round(11 * 100 / 20)
+    zero_col = 7 + round(5 * 100 / 10)
+    for row, line in enumerate(field):
+        if row == zero_row:
+            ticks = "".join(line[7 + 10 * k] for k in range(11))
+            assert set(ticks) <= {"+", "*"}
+            assert set(line[7:]) <= {"+", "-", "*", ","}
+        else:
+            assert line[zero_col] in {",", "*"}
+    # A point on the vertical axis is struck over by its comma (code 32):
+    # SETUP clears only "+" and "-" under points, and our printer shows
+    # the higher code where two are struck at one position.
+    model = plot_model(xs, ys, (-5, 5), (-9, 11))
+    on_axis = {(row, col) for row, col in model if col == zero_col}
+    assert on_axis == {(50, zero_col)}
+    assert field[50][zero_col] == ","
+    assert plotted(field) == model - on_axis
+
+
+def test_plotter_no_axes_outside_the_range_of_the_data() -> None:
+    _, lines = plotter(values=[2.0, 5.0, 3.0], lights=AXES)
+    field = plot_field(lines)
+    assert all(set(line[7:]) <= {" ", "*"} for line in field)
+
+
+def test_plotter_open_grid() -> None:
+    _, lines = plotter(values=[2.0, 5.0, 3.0], lights=OPEN_GRID)
+    field = plot_field(lines)
+    for row, line in enumerate(field):
+        marks = {col: ch for col, ch in enumerate(line[7:], 7) if ch != " "}
+        grid = {7 + 10 * k: "+" for k in range(11)} if row % 10 == 0 else {}
+        assert {c: ch for c, ch in marks.items() if ch != "*"} == {
+            c: ch for c, ch in grid.items() if marks.get(c) != "*"
+        }
+
+
+def test_plotter_closed_grid() -> None:
+    _, lines = plotter(values=[2.0, 5.0, 3.0], lights=CLOSED_GRID)
+    field = plot_field(lines)
+    rule = ("+" + "-" * 9) * 10 + "+"
+    rules = "," + ("         ,") * 10
+    for row, line in enumerate(field):
+        want = rule if row % 10 == 0 else rules
+        got = line[7:]
+        assert all(g in {w, "*"} for g, w in zip(got, want, strict=True))
+
+
+def test_plotter_border() -> None:
+    _, lines = plotter(values=[2.0, 5.0, 3.0], lights=BORDER)
+    field = plot_field(lines)
+    rule = ("+" + "-" * 9) * 10 + "+"
+    for row in (0, 100):
+        got = field[row][7:]
+        assert all(g in {w, "*"} for g, w in zip(got, rule, strict=True))
+    for line in field[1:100]:
+        assert line[7] in {",", "*"}
+        assert line[107] in {",", "*"}
+        assert set(line[8:107]) <= {" ", "*"}
+
+
+def test_plotter_takes_its_ranges_from_t4_to_t7_with_sl6_and_sl7() -> None:
+    ys = [3.0, 7.0, 12.0, 15.0]
+    xs = [1.0, 2.0, 3.0, 4.0]
+    _, lines = plotter(
+        values=ys, lights=Y_RANGE | X_RANGE, ranges=(20.0, 0.0, 8.0, 0.0)
+    )
+    field = plot_field(lines)
+    assert plotted(field) == plot_model(xs, ys, (0, 8), (0, 20))
+    assert field[0][:6] == "+2.000"
+    assert field[100][:6] == "+0.000"
+    assert lines[-3].split() == [f"{0.8 * j:+.3f}" for j in range(11)]
+    assert factors(lines) == (10.0, 1.0)
+
+
+def test_plotter_restores_registers_and_lights() -> None:
+    s = spirel_with(0o252, "plotter")
+    s.use_printer_stand_ins()
+    s.vector(0o250, [float_word(v) for v in (1.0, 4.0, 2.0)])
+    m = s.machine
+    m.a[4:8] = [11, 22, 33, 44]
+    m.b[1:6] = [0o250, 2, 3, 4, 5]
+    m.set_lights(SL, AXES | BORDER | 0o77)
+    assert s.call(0o252, 5_000_000) is Halt.HTR
+    assert m.a[4:8] == [11, 22, 33, 44]
+    assert m.b[1:6] == [0o250, 2, 3, 4, 5]
+    assert m.lights(SL) == AXES | BORDER | 0o77
+
+
+def test_plotter_used_bindc_and_the_matrix_form_of_xcwd() -> None:
+    s, _ = plotter(values=[1.0, 2.0])
+    assert {0o126, 0o127, 0o152, 0o155} <= s.stand_ins
+    assert s.reconstructions_used == {"bindc-form"}
+
+
+# --- the stand-ins *252 needs (planner's call 145) --------------------------
+
+
+def test_matrix_lays_out_a_standard_matrix() -> None:
+    s = Spirel()
+    m = s.machine
+    first = s.matrix(0o250, [[1, 2, 3], [4, 5, 6]])
+    assert m.mem[0o250] == (2 << 39 | 1 << 27 | 0o4402 << 15 | first - 1)
+    for p in range(2):
+        row = m.mem[first + p]
+        assert row >> 27 == 3 << 12 | 1
+        assert row >> 15 & 0o7777 == 0o0004
+    s.machine.b[1], s.machine.b[2] = 2, 3
+    prog = assemble(" SB1 @2\n SB2 @3\n CLA *250\n HTR CC\n END\n").block()
+    start = s.take(len(prog))
+    m.load_words(start, prog)
+    m.start(start)
+    assert m.run(100) is Halt.HTR
+    assert m.u == 6
+
+
+def test_xcwd_04yz_makes_a_matrix_of_zeros() -> None:
+    s = Spirel()
+    m = s.machine
+    m.a[7] = 3 << 39 | 0o0420 << 27 | 5 << 15 | 0o250
+    _xcwd_call(s)
+    assert m.mem[0o250] >> 39 == 3
+    first = (m.mem[0o250] & 0o77777) + 1
+    for p in range(3):
+        row = m.mem[first + p]
+        assert row >> 39 == 5
+        start = (row & 0o77777) + 1
+        assert m.mem[start : start + 5] == [0] * 5
+
+
+def _xcwd_call(s: Spirel) -> None:
+    prog = assemble(" TSR *126\n HTR CC\n END\n").block()
+    start = s.take(len(prog))
+    s.machine.load_words(start, prog)
+    s.machine.start(start)
+    assert s.machine.run(100) is Halt.HTR
+
+
+def test_setpm_sets_up_hexads_and_prints() -> None:
+    s = Spirel()
+    s.use_printer_stand_ins()
+    s.print_matrix()
+    m = s.machine
+    word = 0o252525404142250102  # "   ABC 12", 25 the blank
+    m.a[7] = word
+    m.b[1], m.b[3] = 1, 0o77775  # position -2: the first three are lost
+    s.call(0o127)
+    assert m.b[3] == 7
+    assert s.print_matrix_line() == "ABC 12"
+    m.a[7] = word
+    m.b[1], m.b[3] = 1, 103  # positions 109 and up are lost
+    s.call(0o127)
+    m.b[1] = 2
+    s.call(0o127)
+    assert m.printer.lines == ["ABC 12" + " " * 99 + "ABC"]
+    assert m.b[3] == 1
+    assert s.print_matrix_line() == ""
+    m.b[1] = 3
+    with pytest.raises(NotImplementedError):
+        s.call(0o127)
+
+
+@pytest.mark.parametrize(
+    ("p", "q", "want"),
+    [(1.0, 3, 1000.0), (2.5, 0o77775, 0.025), (-4.0, 0, -4.0)],
+)
+def test_pwrtn_multiplies_by_a_power_of_ten(
+    p: float, q: int, want: float
+) -> None:
+    s = Spirel()
+    s.use_printer_stand_ins()
+    m = s.machine
+    m.a[5] = float_word(p)
+    m.b[2] = q
+    assert s.call(0o152) is Halt.HTR
+    assert m.a[5] == float_word(want)
+    assert m.b[7] == 0
+
+
+def test_pwrtn_out_of_range() -> None:
+    s = Spirel()
+    s.use_printer_stand_ins()
+    m = s.machine
+    m.a[5] = float_word(1.0)
+    m.b[2] = 75
+    assert s.call(0o152) is Halt.HTR
+    assert m.a[5] == 0
+    assert m.b[7] == 1

@@ -64,6 +64,21 @@ source is named.
      - *252 against p.94's options.
      Where the code and the write-up differ, the code is kept and the
      difference is recorded in the routine's `.md`, as SCOPE's were.
+145. **\*252's SPIREL routines** (user's answers, 2026-12-27). *252 calls
+     *127 SETPM, *152 PWRTN, *155 BINDC and XCWD's matrix form. The
+     1965 assembler linked its names (SAVE 136, XCWD 126, UNSAVE 137) to
+     absolute numbers, so nothing is linked at load time.
+     - SETPM and PWRTN get Python stand-ins in `Spirel`, from SP68
+       p.84-87 and p.93. SETPM does only the modes *252 uses, B1 = 1
+       (hexads at position B3) and B1 = 2 (print and clear); any other
+       mode raises.
+     - BINDC is the GENIE stand-in (`genie.bindc`), installed in the
+       harness for *252. Its output form is reconstruction `bindc-form`,
+       and *252's `.md` says so. The tests check the scale factors'
+       values, not their text.
+     - XCWD's stand-in gains `nnnnn 04yz rrrr fffff` with y = 2: a
+       zero-filled standard matrix of N rows and R columns, primary
+       codeword at F (SP68 p.21). Other y still raise.
 
 ## Tasks
 
@@ -97,19 +112,19 @@ source is named.
 
 ### Task 3: *252 PRINTER GENERAL PLOT
 
-- [ ] Render p.94-107 and transcribe the octal into
+- [x] Render p.94-107 and transcribe the octal into
       `programs/spirel-252-plotter.oct`, checked against the listing
       (p.95-100).
-- [ ] Settle how `*SAVE` and `*XCWD` are linked, from the octal. If the
+- [x] Settle how `*SAVE` and `*XCWD` are linked, from the octal. If the
       harness has to link them, or XCWD's stand-in needs another control
       word, put it to the user before going on.
-- [ ] Tests:
+- [x] Tests:
       - a vector against its index;
       - a two-row matrix;
       - each option, SL1-SL7;
       - the 100 × 100 field, and the scale lines and factors.
-- [ ] `programs/spirel-252-plotter.md`, with a sample plot.
-- [ ] Output check, gate, commit "Transcribe *252 PRINTER GENERAL PLOT".
+- [x] `programs/spirel-252-plotter.md`, with a sample plot.
+- [x] Output check, gate, commit "Transcribe *252 PRINTER GENERAL PLOT".
 
 ### Task 4: Docs and record
 

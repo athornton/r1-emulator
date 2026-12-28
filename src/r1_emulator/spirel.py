@@ -9,9 +9,9 @@ for the SPIREL operating system ("The SPIREL System", April 1964, CHM
 * codewords (SPIREL II), through which programs are called (``TSR *P``)
   and vectors addressed (``SB1 p``, ``CLA *V``);
 * the system programs *135 TAKE, *136 SAVE and *137 UNSAVE, written here
-  in Python from their descriptions (SPIREL VII, pages 5-6), and the one
-  form of *126 XCWD that creates a vector (SPIREL IV.4), since their
-  code does not survive in the scans;
+  in Python from their descriptions (SPIREL VII, pages 5-6), and the
+  forms of *126 XCWD that create a vector (SPIREL IV.4) or a matrix
+  (SP68 p.21), since their code does not survive in the scans;
 * other library programs that are not transcribed, as Python stand-ins
   (``native``), so that a program that calls, say, the square root can
   still be run.  A stand-in is not the original code; tests say which
@@ -139,6 +139,7 @@ _CASE_SHIFTS = (FLEX_LOWER_CASE, FLEX_UPPER_CASE)  # BMO Table 1
 _STEX_SOURCE = "spirel-154-stex.ap1"
 _NAME_BITS = ((1 << 30) - 1) << 24  # bits 1-30 of a name word
 _LINE_WORDS = 12  # words per line of hexad print: 108 characters
+_BLANK_HEXAD = 0o25  # the printer's blank (asm._BCD_BLANK, INFERRED there)
 
 _B_MODS = {"CC": 1, "B1": 2, "B2": 4, "B3": 0o10, "B4": 0o20, "B5": 0o40}
 
@@ -221,6 +222,8 @@ class Spirel:
         m.mem[STORAGE_POINTER] = FIRST_BLOCK
         self.stand_ins: set[int] = set()
         """Program numbers provided as Python stand-ins."""
+        self.reconstructions_used: set[str] = set()
+        """Reconstruction ids the run used (docs/genie/reconstructions.md)."""
         self.native(0o126, self._xcwd)
         self.native(0o135, _take)
         self.native(0o136, _save)
@@ -295,6 +298,68 @@ class Spirel:
         self.native(0o204, _ln)
         self.native(0o230, _sin_cos)
 
+    def use_printer_stand_ins(self) -> None:
+        """Provide *127 SETPM, *152 PWRTN and *155 BINDC as stand-ins.
+
+        *252 PRINTER GENERAL PLOT calls all three (planner's call 145).
+        Their code is lost in both SPIRELs: SP68 gives only their
+        write-ups (SETPM p.84-87, PWRTN p.93, BINDC p.94).  SETPM does
+        only the two modes *252 uses; BINDC is GENIE's stand-in, whose
+        output form is reconstruction ``bindc-form``.
+        """
+        self.native(0o127, self._setpm)
+        self.native(0o152, _pwrtn)
+        self.native(0o155, self._bindc)
+
+    def _setpm(self, m: Machine) -> None:
+        """*127 SETPM, entered at its first word, modes (B1) = 1 and 2.
+
+        SP68 p.84-87: (B1) = 1 sets (T7) up as 9 hexads in the print
+        matrix at print position (B3), 1-108, and adds 9 to (B3);
+        positions below 1 (allowed) or above 108 are not set up.
+        (B1) = 2 prints and clears the print matrix and sets (B3) to 1.
+        Hexads are ORed into the matrix; code 25, the blank, sets no bit,
+        so that blanks print as blanks (the code the assembler and
+        `print_hexads` take as the blank).  SP68 does not preserve T7;
+        the stand-in leaves it.  Any other mode raises.
+        """
+        mode = m.b[1]
+        base = m.mem[PRINT_MATRIX] & SHORT_MASK
+        if mode == 1:
+            position = m.b[3]
+            if position >> 14:  # ones' complement: 77775 is -2
+                position = -(position ^ SHORT_MASK)
+            for k in range(9):
+                code = m.a[7] >> (48 - 6 * k) & 0o77
+                column = position + k - 1
+                if code == _BLANK_HEXAD or not 0 <= column < 108:
+                    continue
+                bit = 107 - column
+                word = base + 2 * code + (0 if bit >= 54 else 1)
+                m.mem[word] |= 1 << (bit % 54)
+            after = position + 9
+            m.b[3] = after if after >= 0 else -after ^ SHORT_MASK
+        elif mode == 2:
+            line = [" "] * 108
+            matrix_chars(m, base, 0o100, line)
+            m.printer.lines.append("".join(line).rstrip())
+            m.load_words(base, [0] * PRINT_MATRIX_LENGTH)
+            m.b[3] = 1
+        else:
+            msg = f"SETPM stand-in cannot do mode (B1) = {m.b[1]:05o}"
+            raise NotImplementedError(msg)
+        _return_via_pf(m)
+
+    def _bindc(self, m: Machine) -> None:
+        """*155 BINDC: (T4) to 18 printer hexads in T4 and T5, as GENIE's
+        stand-in makes them (reconstruction ``bindc-form``).
+        """
+        from .genie.bindc import bindc_hexads  # noqa: PLC0415 - import cycle
+
+        self.reconstructions_used.add("bindc-form")
+        m.a[4], m.a[5] = bindc_hexads(m.a[4])
+        _return_via_pf(m)
+
     def vector(self, number: int, values: list[int]) -> int:
         """Store a standard vector (index 1, B1 modifier) under ``number``.
 
@@ -307,6 +372,38 @@ class Spirel:
         self.machine.load_words(first, values)
         self.machine.mem[number] = codeword(
             len(values), first - 1, index=1, modifiers=("B1",)
+        )
+        return first
+
+    def matrix(
+        self, number: int, rows: Sequence[Sequence[int]], tag: int = 0
+    ) -> int:
+        """Store a standard matrix under ``number``, one block per row.
+
+        SPIREL "Codewords" p.3: the primary codeword (m rows, index 1,
+        4402: the a-bit, the * bit and B1) labels a block of secondary
+        codewords, one a row (n columns, index 1, B2).
+
+        Returns
+        -------
+        int
+            The address of the first secondary codeword.
+        """
+        m = self.machine
+        first = self.take(len(rows))
+        for p, row in enumerate(rows):
+            start = self.take(len(row))
+            m.load_words(start, list(row), [tag] * len(row))
+            m.mem[first + p] = codeword(
+                len(row), start - 1, index=1, modifiers=("B2",)
+            )
+        m.mem[number] = codeword(
+            len(rows),
+            first - 1,
+            index=1,
+            modifiers=("B1",),
+            indirect=True,
+            codewords=True,
         )
         return first
 
@@ -333,13 +430,22 @@ class Spirel:
         (*227) and HISTO (*225) use it.
 
         The control word ``nnnnn 4010 0000 fffff`` prints n words from f as
-        hexads, as `print_hexads` does (SP64 p.20-21).  Anything else
-        raises.
+        hexads, as `print_hexads` does (SP64 p.20-21).
+
+        ``nnnnn 04yz irrr fffff`` with y = 2 creates a standard matrix of
+        n rows and r columns of zeros with tag z, its primary codeword at
+        f (SP68 p.21), laid out as `matrix` lays it out.  *252 uses it
+        (planner's call 145).  Anything else raises.
         """
         cw = m.a[7]
         n, wxyz, rest, f = _control_fields(cw)
         if wxyz == 0o4010 and not rest:
             self.print_hexads(n, f)
+            _return_via_pf(m)
+            return
+        if wxyz >> 3 == 0o42 and not rest >> 9:
+            columns = rest & 0o777
+            self.matrix(f, [[0] * columns for _ in range(n)], tag=wxyz & 7)
             _return_via_pf(m)
             return
         if wxyz >> 3 != 0o22 or rest:
@@ -526,6 +632,26 @@ def _sin_cos(m: Machine) -> None:
     m.a[6] = float_word(math.sin(x))
     m.a[7] = float_word(math.cos(x))
     _return_via_pf(m)
+
+
+def _pwrtn(m: Machine) -> None:
+    """*152 PWRTN: (T5) = P and (B2) = Q -> (T5) = P x 10^Q (SP68 p.93).
+
+    Q is in ones' complement.  (PF) is 0 on return, or 1 with (T5) = 0
+    if |Q| >= 75 (decimal); the stand-in returns through PF before
+    setting it.  B1 and T4 are allowed to change and are left alone.
+    The result is rounded to the nearest R1 float.
+    """
+    q = m.b[2]
+    if q >> 14:
+        q = -(q ^ SHORT_MASK)
+    _return_via_pf(m)
+    if abs(q) >= 75:  # SP68's limit
+        m.a[5] = 0
+        m.b[7] = 1
+        return
+    m.a[5] = float_word(float_value(m.a[5]) * 10.0**q)
+    m.b[7] = 0
 
 
 # ------------------------------------------------------------ 1964 Genie
