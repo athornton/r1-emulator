@@ -82,18 +82,18 @@ source is named.
 
 ### Task 2: *211 DEC PRINT
 
-- [ ] Render p.133-139 and transcribe the octal into
+- [x] Render p.133-139 and transcribe the octal into
       `programs/spirel-211-decprn.oct`, checked against the listing
       (p.135-136).
-- [ ] Tests:
+- [x] Tests:
       - the two calling sequences on p.134;
       - spacing and decimal places from 0 to 7, with rounding;
       - floats against integers;
       - SL13 (no point on a float with no places), SL14 (set up one line,
         no print) and SL15 (page restored);
       - a vector given as a count and an address.
-- [ ] `programs/spirel-211-decprn.md`, with a sample printout.
-- [ ] Output check, gate, commit "Transcribe *211 DEC PRINT".
+- [x] `programs/spirel-211-decprn.md`, with a sample printout.
+- [x] Output check, gate, commit "Transcribe *211 DEC PRINT".
 
 ### Task 3: *252 PRINTER GENERAL PLOT
 
