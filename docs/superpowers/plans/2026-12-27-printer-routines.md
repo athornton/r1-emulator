@@ -69,16 +69,16 @@ source is named.
 
 ### Task 1: *231 EXACT INTEGER PRINT
 
-- [ ] Render p.143-146 and transcribe the octal (p.145-146) into
+- [x] Render p.143-146 and transcribe the octal (p.145-146) into
       `programs/spirel-231-exint.oct`, checked against the listing
       (p.144).
-- [ ] `Spirel.print_matrix()` (call 143), with a test.
-- [ ] `tests/printer_library_test.py`: integers and fractions in each
+- [x] `Spirel.print_matrix()` (call 143), with a test.
+- [x] `tests/printer_library_test.py`: integers and fractions in each
       exponent band, both signs, positions 1-6 and 94-108 untouched, zero,
       and the Class 5 hang on a negative exponent.
-- [ ] `programs/spirel-231-exint.md`: sources, calling, how it works,
+- [x] `programs/spirel-231-exint.md`: sources, calling, how it works,
       transcription notes, a sample printout.
-- [ ] Output check, gate, commit "Transcribe *231 EXACT INTEGER PRINT".
+- [x] Output check, gate, commit "Transcribe *231 EXACT INTEGER PRINT".
 
 ### Task 2: *211 DEC PRINT
 

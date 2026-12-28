@@ -221,21 +221,32 @@ class Printer:
         if ncodes:
             if self.current is None:
                 self.current = [" "] * 108
-            base = machine.m
-            for code in range(ncodes):
-                pattern = (machine.read(base + 2 * code) << 54) | machine.read(
-                    base + 2 * code + 1
-                )
-                if not pattern:
-                    continue
-                for col in range(108):
-                    if pattern >> (107 - col) & 1:
-                        self.current[col] = PRINTER_CHARS[code]
+            matrix_chars(machine, machine.m, ncodes, self.current)
         if op3 == 7 and self.current is None:
             return
         if op3:
             self.lines.append("".join(self.current or []).rstrip())
             self.current = None
+
+
+def matrix_chars(
+    machine: Machine, base: int, ncodes: int, line: list[str]
+) -> None:
+    """Overprint ``line`` with the print matrix at ``base``.
+
+    The matrix holds two words per printer code, 108 bits for the 108
+    positions: a 1 prints the code at that position (BMO VII-21).  Codes
+    from 0 to ``ncodes - 1`` are printed, in order.
+    """
+    for code in range(ncodes):
+        pattern = (machine.read(base + 2 * code) << 54) | machine.read(
+            base + 2 * code + 1
+        )
+        if not pattern:
+            continue
+        for col in range(108):
+            if pattern >> (107 - col) & 1:
+                line[col] = PRINTER_CHARS[code]
 
 
 def flex_frames(text: str) -> list[int]:

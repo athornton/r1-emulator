@@ -38,6 +38,7 @@ from .devices import (
     FLEX_FEED,
     FLEX_LOWER_CASE,
     FLEX_UPPER_CASE,
+    matrix_chars,
     octal_word_frames,
 )
 from .era import Era
@@ -101,6 +102,12 @@ FIRST_BLOCK = 0o300
 
 B6_LIST = 0o17600
 """Initial setting of B6, the push-down list pointer (SPIREL III.2)."""
+
+PRINT_MATRIX = 0o116
+"""Codeword of the print matrix PM (SP68 p.80, SP64 p.44)."""
+
+PRINT_MATRIX_LENGTH = 0o200
+"""The print matrix is 200 (octal) words, two per printer code."""
 
 GENIE_ACCUMULATOR = 0o240  # U*, 1964 p.23, p.82
 GENIE_FREE = range(0o241, 0o300)  # free to the coder, 1964 p.55
@@ -342,6 +349,29 @@ class Spirel:
         m.load_words(first, [0] * n, [wxyz & 7] * n)
         m.mem[f] = codeword(n, first - 1, index=1, modifiers=("B1",))
         _return_via_pf(m)
+
+    def print_matrix(self) -> int:
+        """Set up *116, the print matrix, cleared; return its first address.
+
+        SP68 p.80 (and SP64 p.44): a block of 200 (octal) words, not
+        B-modified, whose first word's address is the address field of
+        SPIREL's print orders.  Library programs set lines up in it and
+        print it with ``PRN *116``.
+        """
+        first = self.take(PRINT_MATRIX_LENGTH)
+        self.machine.load_words(first, [0] * PRINT_MATRIX_LENGTH)
+        self.machine.mem[PRINT_MATRIX] = codeword(PRINT_MATRIX_LENGTH, first)
+        return first
+
+    def print_matrix_line(self) -> str:
+        """Return the line the print matrix holds, as PRA would print it.
+
+        All 64 codes are read, and trailing blanks are stripped.
+        """
+        m = self.machine
+        line = [" "] * 108
+        matrix_chars(m, m.mem[PRINT_MATRIX] & SHORT_MASK, 0o100, line)
+        return "".join(line).rstrip()
 
     def print_hexads(self, n: int, first: int) -> None:
         """Print ``n`` words from ``first`` as hexads on the line printer.
