@@ -7,6 +7,7 @@ Each test checks the behaviour the notes describe for a correct machine
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,21 @@ def boot(name: str, era: Era | None = None) -> Machine:
     m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
     m.load_paper_tape()
     return m
+
+
+def read_test_tape(m: Machine, run: Callable[[Machine], object]) -> int:
+    """Run the READER TEST's read loop to the end of the tape.
+
+    Each stop code halts it at 122 (see programs/reader-test-1964.md), and
+    CONTINUE reads on.  Returns the number of those halts.
+    """
+    run(m)
+    halts = 0
+    while m.halt is Halt.HTR:
+        halts += 1
+        m.press_continue()
+        run(m)
+    return halts
 
 
 def at(name: str, start: int) -> Machine:
@@ -268,8 +284,10 @@ def test_reader_test_reads_its_own_tape() -> None:
     frames = list(m.punch.frames)
     m.reader.mount(frames)
     m.start(0o120)
-    m.run(200_000)
+    # Each block has 64 frames of leader and one more after the codes.
+    assert read_test_tape(m, lambda m: m.run(200_000)) == 3 * 65
     assert m.halt is Halt.TAPE_EMPTY
+    assert m.reader.pos == len(frames)
     assert not m.printer.lines
 
 
@@ -281,7 +299,8 @@ def test_reader_test_reports_a_bad_frame() -> None:
     frames[k] = 0o07
     m.reader.mount(frames)
     m.start(0o120)
-    m.run(200_000)
+    assert read_test_tape(m, lambda m: m.run(200_000)) == 3 * 65
+    assert m.halt is Halt.TAPE_EMPTY
     assert len(m.printer.lines) == 1
     assert m.printer.lines[0].startswith("ERROR ERROR")
 

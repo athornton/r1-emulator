@@ -1547,8 +1547,10 @@ class Machine:
                     Halt.READER_WAIT if self.reader_waits else Halt.TAPE_EMPTY
                 )
                 raise _AbortError
-            if frame & 0o100:  # 7th hole: not read; stop code ends repeat mode
-                if frame == 0o127:
+            if frame & 0o100:  # 7th hole: not read into U (BMO VII-23)
+                if frame == 0o127:  # stop code (INFERRED, docs/isa.md 25)
+                    if not self.light_on(ML, ML_REPEAT):
+                        return  # ends the order, U and R as they were
                     self._repeat_exit = True
                     self.turn_off(ML, ML_REPEAT)
                 continue

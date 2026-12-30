@@ -20,9 +20,10 @@ codes in a "back-translation" (character pattern) on the line printer.
 - 117-131: reading. `RHX* @6` reads hexads into U (starting from T7), and
   the code is compared with the expected value counted in B1 (T6 `IF(NUL)SKP
   @B1+Z`). A mismatch goes to 133. 122 goes to the `HTR @L17` at 132 when
-  the SYD against T7 is null (CONTINUE resumes at 117); this halt was not
-  reached when the emulator read the good tape, and its exact meaning is
-  not stated on the pages.
+  the SYD against T7 is null, that is, when the read left U as it was. A
+  stop code does that (`docs/isa.md` question 25), so this is the halt at
+  a stop code, and CONTINUE resumes at 117 with the count reset for a new
+  block. The pages do not say what the halt is for; this is our reading.
 - 133-146: clears the print matrix (1000-1177, `20003 @777,B6-1` in
   repeat), and stores the letter patterns for "ERROR" (repeated across the
   line) at 1110, 1134 and 1142.
@@ -40,12 +41,16 @@ into the reader; nothing on the pages says so.
 ## What a correct machine does
 
 Punches the 387-frame test tape, then reads. With a correctly read tape
-nothing is printed; the program waits for more tape at the RHX in 120.
+nothing is printed. It halts at each stop code, and CONTINUE reads on; at
+the end it waits for more tape at the RHX in 120. The tape has 195 stop
+codes, 65 a block, 64 of them leader. Perhaps the operator placed the tape
+past the leader; nothing on the pages says so.
 
 In the emulator, `uv run r1 run programs/reader-test-1964.oct` punches the
 tape and stops with "paper tape reader empty" at 121, as expected. With a
 scratch script that mounts the punched frames in the reader and continues
-at 120, the whole tape is read with no output. Changing one code frame
+at 120, pressing CONTINUE at each of the 195 halts, the whole tape is read
+with no output. Changing one code frame
 (06 to 07) prints one line:
 
 ```

@@ -18,7 +18,7 @@ from r1_emulator.cpu import (
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.word import from_octal
 from tests.console_test import _trap_machine
-from tests.programs_test import LOOPING, at, boot, words
+from tests.programs_test import LOOPING, at, boot, read_test_tape, words
 
 HALT = "01 00000 00 4000 00000"
 CLA_200 = "01 21700 00 0000 00200"  # Z -> U, then bring (200) to U
@@ -78,7 +78,7 @@ def _reader_test(go: Go) -> Machine:
     go(m, 100_000)
     m.reader.mount(list(m.punch.frames))
     m.start(0o120)
-    go(m, 200_000)
+    read_test_tape(m, lambda m: go(m, 200_000))
     return m
 
 
