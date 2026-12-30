@@ -28,8 +28,9 @@ from .panel.runner import QueueFull, Runner
 from .panel.server import PanelServer, serve, tape_from_listing
 from .panel.state import PanelState
 from .scope import FORMATS, Scope, write_frames
+from .scope_format import prepare_demo as prepare_text_demo
 from .spirel import Spirel
-from .stereo import prepare_demo
+from .stereo import prepare_demo as prepare_stereo_demo
 from .word import to_octal
 
 if TYPE_CHECKING:
@@ -560,8 +561,13 @@ def build_panel(
     return runner, server
 
 
-DEMOS = ("stereo", "contour")
-"""The prepared machines ``r1 panel --demo`` starts."""
+DEMOS = {
+    "stereo": prepare_stereo_demo,
+    "contour": prepare_contour_demo,
+    "text": prepare_text_demo,
+}
+"""The prepared machines ``r1 panel --demo`` starts, each with what sets it
+up under a `Spirel` and returns its driver's address."""
 
 
 def _demo_panel(demo: str, *, era: Era | None) -> Runner:
@@ -569,7 +575,9 @@ def _demo_panel(demo: str, *, era: Era | None) -> Runner:
 
     stereo: *224 STEREO PLOT on `stereo.demo_rows`, under the library
     harness (planner's calls 153 and 157).  contour: *225 SCOPE CONTOUR
-    PLOT on the same surface (planner's call 162).  The machine is on and
+    PLOT on the same surface (planner's call 162).  text: *244 SCOPE
+    FORMAT READ reading a typed tape and *245 SCOPE FORMAT PLOT drawing
+    it (the user's ruling, 2026-12-29).  The machine is on and
     stopped, FETCH primed, CC at the driver's ``TSR``.
     """
     if demo not in DEMOS:
@@ -580,7 +588,7 @@ def _demo_panel(demo: str, *, era: Era | None) -> Runner:
         msg = f"--era {int(era or 0)}: the machine had no scope before 1963"
         raise ValueError(msg)
     s = Spirel(m)
-    start = (prepare_demo if demo == "stereo" else prepare_contour_demo)(s)
+    start = DEMOS[demo](s)
 
     def stop_note() -> str:
         if not s.reconstructions_used:
@@ -847,7 +855,9 @@ def _add_panel_parser(sub: Any) -> None:
         help="start a prepared machine, stopped, ready for CONTINUE: "
         "stereo is *224 STEREO PLOT drawing a surface from the right, "
         "then, after CONTINUE, from the left; contour is *225 drawing "
-        "the same surface's level curves",
+        "the same surface's level curves; text is *244 reading a typed "
+        "tape and *245 drawing it, over and over on the 1963 and 1966 "
+        "scope until sense light 15 is turned off",
     )
 
 

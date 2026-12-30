@@ -502,7 +502,9 @@ the camera; `tests/stereo_plot_test.py` checks it, and
 `programs/spirel-224-stereo-plot.md` shows the pair. *225 and *226 plot the
 level curves of a surface on the scope and on the printer;
 `tests/contour_plot_test.py` checks them, and
-`programs/spirel-225-contour-plot.md` shows both.
+`programs/spirel-225-contour-plot.md` shows both. *244 reads a typed tape
+and *245 draws it on the scope; `tests/scope_format_test.py` checks them,
+and `programs/spirel-245-scope-format-plot.md` shows a sample.
 *237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example

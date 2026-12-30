@@ -1,0 +1,57 @@
+# *244 SCOPE FORMAT READ (Forest Baskett, July 1963).  Source:
+# sources/102726235.pdf, PDF page 4 (the assembler listing, lines 2-64;
+# lines 1 and 65 are blank).  Transcribed from the page image only.
+#
+# The listing's "a" is AP1's @.  This is the listing as printed; its
+# pencilled changes are in programs/spirel-245-scope-format-plot.md.
+244 ORG
+ REM SCOPE FORMAT
+ REM READ ROUTINE
+ -Z TRA *136,U->R
+ Z BAU 77775
+ STO B6,B6+1
+ Z BAU 77771
+ STO B6,B6+1
+ B6 RPA SVB6
+ B1 IF(POS)SKP @200
+ SB1 @246
+ Z BAU 100,U->B6
+ STO B1
+ LDR+40 SPILL
+ CC IF(NTG,MOV)TRA CC,U->PF
+HEXZER Z STX @77771,U->B3
+ Z SB2 Z,U->T5
+RDHEX T4 RHX+41 T6
+ IF(MOV)TRA TAG2
+ T4 SYD T6,R->Z
+ IF(NUL)TRA TAG1
+ T5 LUL @6,R->Z
+ ORU T6,B2+1
+ STO T5,B3+X
+ B2 IF(ZER)SKP @d9
+ TRA RDHEX
+ LDR+60 TAGLST
+ TRA STORE-1
+LFTNRM CLA @|B3+d54|,U->B3
+ T5 LUL B3,U->T5
+ B2 ORU-> T5
+ T6 RPL CC+77777 ; listed STORE: the 1963 assembler wrote the next word as CC-0
+STORE T5 STO B6,B6+1
+ TRA PF
+SPILL OCT 770000000000000000
+TAGLST OCT 052000126000000000
+ OCT 052001126000000000
+ OCT 052002126000000000
+TAG1 LDR+60 TAGLST+1,B1+1
+ SPF HEXZER-1,B6+1
+ B6 STO B1,B6-1
+ TRA LFTNRM
+TAG2 LDR+60 TAGLST+2
+ TSR LFTNRM
+ B6 STO 100
+SVB6 SB6 (SVB6)
+ 42001 B6-1,B6-1
+ 43005 B6-1,B6-1
+ -Z TRA *137,U->R
+ TRA PF
+ END

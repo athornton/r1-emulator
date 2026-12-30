@@ -26,7 +26,7 @@ The emulator is built from the documents in the Computer History Museum's
 - The display scope (PLT and ADV) and SPIREL's PLOT and SAMPLE: `--scope DIR` writes the scope's frames as SVG or PNG pictures.
 - `r1 genie FILE --run` compiles and runs GENIE, the R1's algebraic language, in its 1964 and 1967 dialects; 1967 GENIE's DISPLAY draws on the scope and ACCEPT reads the console typewriter, from `--typewriter PATH` or the terminal. `r1 panel FILE.genie` loads 1967 GENIE on the web panel, with a scope face and typing from the browser. The panel's scope is the era's: a round lab scope whose P11 glow fades in 1963 and 1966, and the Tektronix 611 storage scope from 1968.
 - GENIE's SCOPE plots vectors on the scope with axes, a grid and labels: the library's own plotter and \*120 FIGDSP, transcribed and loaded with any run that calls SCOPE.
-- SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge, histogram, the printer routines: decimal print, exact integer print and a printer plot, \*224 STEREO PLOT, a stereo pair of a surface on the scope, and the contour plotters \*225 and \*226, its level curves on the scope and the printer), run with a stand-in for the parts of the SPIREL system they call.
+- SPIREL library programs (elementary functions, Bessel functions, root finders, polynomials, sort, merge, histogram, the printer routines: decimal print, exact integer print and a printer plot, \*224 STEREO PLOT, a stereo pair of a surface on the scope, the contour plotters \*225 and \*226, its level curves on the scope and the printer, and \*244 and \*245, which show a typed tape on the scope), run with a stand-in for the parts of the SPIREL system they call.
 
 The analog orders are not done.
 `docs/isa.md` lists what was implemented from which page, and every point where the documents had to be interpreted.
@@ -50,6 +50,7 @@ Each has a `.md` with its pages, how to run it and what a correct machine does.
 `tests/printer_library_test.py` does the same for the printer routines, \*211 DEC PRINT, \*231 EXACT INTEGER PRINT and \*252 PRINTER GENERAL PLOT, and compares what they print with models of their write-ups. Two more, \*216 and \*230, are lost: see `programs/spirel-lost-printer-routines.md`.
 `tests/stereo_plot_test.py` runs \*224 STEREO PLOT, and `r1 panel --demo stereo` runs it on the panel: see `programs/spirel-224-stereo-plot.md` for its pictures.
 `tests/contour_plot_test.py` runs \*225 and \*226, and `r1 panel --demo contour` runs \*225 on the panel: see `programs/spirel-225-contour-plot.md`.
+`tests/scope_format_test.py` runs \*244 SCOPE FORMAT READ and \*245 SCOPE FORMAT PLOT, and `r1 panel --demo text` runs them on the panel: see `programs/spirel-245-scope-format-plot.md`.
 
 `programs/*.ap1` are AP1 sources: for listings that show their source lines, the source as transcribed, which `tests/asm_test.py` reassembles and compares with the `.oct` word for word.
 `programs/spirel-237-log2.ap1` (log2 x) survives only as source and is assembled when it is tested.
