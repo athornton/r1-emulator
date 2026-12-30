@@ -395,6 +395,21 @@ obeyed from U in repeat mode with (CC) = 1. **INFERRED**.
    points. This is reconstruction `scope-frames`. On the panel, the lab
    scope's P11 glow fades in about 50 ms of machine time, and the 611
    keeps its picture until erased (reconstruction `scope-phosphor`).
+25. **A stop code outside repeat mode (INFERRED).** BMO VII-23 says only
+   that a stop code "turns off repeat mode light when reading" and that a
+   7th-hole frame "is not read into U". Feeds and deletes are skipped,
+   and in repeat mode a stop code turns repeat mode off and the read goes
+   on, so the LOAD switch reads the start word after it (`devices.
+   self_loading_tape`). Outside repeat mode a stop code ends RTR or RHX
+   with U and R as they were. *244 SCOPE FORMAT READ (July 1963, CHM
+   102726235 p.2-5) needs this: it reads each hexad with U holding a
+   spill marker, `77000...` (the SPILL word), and takes a T6 still equal
+   to SPILL as the stop code that ends a block, warning that the tape
+   "should not be proceded by any spill character". The READER TEST of
+   February 1964 (CHM 102726208 p.50-53) agrees: it reads each hexad with
+   U holding T7, `270000...`, and halts at 132 when U still equals T7. No
+   hexad read leaves U so; a stop code does, and CONTINUE then starts a
+   new block of its test tape.
 
 ## Differences in the 1961 programs
 
@@ -487,7 +502,9 @@ the camera; `tests/stereo_plot_test.py` checks it, and
 `programs/spirel-224-stereo-plot.md` shows the pair. *225 and *226 plot the
 level curves of a surface on the scope and on the printer;
 `tests/contour_plot_test.py` checks them, and
-`programs/spirel-225-contour-plot.md` shows both.
+`programs/spirel-225-contour-plot.md` shows both. *244 reads a typed tape
+and *245 draws it on the scope; `tests/scope_format_test.py` checks them,
+and `programs/spirel-245-scope-format-plot.md` shows a sample.
 *237 (log2 x) survives only as assembler source: `programs/spirel-237-log2.ap1`
 is assembled by `r1_emulator.asm` when the test runs. *154 (STEX, storage
 exchange) is assembled from `programs/spirel-154-stex.ap1`, the coding example

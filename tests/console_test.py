@@ -18,7 +18,7 @@ from r1_emulator.cpu import (
 )
 from r1_emulator.devices import TapeReader, self_loading_tape
 from r1_emulator.word import SHORT_MASK, from_octal
-from tests.programs_test import boot, words
+from tests.programs_test import boot, read_test_tape, words
 
 HALT = "01 00000 00 4000 00000"
 
@@ -260,7 +260,7 @@ def test_reader_test_waits_at_121() -> None:
     frames = list(plain.punch.frames)
     plain.reader.mount(frames)
     plain.start(0o120)
-    plain.run(200_000)
+    halts = read_test_tape(plain, lambda m: m.run(200_000))
     origin, ws = words("reader-test-1964")
     m = Machine(reader_waits=True)
     m.reader.mount(self_loading_tape(origin, ws[:-1], ws[-1]))
@@ -269,7 +269,7 @@ def test_reader_test_waits_at_121() -> None:
     assert m.halt is Halt.READER_WAIT
     steps = m.steps
     m.place_tape(list(m.punch.frames))
-    m.run(200_000)
+    assert read_test_tape(m, lambda m: m.run(200_000)) == halts == 3 * 65
     assert m.halt is Halt.READER_WAIT
     assert m.steps > steps  # the wait was resumed without start(0o120)
     assert m.reader.pos == len(m.reader.frames)  # all the tape was read
@@ -286,7 +286,8 @@ def test_reader_test_waits_then_reports_a_bad_frame() -> None:
     frames = list(m.punch.frames)
     frames[frames.index(0o06, 20)] = 0o07
     m.place_tape(frames)
-    m.run(200_000)
+    assert read_test_tape(m, lambda m: m.run(200_000)) == 3 * 65
+    assert m.halt is Halt.READER_WAIT
     assert len(m.printer.lines) == 1
     assert m.printer.lines[0].startswith("ERROR ERROR")
 

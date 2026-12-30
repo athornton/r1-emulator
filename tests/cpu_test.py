@@ -1,5 +1,7 @@
 """Unit tests drawn from the worked examples in the manuals."""
 
+import pytest
+
 from r1_emulator.cpu import IL, IL_MOV, ML, ML_REPEAT, P2, Halt, Machine
 from r1_emulator.devices import self_loading_tape
 from r1_emulator.word import (
@@ -205,6 +207,23 @@ def test_self_loading_tape_boot() -> None:
     assert m.run(1000) is Halt.HTR  # runs into the zero word after the program
     assert [m.mem[0o100 + k] for k in range(5)] == words
     assert m.cc == 0o101  # word 1 at START is an unconditional HTR
+
+
+@pytest.mark.parametrize("read", ["60101", "60001"])  # RHX, RTR
+def test_stop_code_ends_a_read_outside_repeat_mode(read: str) -> None:
+    # docs/isa.md question 25: feeds and deletes are skipped, and a stop
+    # code ends the order with U and R as they were.  INFERRED.
+    m = Machine()
+    m.load_words(
+        0o100, [from_octal(f"01 {read} 00 4000 00200"), from_octal(HALT)]
+    )
+    m.reader.mount([0o100, 0o177, 0o127, 0o5])
+    m.u, m.r = from_octal("77 00000 00 0000 00000"), 0o1234
+    before = m.u, m.r
+    m.start(0o100)
+    assert m.run() is Halt.HTR
+    assert m.reader.pos == 3
+    assert (m.u, m.r) == before
 
 
 def test_indirect_through_special_register_uses_15_bits() -> None:
